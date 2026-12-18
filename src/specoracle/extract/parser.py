@@ -16,6 +16,10 @@ class ExtractError(ValueError):
     """Raised for syntax errors, invalid refs and other extract failures."""
 
 
+DOCSTRING_MAX_CHARS = 400
+_DOCSTRING_TRUNCATION = " [...]"
+
+
 @dataclass(frozen=True)
 class PublicFunction:
     """A public top-level function interface extracted from head source."""
@@ -39,6 +43,8 @@ def _safe_annotation(node: ast.expr | None) -> str | None:
     if node is None:
         return None
     if isinstance(node, ast.Constant):
+        if node.value is None:
+            return "None"
         if isinstance(node.value, str):
             text = node.value.strip()
             if _SAFE_STRING_ANNOTATION.match(text):
@@ -161,6 +167,14 @@ def _build_signature(node: ast.FunctionDef) -> str:
     return signature + ":"
 
 
+def _bound_docstring(node: ast.FunctionDef) -> str:
+    docstring = ast.get_docstring(node) or ""
+    if len(docstring) <= DOCSTRING_MAX_CHARS:
+        return docstring
+    limit = DOCSTRING_MAX_CHARS - len(_DOCSTRING_TRUNCATION)
+    return docstring[:limit].rstrip() + _DOCSTRING_TRUNCATION
+
+
 def parse_public_functions(source: str, path: str) -> tuple[PublicFunction, ...]:
     """Parse *source* and return public synchronous top-level functions.
 
@@ -187,7 +201,7 @@ def parse_public_functions(source: str, path: str) -> tuple[PublicFunction, ...]
                 path=path,
                 name=node.name,
                 signature=_build_signature(node),
-                docstring=ast.get_docstring(node) or "",
+                docstring=_bound_docstring(node),
                 line_start=line_start,
                 line_end=node.end_lineno or node.lineno,
             )

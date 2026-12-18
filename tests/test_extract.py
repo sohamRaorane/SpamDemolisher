@@ -87,7 +87,7 @@ def repo(tmp_path: Path) -> Path:
         "    return a + 1\n"
         "\n"
         "\n"
-        f"def target(x: int = 1, secret=lambda: '{LAMBDA_MARKER}') -> int:\n"
+        "def target(x: int = 1) -> int:\n"
         '    """Target docstring."""\n'
         f"    marker = '{BODY_MARKER}'\n"
         "    return x + 2 + len(marker)\n"
@@ -134,13 +134,14 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_parser_preserves_literals_and_masks_complex() -> None:
+def test_parser_preserves_literals_masks_complex_and_renders_none() -> None:
     source = (
         f"@{DECORATOR_MARKER}\n"
         f"def rich(a: int, b: str = 'hi', c: float = -1.5, "
         f"d={ANNOTATION_MARKER}(), e=lambda: '{LAMBDA_MARKER}', "
-        f"f: {ANNOTATION_MARKER}() = 3, *args: int, flag: bool = True, "
-        "**kw: str) -> int:\n"
+        f"f: {ANNOTATION_MARKER}() = 3, g: str | None = None, "
+        "*args: int, flag: bool = True, "
+        "**kw: str) -> None:\n"
         '    """Rich docstring."""\n'
         f"    return len('{BODY_MARKER}')\n"
     )
@@ -150,6 +151,8 @@ def test_parser_preserves_literals_and_masks_complex() -> None:
     assert fn.docstring == "Rich docstring."
     assert "b: str = 'hi'" in fn.signature
     assert "c: float = -1.5" in fn.signature
+    assert "g: str | None = None" in fn.signature
+    assert fn.signature.endswith(") -> None:")
     assert "flag: bool = True" in fn.signature
     assert "**kw: str" in fn.signature
     serialized = json.dumps({"signature": fn.signature, "docstring": fn.docstring})
@@ -182,6 +185,15 @@ def test_parser_syntax_error_is_explicit() -> None:
         parse_public_functions("def broken(:\n", "mod.py")
 
 
+def test_parser_caps_docstring_length() -> None:
+    long_doc = "A" * 500
+    source = f'def f() -> int:\n    """{long_doc}"""\n    return 1\n'
+    fn = parse_public_functions(source, "mod.py")[0]
+    assert len(fn.docstring) <= 400
+    assert fn.docstring.endswith(" [...]")
+    assert "A" * 380 in fn.docstring
+
+
 def test_git_extraction_excludes_bodies_and_unchanged(repo: Path) -> None:
     extraction = extract_changes("main", "HEAD", "ticket body", repo=repo)
     payload = to_payload(extraction)
@@ -192,7 +204,7 @@ def test_git_extraction_excludes_bodies_and_unchanged(repo: Path) -> None:
         assert set(record) == {"path", "name", "signature", "docstring"}
 
     names = [record["name"] for record in payload["functions"]]
-    assert "target" in names  # body-only change at head
+    assert "target" in names  # true body-only change at head
     assert "fresh" in names  # added file
     assert "unchanged" not in names
     assert "_private" not in names
@@ -203,14 +215,173 @@ def test_git_extraction_excludes_bodies_and_unchanged(repo: Path) -> None:
         assert marker not in serialized
     # Committed-head signature, not the dirty worktree signature.
     target = next(r for r in payload["functions"] if r["name"] == "target")
-    assert "x: int = 1" in target["signature"]
-    assert "secret = ..." in target["signature"]
+    assert target["signature"] == "def target(x: int = 1) -> int:"
     assert target["docstring"] == "Target docstring."
 
     # Changed lines stay internal and separate from the payload.
     assert extraction.changed_lines["mod.py"]
     assert extraction.changed_lines["added.py"]
     assert {d.name for d in extraction.deleted_functions} == {"gone"}
+
+
+def test_deletion_only_hunk_inside_function_selects_function_not_next(
+    tmp_path: Path,
+) -> None:
+    run_git(tmp_path, "init", "-b", "main")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
+    write(
+        tmp_path,
+        "mod.py",
+        "def first() -> int:\n"
+        '    """First docstring."""\n'
+        "    a = 1\n"
+        "    b = 2\n"
+        "    return a + b\n"
+        "\n"
+        "\n"
+        "def second() -> int:\n"
+        '    """Second docstring."""\n'
+        "    return 10\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "base")
+    run_git(tmp_path, "checkout", "-b", "feature")
+    # Pure deletion inside first(); second() is unchanged and adjacent.
+    write(
+        tmp_path,
+        "mod.py",
+        "def first() -> int:\n"
+        '    """First docstring."""\n'
+        "    a = 1\n"
+        "    return a + 2\n"
+        "\n"
+        "\n"
+        "def second() -> int:\n"
+        '    """Second docstring."""\n'
+        "    return 10\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "head")
+
+    extraction = extract_changes("main", "HEAD", "ticket", repo=tmp_path)
+    names = [fn.name for fn in extraction.functions]
+    assert names == ["first"]
+    assert extraction.deleted_functions == ()
+
+
+def test_deletion_between_functions_does_not_select_adjacent(tmp_path: Path) -> None:
+    run_git(tmp_path, "init", "-b", "main")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
+    write(
+        tmp_path,
+        "mod.py",
+        "def first() -> int:\n"
+        '    """First docstring."""\n'
+        "    return 1\n"
+        "\n"
+        "# gap comment\n"
+        "\n"
+        "def second() -> int:\n"
+        '    """Second docstring."""\n'
+        "    return 2\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "base")
+    run_git(tmp_path, "checkout", "-b", "feature")
+    # Delete only the gap line between functions.
+    write(
+        tmp_path,
+        "mod.py",
+        "def first() -> int:\n"
+        '    """First docstring."""\n'
+        "    return 1\n"
+        "\n"
+        "\n"
+        "def second() -> int:\n"
+        '    """Second docstring."""\n'
+        "    return 2\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "head")
+
+    extraction = extract_changes("main", "HEAD", "ticket", repo=tmp_path)
+    assert [fn.name for fn in extraction.functions] == []
+    assert extraction.deleted_functions == ()
+
+
+def test_deleted_function_not_confused_with_adjacent_next(tmp_path: Path) -> None:
+    run_git(tmp_path, "init", "-b", "main")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
+    write(
+        tmp_path,
+        "mod.py",
+        "def first() -> int:\n"
+        '    """First docstring."""\n'
+        "    return 1\n"
+        "\n"
+        "\n"
+        "def removed() -> int:\n"
+        '    """Removed docstring."""\n'
+        "    return 99\n"
+        "\n"
+        "\n"
+        "def second() -> int:\n"
+        '    """Second docstring."""\n'
+        "    return 2\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "base")
+    run_git(tmp_path, "checkout", "-b", "feature")
+    write(
+        tmp_path,
+        "mod.py",
+        "def first() -> int:\n"
+        '    """First docstring."""\n'
+        "    return 1\n"
+        "\n"
+        "\n"
+        "def second() -> int:\n"
+        '    """Second docstring."""\n'
+        "    return 2\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "head")
+
+    extraction = extract_changes("main", "HEAD", "ticket", repo=tmp_path)
+    assert [fn.name for fn in extraction.functions] == []
+    assert [(d.path, d.name) for d in extraction.deleted_functions] == [
+        ("mod.py", "removed")
+    ]
+
+
+def test_git_quoted_unicode_and_space_paths(tmp_path: Path) -> None:
+    run_git(tmp_path, "init", "-b", "main")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
+    run_git(tmp_path, "config", "core.quotePath", "true")
+    path = "pkg/naïve file.py"
+    write(tmp_path, path, "def greet() -> str:\n    return 'old'\n")
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "base")
+    run_git(tmp_path, "checkout", "-b", "feature")
+    write(
+        tmp_path,
+        path,
+        'def greet() -> str:\n    """Greet docstring."""\n    return \'new body\'\n',
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "head")
+
+    extraction = extract_changes("main", "HEAD", "ticket", repo=tmp_path)
+    assert len(extraction.functions) == 1
+    fn = extraction.functions[0]
+    assert fn.path == path
+    assert fn.name == "greet"
+    assert fn.docstring == "Greet docstring."
+    assert path in extraction.changed_lines
 
 
 def test_git_extraction_invalid_ref(repo: Path) -> None:

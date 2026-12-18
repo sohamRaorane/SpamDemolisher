@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .parser import ExtractError, PublicFunction, parse_public_functions
 
-_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+_HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 @dataclass(frozen=True)
@@ -102,10 +102,62 @@ class _DiffEntry:
     new_path: str | None = None
     deleted: bool = False
     lines: list[int] = field(default_factory=list)
+    deleted_old_ranges: list[tuple[int, int]] = field(default_factory=list)
+
+
+def _unquote_git_path(text: str) -> str:
+    text = text.strip()
+    if not (len(text) >= 2 and text.startswith('"') and text.endswith('"')):
+        return text
+    inner = text[1:-1]
+    decoded = bytearray()
+    index = 0
+    while index < len(inner):
+        char = inner[index]
+        if char != "\\":
+            decoded.extend(char.encode("utf-8"))
+            index += 1
+            continue
+        index += 1
+        if index >= len(inner):
+            raise ExtractError("invalid quoted path in diff")
+        escape = inner[index]
+        if escape in ('"', "\\"):
+            decoded.extend(escape.encode("utf-8"))
+            index += 1
+            continue
+        if escape in "abfnrtv":
+            decoded.append(
+                {
+                    "a": 7,
+                    "b": 8,
+                    "f": 12,
+                    "n": 10,
+                    "r": 13,
+                    "t": 9,
+                    "v": 11,
+                }[escape]
+            )
+            index += 1
+            continue
+        if escape in "01234567":
+            octal = escape
+            index += 1
+            for _ in range(2):
+                if index < len(inner) and inner[index] in "01234567":
+                    octal += inner[index]
+                    index += 1
+                else:
+                    break
+            decoded.append(int(octal, 8))
+            continue
+        decoded.extend(escape.encode("utf-8"))
+        index += 1
+    return decoded.decode("utf-8", errors="replace")
 
 
 def _strip_diff_prefix(text: str) -> str | None:
-    text = text.strip()
+    text = _unquote_git_path(text)
     if text == "/dev/null":
         return None
     if text.startswith(("a/", "b/")):
@@ -128,10 +180,6 @@ def _parse_diff(diff_text: str) -> dict[str, _DiffEntry]:
             remember()
             current = _DiffEntry()
             current_key = None
-            rest = line[len("diff --git ") :]
-            parts = rest.split(" ")
-            if len(parts) >= 2:
-                current_key = _strip_diff_prefix(parts[-1]) or parts[-1]
             continue
         if current is None:
             continue
@@ -148,12 +196,18 @@ def _parse_diff(diff_text: str) -> dict[str, _DiffEntry]:
             match = _HUNK_RE.match(line)
             if match is None:
                 continue
-            start = int(match.group(1))
-            count = int(match.group(2)) if match.group(2) is not None else 1
-            # A pure-deletion hunk (count == 0) is an explicit gap:
-            # it contributes no head lines and matches no function.
-            for number in range(start, start + count):
+            old_start = int(match.group(1))
+            old_count = int(match.group(2)) if match.group(2) is not None else 1
+            new_start = int(match.group(3))
+            new_count = int(match.group(4)) if match.group(4) is not None else 1
+            for number in range(new_start, new_start + new_count):
                 current.lines.append(number)
+            if old_count > 0 and new_count == 0:
+                # Pure deletion: no head lines changed; keep old range for
+                # base-function attribution without touching adjacent functions.
+                current.deleted_old_ranges.append(
+                    (old_start, old_start + old_count - 1)
+                )
     remember()
     return entries
 
@@ -223,15 +277,36 @@ def extract_changes(
             if any(fn.line_start <= number <= fn.line_end for number in changed_set):
                 functions.append(fn)
 
-        # Deletion gaps inside a surviving file: public functions that
-        # existed at the merge base but no longer exist at head.
+        # Deletion-only hunks inside a surviving file. Attribute removed
+        # lines to the base function that owned them; never to a gap-adjacent
+        # next function.
         base_source = _read_blob(repo_path, merge_base_sha, head_path)
         if base_source is not None:
-            for gone in parse_public_functions(base_source, head_path):
+            base_functions = parse_public_functions(base_source, head_path)
+            for gone in base_functions:
                 if gone.name not in head_names:
                     deleted_functions.append(
                         DeletedFunction(path=head_path, name=gone.name)
                     )
+            for start, end in sorted(set(entry.deleted_old_ranges)):
+                for base_fn in base_functions:
+                    if start <= base_fn.line_end and end >= base_fn.line_start:
+                        if base_fn.name in head_names:
+                            match = next(
+                                (
+                                    fn
+                                    for fn in head_functions
+                                    if fn.name == base_fn.name
+                                ),
+                                None,
+                            )
+                            if match is not None and match not in functions:
+                                functions.append(match)
+                        else:
+                            deleted_functions.append(
+                                DeletedFunction(path=head_path, name=base_fn.name)
+                            )
+                        break
 
     functions.sort(key=lambda fn: (fn.path, fn.line_start, fn.name))
     return Extraction(

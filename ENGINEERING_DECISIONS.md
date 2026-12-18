@@ -52,6 +52,10 @@ The extractor has two responsibilities. Git supplies the changed lines and sourc
 
 Use one process to coordinate the CLI. Each spec run or mutation can later run as a bounded job keyed by commit, environment, test plan and mutation ID. Each job gets fresh scratch space. Aggregate results by job ID so retries cannot inflate counts. Measure elapsed time and queue depth before expanding concurrency. A run that exhausts its budget reports outstanding work.
 
+## Sandbox runner and limits
+
+The verifier calls the Docker CLI through `subprocess`, so no SDK becomes a runtime dependency. Each run creates a fresh staging directory, copies only the requested source/test files into it, and mounts that directory read-only at `/work`. Destination paths must be relative POSIX paths; no other host path, the Docker socket, or credential files are mounted. The container runs as uid/gid 65534 with `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, CPU/memory/swap/pid caps and `noexec,nosuid,nodev` tmpfs mounts for `/tmp` and `/var/tmp`; only fixed non-secret environment values are set. A unique container name plus `--rm` provides normal cleanup, and the host wall-clock timeout calls `docker rm -f` before killing the CLI so a runaway process cannot leave a container or staging directory behind. Tests assert the exact argument vector and cleanup calls; Docker-dependent integration tests skip only when the engine or the pinned image is unavailable, never pretending to pass.
+
 ## Models and session handoff
 
 - **Engineering decisions and independent review.** GPT‑6.3 Astra, medium effort. The first milestone uses the standard library for extraction. Defer packaging and runtime dependencies to their own tasks.

@@ -7,7 +7,9 @@ from dataclasses import dataclass
 
 from ..extract import PublicFunction
 from .compiler import compile_hypothesis_tests
-from .plan import PlanValidationError, StructuredTestPlan
+from .plan import PlanValidationError, StructuredTestPlan, _unique_object
+
+import json
 
 _RETRY_FEEDBACK = "Return exactly one valid supported plan matching the ticket and approved interface."
 
@@ -31,7 +33,7 @@ def generate_plan(
     max_attempts: int = 3,
 ) -> GenerationOutcome:
     """Request a plan using the isolated request builder and validate it locally."""
-    if not 1 <= max_attempts <= 3:
+    if type(max_attempts) is not int or not 1 <= max_attempts <= 3:
         raise ValueError("max_attempts must be between 1 and 3")
     if type(ticket) is not str or type(approved_interface) is not PublicFunction:
         raise TypeError("ticket and approved interface are required")
@@ -46,7 +48,7 @@ def generate_plan(
             return GenerationOutcome(
                 "provider_error",
                 None,
-                attempt - 1,
+                attempt,
                 tuple(responses),
                 "provider call failed",
             )
@@ -59,7 +61,15 @@ def generate_plan(
                 "provider returned a non-string response",
             )
         responses.append(response)
-        if response == '{"unsupported": true}':
+        try:
+            decoded = json.loads(response, object_pairs_hook=_unique_object)
+        except (ValueError, RecursionError):
+            decoded = None
+        if (
+            type(decoded) is dict
+            and set(decoded) == {"unsupported"}
+            and decoded["unsupported"] is True
+        ):
             return GenerationOutcome("unsupported", None, attempt, tuple(responses))
         try:
             plan = StructuredTestPlan.from_json(response)

@@ -114,3 +114,11 @@ T-005 - Generate plans from isolated inputs.
 - Full suite passed with 101 passed and one POSIX-only skip on Windows. Ruff check, Ruff format, mypy, and compileall passed.
 - Astra independently reran extraction and Docker replay and approved T-004. The result is the unique minimal failing age; it does not demonstrate a separate shrink step.
 - Next: merge T-004 through its feature PR and begin T-005 from main.
+
+### 2026-12-18 17:18 - T-005 - implementation reviewed - parent 73c13e6
+
+- Added a fixed request boundary over ticket plus approved callable fields, bounded plan generation with safe retries, strict unsupported responses, and a bounded OpenAI Responses transport tested with mocked I/O. Added a replay CLI that fingerprints the exact request and checks ten independent thread links, unique normalized IDs/URLs, provider/model identity, and per-attempt request hashes.
+- Astra's findings on schema correctness, unsupported markers, response validation, attempt provenance, and canonical link uniqueness were fixed and re-reviewed. Luna added edge-case tests for bounds, retry attempts and data leakage.
+- Checks: full suite passed (144 passed, 6 skipped). The six skips are one Windows-inapplicable POSIX test and five Docker integration cases because Docker is unavailable. Ruff, format, mypy, compileall passed. Focused generation and recording suite passed (48 tests).
+- T-005 remains `passes: false` pending the user's authorized ten independent model recordings and replay with at least 9 valid first responses. No external API key is available; user directs Luna subagents as the evaluation provider. The API adapter is tested with mocked transport only.
+- Next: make ten fresh Luna requests against the frozen prompt, retain each task link and response, replay the recording, then get Astra's final acceptance review and merge the T-005 PR. Python caches remain untracked.

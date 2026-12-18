@@ -74,3 +74,9 @@ The verifier calls the Docker CLI through `subprocess`, so no SDK becomes a runt
 - **Implementation and testing.** GPT-6 Luna at medium effort implements features and fixes, and writes and runs tests. Assign independent work in parallel where practical. Do not use OpenCode.
 - **Runtime test generator.** Its provider, model, prompts, and usage metrics are independent of the models used to build SpecOracle. Record the exact provider model and prompt fingerprint alongside each T-005 evaluation run.
 - **Context.** Follow [AGENTS.md](AGENTS.md). Keep durable rationale here, task status in [.agent/tasks.json](.agent/tasks.json), and short verification records in the handoff.
+
+## T-005 generation and evaluation
+
+The request builder accepts the ticket and one extracted public interface. It sends fixed instructions separately from JSON data containing only the ticket, callable name, signature, and docstring. The generator validates each response locally against the supported plan schema, the approved callable, and a quoted ticket criterion. It retries malformed responses at most twice with fixed feedback. An explicit unsupported response ends generation. Quoting a criterion establishes its source; interpreting natural-language requirements still needs review.
+
+The user authorized fresh GPT-6 Luna runs for the recorded evaluation because there is no OpenAI API key. The recording identifies the actual provider and model, fingerprints the request, and preserves first responses and run IDs. The replay uses those responses to measure first-attempt validation. The standalone OpenAI adapter is covered by mocked transport tests separately from the recorded Luna evaluation.

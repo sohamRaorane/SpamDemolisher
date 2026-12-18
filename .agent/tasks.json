@@ -1,0 +1,66 @@
+[
+  {
+    "id": "T-001", "priority": 1, "title": "Extract changed public Python interfaces",
+    "acceptance": [
+      "Read a committed Git fixture at base and head and select changed public functions including body-only edits.",
+      "Expose ticket, signatures, type hints and docstrings. A serialized payload test excludes body markers, executable defaults, decorators and PR tests.",
+      "Verify the result with uncommitted worktree edits and report invalid inputs explicitly."
+    ],
+    "passes": false
+  },
+  {
+    "id": "T-002", "priority": 2, "title": "Create the first labeled evaluation case",
+    "acceptance": ["Include a ticket, known-good implementation, labeled boundary bug and weak PR suite.", "Document the expected failing input and the behavior of both implementations."],
+    "passes": false
+  },
+  {
+    "id": "T-003", "priority": 3, "title": "Build the isolated execution environment",
+    "acceptance": ["Prove execution has no external network or host credentials and enforces resource limits.", "Kill an infinite loop within the timeout and clean up the container."],
+    "passes": false
+  },
+  {
+    "id": "T-004", "priority": 4, "title": "Compile and replay structured test plans",
+    "acceptance": ["Validate a fixed plan and run generated Hypothesis tests in the sandbox.", "Pass the reference and reproduce the labeled failure with a shrunk input."],
+    "passes": false
+  },
+  {
+    "id": "T-005", "priority": 5, "title": "Generate plans from isolated inputs",
+    "acceptance": ["Validate at least 9 of 10 recorded generation attempts and retry malformed output within budget.", "Test malicious ticket text, unsupported criteria and the model request boundary."],
+    "passes": false
+  },
+  {
+    "id": "T-006", "priority": 6, "title": "Measure the PR suite with changed-line mutations",
+    "acceptance": ["Require a passing baseline and mutate only changed lines.", "Show a weaker score for the weak suite and separate survivors, errors and timeouts."],
+    "passes": false
+  },
+  {
+    "id": "T-007", "priority": 7, "title": "Deliver the check command and Markdown report",
+    "acceptance": ["Run the README command on a demo PR and report reproducible evidence, surviving edits and limitations.", "Prove incomplete checks cannot silently pass."],
+    "passes": false
+  },
+  {
+    "id": "T-008", "priority": 8, "title": "Measure usage and cache validated plans",
+    "acceptance": ["Report tokens, cost and latency.", "Verify identical requests hit the cache and changed prompts invalidate it."],
+    "passes": false
+  },
+  {
+    "id": "T-009", "priority": 9, "title": "Run the golden evaluation set",
+    "acceptance": ["Run 20–30 hand-labeled cases with one command before tuning prompts.", "Print all six README metrics, denominators and incomplete runs."],
+    "passes": false
+  },
+  {
+    "id": "T-010", "priority": 10, "title": "Compare all three evaluation baselines",
+    "acceptance": ["Evaluate PR tests, model review and implementation-visible generation on the same cases.", "Report detection, consistency and false positives."],
+    "passes": false
+  },
+  {
+    "id": "T-011", "priority": 11, "title": "Integrate the approved GitHub Action",
+    "acceptance": ["After explicit CI and publishing approval, run a demo PR and verify its report targets the checked commit."],
+    "passes": false
+  },
+  {
+    "id": "T-012", "priority": 12, "title": "Document measured results and failure analysis",
+    "acceptance": ["Link every reported metric to an evaluation artifact and explain missed bugs and false positives."],
+    "passes": false
+  }
+]

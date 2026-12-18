@@ -1,6 +1,6 @@
 # SpecOracle engineering decisions
 
-Planning checkpoint, 2026-12-18. [README.md](README.md) contains the original project spec, milestones, and learning map. The decisions below are proposals for Astra to review before implementation. Record later changes here with the reason and the evidence behind them.
+Architecture review, 2026-12-18. [README.md](README.md) contains the original project spec, milestones, and learning map. Record changes here with the reason and the evidence behind them. See [.agent/PROGRESS.md](.agent/PROGRESS.md) for the latest handoff.
 
 ## What we are building
 
@@ -19,7 +19,7 @@ SpecOracle is a Python CLI that turns a ticket and a pair of Git refs into a Mar
 
 For example, a ticket says `is_eligible(age)` returns `True` from age 18 onward. If the PR implements the threshold as `age > 18`, the independent suite can report `age=18`, expected `True`, observed `False`. The PR suite might only check ages 17 and 21. A boundary mutation can then survive because both of those assertions still pass.
 
-## Proposed decisions
+## Architecture decisions
 
 1. **Use a single CLI first.** Start with Python 3.11+, `pyproject.toml`, a local ticket, and the command `specoracle check --ticket ticket.md --base main --head my-branch`. Use committed Git inputs so worktree edits cannot silently alter the result. The first vertical slice covers importable, synchronous module-level functions with simple inputs. Report skipped or unsupported changes, including deletions with no remaining callable. Expand support as the fixture set demands it.
 2. **Make the generator boundary explicit.** Pass a typed payload of ticket text, callable identifier, normalized signature, supported annotations, and bounded public docstrings. Keep raw diffs, executable default expressions, decorators, function bodies, repository tests, and execution logs out of that payload. Preserve literal defaults where useful and describe complex defaults as optional. Docstrings and ticket text are untrusted data. The structural guarantee concerns what the extractor copies from source. It cannot guarantee that a user never pasted code into a ticket or docstring. Use a leak regression test and a ticket with prompt injection text to check the boundary.
@@ -38,17 +38,24 @@ For example, a ticket says `is_eligible(age)` returns `True` from age 18 onward.
 
 The first end-to-end demo is complete when one CLI command finds a known bug in the committed head, reproduces the input, shows surviving changed-line mutants from the PR suite, and produces the report. The extractor leak test and sandbox timeout test are independent acceptance checks.
 
+## Extractor design and scaling
+
+The extractor has two responsibilities. Git supplies the changed lines and source at the selected revision. The AST parser turns that source into a small public interface. Keeping the parser independent of Git lets a unit test exercise it with a string and a list of line ranges.
+
+| Input | Decision | Reason |
+|---|---|---|
+| Base and head | Resolve both to commit IDs before reading files. Compare their merge base to the head. | Branch movement and uncommitted edits must not change a run midway. |
+| Hunk with additions | Intersect the head line interval with each public function's span. Include decorators in the span and omit them from the payload. | Body-only or decorator changes can affect behavior. |
+| Deletion | Treat a zero-length head hunk as a gap. Include a function when the gap falls inside it. Surface unsupported or removed targets separately. | A gap beside an unrelated function must not select it by accident. |
+| Signature | Preserve parameter kinds, safe defaults, and type hints. Use a placeholder for executable expressions. | Even a default can contain a lambda or a call. |
+| Generator request | Serialize only the ticket and approved interface fields. Test the serialized payload with distinctive body markers. | A clean display string alone cannot prove that the request excludes source. |
+
+Use one process to coordinate the CLI. Each spec run or mutation can later run as a bounded job keyed by commit, environment, test plan and mutation ID. Each job gets fresh scratch space. Aggregate results by job ID so retries cannot inflate counts. Measure elapsed time and queue depth before expanding concurrency. A run that exhausts its budget reports outstanding work.
+
 ## Models and session handoff
 
-- **Engineering orchestration.** The requested model is GPT‑6.3 Astra with medium reasoning effort. T3 Code is configured for this on subsequent turns. The initial planning response ran on GPT‑6.2 Sol with high effort. Astra should review the proposed decisions above before coding begins.
-- **Engineering implementation.** Try a free OpenCode model first. The local provider catalog lists `opencode/big-pickle`, and OpenCode lists it as free for a limited time. Provider availability is confirmed at the catalog level. A real coding run and account quota remain unverified. OpenCode notes that Big Pickle data may be used to improve the model. If no free model is usable, check the exact requested Luna variants at medium effort. The current catalog snapshot shows `gpt-6-luna` and `gpt-6.1-terra`. The exact GPT‑6.1 Luna and GPT‑6.4 Luna names are unverified. Confirm the fallback before selecting a different model. [OpenCode pricing and data handling](https://opencode.ai/docs/console/models/#pricing).
+- **Engineering decisions and independent review.** GPT‑6.3 Astra, medium effort. The first milestone uses the standard library for extraction. Defer packaging and runtime dependencies to their own tasks.
+- **Implementation.** Use a free OpenCode coding model with explicit medium effort. The catalog lists Muse Ember 1.1 Free with this option. Recheck availability before assignment.
+- **Orchestration and maintenance.** The user selected GPT‑6 Luna at medium effort. The thread configuration was verified on 2026-12-18.
 - **Runtime test generator.** Its provider, model, prompts, and usage metrics are independent of the models used to build SpecOracle. Choose and pin the exact runtime model when implementing M2.
-- **Agent instructions.** The user will provide the `AGENTS.md` syntax. Apply it when supplied. Record engineering decisions and session checkpoints in this file.
-- **Context.** Update the checkpoint below at milestone boundaries and before compaction or a fresh session. Carry forward current scope, decisions, files, verification results, blockers, and one next action. When accumulated history materially reduces available context, start a fresh Astra medium session with a short handoff pointing to this file, the README, and `AGENTS.md` when present.
-
-## Current checkpoint
-
-- Status is planning. The workspace has the project spec and decision log. It has no initialized Git repository or application code. No implementation, test suite, or model-powered generation run has started.
-- Latest verification was the workspace inspection and model catalog check. No product metrics exist yet.
-- Pending input is the user's `AGENTS.md` syntax.
-- Once the user moves the project into implementation, Astra reviews the decisions and starts M1 with the Git and AST extractor and its leak acceptance test.
+- **Context.** Follow [AGENTS.md](AGENTS.md). Keep durable rationale here, task status in [.agent/tasks.json](.agent/tasks.json), and short verification records in the handoff.

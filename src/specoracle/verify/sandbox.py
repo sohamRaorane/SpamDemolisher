@@ -8,9 +8,11 @@ non-root user, resource caps and temporary writable space. Nothing else
 from the host is mounted, in particular not the Docker socket or any
 credential file.
 
-A host-enforced wall-clock timeout force-removes the container by name
-before the staging directory is deleted, so a runaway loop cannot leak
-either one.
+A host-enforced wall-clock timeout kills the Docker CLI, then
+force-removes the container by name after the CLI has exited, so a
+delayed container creation cannot leak. The staging directory is
+deleted last. Captured output is kept in bounded head and tail
+excerpts so a noisy run cannot exhaust host memory.
 """
 
 from __future__ import annotations
@@ -21,16 +23,24 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 DEFAULT_IMAGE = "python:3.12-slim"
 CONTAINER_USER = "65534:65534"
+MAX_OUTPUT_BYTES = 64 * 1024
 
 _IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 _CONTAINER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_STREAM_CHUNK_SIZE = 8192
+_CLEANUP_ATTEMPTS = 5
+_CLEANUP_RETRY_SECONDS = 0.1
+_PROCESS_WAIT_SECONDS = 10.0
+_STREAM_JOIN_SECONDS = 5.0
 
 
 class SandboxError(RuntimeError):
@@ -89,14 +99,65 @@ def _validate_staged_path(raw: str) -> Path:
     return Path(*parts)
 
 
-def _stage_files(stage_root: Path, files: Mapping[str, Path]) -> None:
+def _resolve_staged_source(source: Path, source_root: Path) -> Path:
+    """Return a regular file under *source_root*, rejecting symlinks."""
+    source_path = Path(source)
+    if source_path.is_symlink():
+        raise SandboxError(f"staged source must not be a symlink: {source_path}")
+    source_abs = Path(os.path.abspath(source_path))
+    try:
+        relative = source_abs.relative_to(source_root)
+    except ValueError as exc:
+        raise SandboxError(
+            f"staged source is outside the trusted source root: {source_path}"
+        ) from exc
+    if not relative.parts:
+        raise SandboxError(f"staged source is not a readable file: {source_path}")
+    current = source_root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise SandboxError(
+                f"staged source path must not contain symlinks: {source_path}"
+            )
+    try:
+        resolved = source_abs.resolve(strict=True)
+    except OSError as exc:
+        raise SandboxError(
+            f"staged source is not a readable file: {source_path}"
+        ) from exc
+    if not resolved.is_relative_to(source_root):
+        raise SandboxError(
+            f"staged source escapes the trusted source root: {source_path}"
+        )
+    if not resolved.is_file():
+        raise SandboxError(f"staged source is not a readable file: {source_path}")
+    return resolved
+
+
+def _stage_files(
+    stage_root: Path,
+    files: Mapping[str, Path],
+    source_root: Path | None,
+) -> None:
     """Copy *files* into *stage_root* with container-readable permissions."""
     os.chmod(stage_root, 0o755)
+    if not files:
+        return
+    if source_root is None:
+        raise SandboxError("a trusted source_root is required to stage files")
+    try:
+        trusted_root = Path(source_root).resolve(strict=True)
+    except OSError as exc:
+        raise SandboxError(
+            f"trusted source root is not accessible: {source_root}"
+        ) from exc
+    if not trusted_root.is_dir():
+        raise SandboxError(f"trusted source root is not a directory: {source_root}")
+
     for raw_target, source in files.items():
         target = _validate_staged_path(raw_target)
-        source_path = Path(source)
-        if not source_path.is_file():
-            raise SandboxError(f"staged source is not a readable file: {source_path}")
+        source_path = _resolve_staged_source(Path(source), trusted_root)
         destination = stage_root / target
         destination.parent.mkdir(parents=True, exist_ok=True)
         current = stage_root
@@ -181,24 +242,103 @@ def build_docker_command(
     )
 
 
-def _force_remove(docker_executable: str, container_name: str) -> str | None:
-    """Force-remove a container, returning a cleanup error if one occurred."""
+class _BoundedCapture:
+    """Keep only bounded head and tail excerpts of one output stream."""
+
+    def __init__(self, max_bytes: int = MAX_OUTPUT_BYTES) -> None:
+        self._head = bytearray()
+        self._tail = bytearray()
+        self._head_limit = max_bytes // 2
+        self._tail_limit = max_bytes - self._head_limit
+        self._total = 0
+
+    def feed(self, chunk: bytes) -> None:
+        if not chunk:
+            return
+        self._total += len(chunk)
+        head_room = self._head_limit - len(self._head)
+        if head_room > 0:
+            self._head.extend(chunk[:head_room])
+            chunk = chunk[head_room:]
+        if chunk:
+            self._tail.extend(chunk)
+            overflow = len(self._tail) - self._tail_limit
+            if overflow > 0:
+                del self._tail[:overflow]
+
+    def text(self) -> str:
+        omitted = self._total - len(self._head) - len(self._tail)
+        if omitted > 0:
+            marker = f"\n... [{omitted} bytes omitted] ...\n".encode()
+            data = bytes(self._head) + marker + bytes(self._tail)
+        else:
+            data = bytes(self._head) + bytes(self._tail)
+        return data.decode("utf-8", errors="replace")
+
+
+def _drain_stream(stream: IO[bytes], capture: _BoundedCapture) -> None:
+    read = getattr(stream, "read1", stream.read)
     try:
-        completed = subprocess.run(
-            [docker_executable, "rm", "-f", container_name],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=10,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return str(exc)
-    output = f"{completed.stdout}\n{completed.stderr}"
-    if completed.returncode == 0 or "No such container" in output:
-        return None
-    return output.strip() or f"docker rm exited {completed.returncode}"
+        while True:
+            chunk = read(_STREAM_CHUNK_SIZE)
+            if not chunk:
+                break
+            capture.feed(chunk)
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            stream.close()
+        except OSError:
+            pass
+
+
+def _stop_process(process: subprocess.Popen[bytes]) -> None:
+    try:
+        process.kill()
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=_PROCESS_WAIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _finish_streams(threads: Sequence[threading.Thread]) -> None:
+    for thread in threads:
+        thread.join(timeout=_STREAM_JOIN_SECONDS)
+
+
+def _force_remove(docker_executable: str, container_name: str) -> str | None:
+    """Force-remove a container, retrying delayed creation after CLI exit."""
+    error: str | None = None
+    for attempt in range(_CLEANUP_ATTEMPTS):
+        try:
+            completed = subprocess.run(
+                [docker_executable, "rm", "-f", container_name],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            error = str(exc)
+        else:
+            output = f"{completed.stdout}\n{completed.stderr}"
+            if completed.returncode == 0:
+                return None
+            if "No such container" in output:
+                error = None
+                if attempt + 1 < _CLEANUP_ATTEMPTS:
+                    time.sleep(_CLEANUP_RETRY_SECONDS)
+                    continue
+                return None
+            error = output.strip() or f"docker rm exited {completed.returncode}"
+        if attempt + 1 < _CLEANUP_ATTEMPTS:
+            time.sleep(_CLEANUP_RETRY_SECONDS)
+    return error
 
 
 def _execute(
@@ -213,43 +353,56 @@ def _execute(
             argv,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
         )
     except OSError as exc:
         raise SandboxError(
             f"failed to launch docker executable {docker_executable!r}: {exc}"
         ) from exc
 
+    stdout_capture = _BoundedCapture()
+    stderr_capture = _BoundedCapture()
+    stdout_stream = process.stdout
+    stderr_stream = process.stderr
+    if stdout_stream is None or stderr_stream is None:
+        _stop_process(process)
+        raise SandboxError("failed to capture docker executable output")
+    threads = [
+        threading.Thread(
+            target=_drain_stream,
+            args=(stdout_stream, stdout_capture),
+            daemon=True,
+        ),
+        threading.Thread(
+            target=_drain_stream,
+            args=(stderr_stream, stderr_capture),
+            daemon=True,
+        ),
+    ]
+    for thread in threads:
+        thread.start()
+
     timed_out = False
     cleanup_error: str | None = None
     try:
         try:
-            stdout, stderr = process.communicate(timeout=timeout_seconds)
+            process.wait(timeout=timeout_seconds)
         except subprocess.TimeoutExpired:
             timed_out = True
+            _stop_process(process)
             cleanup_error = _force_remove(docker_executable, container_name)
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            stdout, stderr = process.communicate()
+        _finish_streams(threads)
     except BaseException:
+        _stop_process(process)
         _force_remove(docker_executable, container_name)
-        try:
-            process.kill()
-        except ProcessLookupError:
-            pass
-        process.communicate()
+        _finish_streams(threads)
         raise
 
     duration = time.monotonic() - started
     return SandboxResult(
         exit_code=None if timed_out else process.returncode,
         timed_out=timed_out,
-        stdout=stdout,
-        stderr=stderr,
+        stdout=stdout_capture.text(),
+        stderr=stderr_capture.text(),
         duration_seconds=duration,
         container_name=container_name,
         cleanup_error=cleanup_error,
@@ -260,6 +413,7 @@ def run_sandbox(
     command: Sequence[str],
     *,
     files: Mapping[str, Path] | None = None,
+    source_root: Path | None = None,
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
     docker_executable: str = "docker",
@@ -267,8 +421,9 @@ def run_sandbox(
     """Stage *files* and run *command* inside a restricted container.
 
     ``files`` maps container-relative paths (for example ``impl.py``) to
-    host files. The staged copies are the only host data visible to the
-    container.
+    host files under *source_root*. Symlinks and paths outside that
+    trusted root are rejected. The staged copies are the only host data
+    visible to the container.
     """
     if not command or any(
         not isinstance(part, str) or "\x00" in part for part in command
@@ -277,7 +432,7 @@ def run_sandbox(
 
     stage_root = Path(tempfile.mkdtemp(prefix="specoracle-stage-")).resolve()
     try:
-        _stage_files(stage_root, files or {})
+        _stage_files(stage_root, files or {}, source_root)
         container_name = _new_container_name()
         argv = build_docker_command(
             image=image,

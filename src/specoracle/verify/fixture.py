@@ -71,6 +71,7 @@ def run_boundary_fixture(
             "impl.py": BOUNDARY_CASE_DIR / impl_file,
             "pr_tests.py": BOUNDARY_CASE_DIR / "pr_tests.py",
         },
+        source_root=BOUNDARY_CASE_DIR,
         image=image,
         limits=limits,
         docker_executable=docker_executable,

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from src.specoracle import cli
+from src.specoracle.generate.cost import UsageMetrics
 from src.specoracle.report import CheckResult, render_markdown
 from src.specoracle.verify.mutation_runner import MutationReport, MutantOutcome
 from src.specoracle.verify.sandbox import SandboxResult
@@ -43,6 +45,65 @@ def test_report_shows_survivor_evidence_and_limitations() -> None:
     assert "L6" in report
     assert "replace >= with >" in report
     assert "One labeled case only." in report
+
+
+def test_report_labels_committed_plan_replay_and_elapsed_time() -> None:
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=None,
+            generation_mode="replay",
+            elapsed_seconds=1.25,
+        )
+    )
+
+    assert "Mode: committed-plan replay" in report
+    assert "Provider calls: 0" in report
+    assert "Model token usage: none" in report
+    assert "Generation spend: $0.00" in report
+    assert "Total elapsed: 1.250s" in report
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected_cost", "expected_cache"),
+    [
+        (UsageMetrics(123, 45, Decimal("0.001234"), 0.45), "$0.001234", "miss"),
+        (UsageMetrics(0, 0, Decimal("0"), 0.01, True), "$0.000000", "hit"),
+        (UsageMetrics(123, 45, None, 0.45), "unavailable", "miss"),
+    ],
+)
+def test_report_renders_measured_usage_without_inventing_cost(
+    usage: UsageMetrics, expected_cost: str, expected_cache: str
+) -> None:
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=None,
+            generation_usage=usage,
+            generation_mode="live",
+            elapsed_seconds=2.0,
+        )
+    )
+
+    assert (
+        "Input tokens: 123" in report
+        if not usage.cache_hit
+        else "Input tokens: 0" in report
+    )
+    assert (
+        "Output tokens: 45" in report
+        if not usage.cache_hit
+        else "Output tokens: 0" in report
+    )
+    assert f"Generation cost: {expected_cost}" in report
+    assert f"Cache: {expected_cache}" in report
+    assert (
+        "Latency: 0.450s" in report
+        if not usage.cache_hit
+        else "Latency: 0.010s" in report
+    )
 
 
 def test_incomplete_report_cannot_claim_success() -> None:

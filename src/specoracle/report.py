@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
+from .generate.cost import UsageMetrics
 from .verify.mutation_runner import MutationReport
 
 
@@ -19,6 +22,9 @@ class CheckResult:
     checks_complete: bool = True
     implementation: str | None = None
     spec_passed: bool | None = None
+    generation_usage: UsageMetrics | None = None
+    generation_mode: str = "replay"
+    elapsed_seconds: float | None = None
 
 
 def render_markdown(result: CheckResult) -> str:
@@ -32,6 +38,12 @@ def render_markdown(result: CheckResult) -> str:
     checks_complete = result.checks_complete
     implementation = result.implementation
     spec_passed = result.spec_passed
+    usage = result.generation_usage
+    if type(result.generation_mode) is not str or result.generation_mode not in {
+        "replay",
+        "live",
+    }:
+        raise ValueError("generation_mode must be replay or live")
     if type(head) is not str or not head.strip():
         raise ValueError("head must be a non-empty revision")
     if type(ticket) is not str or not ticket.strip():
@@ -40,6 +52,33 @@ def render_markdown(result: CheckResult) -> str:
         raise TypeError("checks_complete must be a bool")
     if spec_passed is not None and type(spec_passed) is not bool:
         raise TypeError("spec_passed must be a bool or None")
+    if result.elapsed_seconds is not None and (
+        type(result.elapsed_seconds) not in {int, float}
+        or not math.isfinite(result.elapsed_seconds)
+        or result.elapsed_seconds < 0
+    ):
+        raise ValueError("elapsed_seconds must be finite and nonnegative")
+    if usage is not None:
+        if type(usage) is not UsageMetrics:
+            raise TypeError("generation_usage must be UsageMetrics or None")
+        if any(
+            value is not None and (type(value) is not int or value < 0)
+            for value in (usage.input_tokens, usage.output_tokens)
+        ):
+            raise ValueError("usage token counts must be nonnegative integers")
+        if usage.cost_usd is not None and (
+            type(usage.cost_usd) is not Decimal
+            or not usage.cost_usd.is_finite()
+            or usage.cost_usd < 0
+        ):
+            raise ValueError("usage cost must be a finite nonnegative Decimal")
+        if (
+            type(usage.latency_seconds) not in {int, float}
+            or not math.isfinite(usage.latency_seconds)
+            or usage.latency_seconds < 0
+            or type(usage.cache_hit) is not bool
+        ):
+            raise ValueError("usage latency and cache status are invalid")
 
     baseline_ok = (
         mutation is not None
@@ -88,6 +127,43 @@ def render_markdown(result: CheckResult) -> str:
             "",
         ]
     )
+    lines.extend(["## Generation usage", ""])
+    if usage is None and result.generation_mode == "replay":
+        lines.extend(
+            [
+                "- Mode: committed-plan replay",
+                "- Provider calls: 0",
+                "- Model token usage: none",
+                "- Generation spend: $0.00",
+            ]
+        )
+    elif usage is None:
+        lines.extend(
+            [
+                "- Mode: live",
+                "- Provider usage: unavailable",
+                "- Generation cost: unavailable",
+            ]
+        )
+    else:
+        cost = "unavailable" if usage.cost_usd is None else f"${usage.cost_usd:.6f}"
+        cache = "hit" if usage.cache_hit else "miss"
+        lines.extend(
+            [
+                f"- Mode: {result.generation_mode}",
+                f"- Input tokens: {usage.input_tokens if usage.input_tokens is not None else 'unavailable'}",
+                f"- Output tokens: {usage.output_tokens if usage.output_tokens is not None else 'unavailable'}",
+                f"- Latency: {usage.latency_seconds:.3f}s",
+                f"- Cache: {cache}",
+                f"- Generation cost: {cost}",
+            ]
+        )
+    elapsed = (
+        "unavailable"
+        if result.elapsed_seconds is None
+        else f"{result.elapsed_seconds:.3f}s"
+    )
+    lines.extend([f"- Total elapsed: {elapsed}", ""])
     if mutation is None:
         lines.append("Mutation evaluation was not run.")
     elif not baseline_ok:

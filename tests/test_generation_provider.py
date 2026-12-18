@@ -7,7 +7,11 @@ import urllib.error
 import pytest
 
 from src.specoracle.generate import provider as provider_module
-from src.specoracle.generate.provider import OpenAIProvider, ProviderError
+from src.specoracle.generate.provider import (
+    OpenAIProvider,
+    ProviderError,
+    ProviderResponse,
+)
 
 
 class Response:
@@ -102,6 +106,61 @@ def test_accepts_completed_message_after_reasoning_output(monkeypatch):
         provider_module.urllib.request, "build_opener", lambda *_: Opener()
     )
     assert OpenAIProvider("key", "model")("s", "u") == "{}"
+
+
+def test_complete_metered_returns_usage_and_metadata(monkeypatch):
+    body = b'{"status":"completed","usage":{"input_tokens":12,"output_tokens":3},"output":[{"type":"message","status":"completed","content":[{"type":"output_text","text":"{}"}]}]}'
+
+    class Opener:
+        def open(self, *args, **kwargs):
+            return Response(body)
+
+    monkeypatch.setattr(
+        provider_module.urllib.request, "build_opener", lambda *_: Opener()
+    )
+    result = OpenAIProvider("key", "model").complete_metered("s", "u")
+    assert isinstance(result, ProviderResponse)
+    assert (result.text, result.input_tokens, result.output_tokens, result.model) == (
+        "{}",
+        12,
+        3,
+        "model",
+    )
+    assert result.latency_seconds >= 0
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        None,
+        {},
+        {"input_tokens": True, "output_tokens": -1},
+        {"input_tokens": 1.5, "output_tokens": "2"},
+    ],
+)
+def test_invalid_usage_counts_are_none(monkeypatch, usage):
+    response = {
+        "status": "completed",
+        "usage": usage,
+        "output": [
+            {
+                "type": "message",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "{}"}],
+            }
+        ],
+    }
+
+    class Opener:
+        def open(self, *args, **kwargs):
+            return Response(json.dumps(response).encode())
+
+    monkeypatch.setattr(
+        provider_module.urllib.request, "build_opener", lambda *_: Opener()
+    )
+    result = OpenAIProvider("key", "model").complete_metered("s", "u")
+    assert result.input_tokens is None
+    assert result.output_tokens is None
 
 
 def test_rejects_http_error_safely_and_does_not_follow_redirect(monkeypatch):

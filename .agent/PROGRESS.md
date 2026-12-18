@@ -232,6 +232,12 @@ T-008 - Measure usage and cache validated plans.
 - T-008 acceptance is to report tokens, cost and latency, and prove identical requests hit cache while changed prompts invalidate. No API key is available; provider tests must remain mocked. Astra design recommendation is pending before implementation.
 - Next: record Astra's decision, split independent provider/cache work across Luna agents, integrate sequentially, run full checks and acceptance, request Astra review, and merge T-008.
 
+### 2026-12-18 21:39 - T-008 - implementation verified, review pending - parent 764cbe4
+
+- Implemented metered Responses usage, Decimal cost estimates when rates are supplied, cumulative retry metrics, validated-plan atomic JSON caching, cache-key invalidation, and usage/replay reporting. The CLI remains offline and labels committed-plan replay with zero provider calls/spend and total elapsed time.
+- Checks: full suite 241 passed, 9 skipped; focused provider/cache/report tests passed; Ruff, format, mypy, compileall and diff checks passed. No API key or live provider call was used. Docker returned HTTP 500 during the demo rerun; the run reported INCOMPLETE and the prior tracked successful T-007 artifact was restored.
+- T-008 remains `passes: false` pending Astra review. Next: commit the implementation, obtain Astra review, address findings, rerun tests, then open/merge the separate T-008 PR.
+
 ### 2026-12-18 21:13 - T-007 - acceptance passed - parent a3489fa
 
 - Astra's independent review found no actionable issues at `a3489fa`. T-007 acceptance is supported: the installed README command completed against Docker and reported the checked revision, passing specification properties, 0.0% mutation score, and the surviving age-boundary edit; incomplete execution and skipped/xfail outcomes fail closed.

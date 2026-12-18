@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from .extract import ExtractError, extract_changes, parse_public_functions
@@ -153,6 +154,7 @@ def _classify_spec_result(
 
 
 def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
+    started = time.monotonic()
     repo = Path.cwd().resolve()
     case_dir = Path(args.case_dir)
     if not case_dir.is_absolute():
@@ -270,6 +272,8 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         checks_complete=checks_complete,
         implementation=implementation.name,
         spec_passed=spec_passed if spec_complete else None,
+        generation_mode="replay",
+        elapsed_seconds=time.monotonic() - started,
     )
     return result, 0 if checks_complete and spec_passed else 1
 

@@ -54,6 +54,14 @@ def test_fixed_plan_validates_and_compiles_to_deterministic_hypothesis_source() 
     assert "Eligibility is true" not in source
 
 
+def test_fixture_plan_criterion_is_an_exact_ticket_substring() -> None:
+    case_dir = PLAN_PATH.parent
+    plan = StructuredTestPlan.from_json(PLAN_PATH.read_text(encoding="utf-8"))
+    ticket = (case_dir / "ticket.md").read_text(encoding="utf-8")
+
+    assert plan.criterion in ticket
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -267,7 +275,7 @@ def test_generated_hypothesis_plan_replays_in_sandbox(tmp_path: Path) -> None:
     for label, fixture_name in fixture_impls.items():
         shutil.copyfile(PLAN_PATH.parent / fixture_name, tmp_path / "impl.py")
         results[label] = run_sandbox(
-            ["python", "-B", "test_spec.py"],
+            ["python", "-m", "pytest", "-q", "-rA", "test_spec.py"],
             files={
                 "impl.py": tmp_path / "impl.py",
                 "test_spec.py": tmp_path / "test_spec.py",
@@ -280,6 +288,8 @@ def test_generated_hypothesis_plan_replays_in_sandbox(tmp_path: Path) -> None:
     good = results["good"]
     assert good.timed_out is False
     assert good.exit_code == 0, good.stdout + good.stderr
+    assert "2 passed" in good.stdout + good.stderr
+    assert "skipped" not in good.stdout + good.stderr
 
     buggy = results["buggy"]
     output = buggy.stdout + buggy.stderr

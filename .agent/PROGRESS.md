@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-006 - Measure the PR suite with changed-line mutations.
+T-007 - Deliver the check command and Markdown report.
 
 ## Handoff log (append only, newest last)
 
@@ -166,8 +166,68 @@ T-006 - Measure the PR suite with changed-line mutations.
 - Checks after the diagnostic change: focused regressions 7 passed; Ruff check/format, mypy, compileall, and diff checks passed. Prior full suite 172 passed, 1 skipped; live Docker acceptance weak 0.0 versus boundary 1.0.
 - T-006 acceptance is true. Next: commit diagnostic, push feature branch, open/merge PR, then start T-007 on its separate branch.
 
+### 2026-12-18 20:31 - T-007 - implementation in progress - parent efd09c4
+
+- Started `feature/t7-check-report` from merged T-006 `origin/main`; fast baseline passed 12 tests. Added `specoracle check` console entry point and fail-closed Markdown report, and corrected the boundary fixture plan criterion using Astra's recommendation.
+- Tests so far: report/CLI unit tests and plan tests passed (22 passed, 1 Docker skip); Ruff, format, mypy passed. Editable install succeeded. Installed CLI wrote an `INCOMPLETE` report with spec outcome unknown when Docker returned HTTP 500.
+- Next: complete temp-Git dirty-worktree acceptance, rerun the demo with a healthy Docker engine, full checks, and Astra review. T-007 remains `passes: false`.
+
+### 2026-12-18 20:34 - T-007 - implementation verified - parent efd09c4
+
+- Added `specoracle check` console entry, committed-head snapshot loading, offline plan validation/compiler, sandbox spec execution, changed-line mutation evaluation, typed fail-closed Markdown report, and README demo command. The fixture plan criterion now matches the ticket exactly per Astra's recommendation.
+- Installed command and README demo ran against refs `cb91570..857fef0`: report `WARN`, spec passed, mutation score 0.0%, one boundary edit survived. Temp-Git acceptance dirtied worktree decoys and confirmed the CLI read committed head blobs. Incomplete Docker run also produced INCOMPLETE with unknown spec evidence and nonzero exit.
+- Checks: full suite 179 passed, 1 skipped; CLI/report/plan focused 24 passed; Ruff, format, mypy, compileall passed. T-007 remains `passes: false` pending Astra final review.
+
+### 2026-12-18 20:37 - T-007 - review changes requested - parent a8a1080
+
+- Astra found exit codes 2–5 and 137 were treated as completed spec failures, historical reads required live worktree files, and README report path disagreed with the demo artifact.
+- T-007 remains `passes: false`. Luna fixes and regression tests are in progress; README path corrected.
+- Next: rerun report/CLI tests, full suite, installed demo, static gates, then Astra re-review.
+
+### 2026-12-18 20:40 - T-007 - review fixes verified - parent a8a1080
+
+- Addressed Astra's findings: pytest infrastructure exits 2–5 and container exits 125–127/137 are INCOMPLETE/unknown, ordinary assertion exit 1 remains a completed FAIL, refs are pinned once, and missing worktree files do not prevent committed-head reads. README report path matches artifact.
+- Checks: full suite 190 passed, 1 skipped; focused CLI/report/plan and temp-Git tests passed; Docker 27.0.3 reachable; Ruff, format, mypy, compileall passed.
+- Next: rerun installed demo, commit fixes, and request Astra re-review. T-007 remains `passes: false`.
+
 ### 2026-12-18 20:30 - T-006 - review changes requested - parent b83720b
 
 - Astra found that non-assertion pytest failures could count as kills, form-feed line semantics could target the wrong source line, Unicode offsets could miss operators, chained comparisons could share IDs, and Current focus remained stale.
 - T-006 acceptance reset to false while fixes are in progress. Fixes are split by file across Luna workers; regressions are being added separately. No PR has been opened.
 - Next: rerun focused and full tests plus live Docker weak/strong score replay, then request Astra re-review.
+
+### 2026-12-18 20:48 - T-007 - second review fixes verified - parent b04db89
+
+- Astra found skipped generated properties could appear successful, unrecognized pytest exits were treated as completed, and worktree symlinks could redirect Git input paths. The CLI now requires pytest's two-property pass summary with no skips, accepts only exits 0/1 as completed, and preserves lexical requested paths when loading pinned commit blobs.
+- Demo rerun against Docker: report `WARN`, spec properties passed, mutation score 0.0%, one boundary mutant survived. Full suite 199 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
+- T-007 remains `passes: false` pending Astra's next independent review. Next: commit the latest fixes, re-review, then merge the T-007 branch before starting T-008 on its own branch.
+
+### 2026-12-18 20:51 - T-007 - skip-proof follow-up verified - parent b04db89
+
+- Generated Hypothesis properties are now pytest-collected rather than called at import. This lets pytest report per-property skips; a Docker regression reproduced exit 0 with one pass and one skip, which the CLI rejects as incomplete. T-004 replay now invokes pytest and asserts both properties passed. Unknown process exits and lexical Git paths remain covered.
+- Docker README demo still reports `WARN`, checks complete, spec passed, 0.0% mutation score, and one surviving boundary mutant. Full suite 200 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
+- T-007 remains `passes: false` pending Astra re-review. Commit these fixes, then request a new independent review.
+
+### 2026-12-18 20:59 - T-007 - structured property evidence verified - parent 0a47f71
+
+- Astra found that matching terminal text could be spoofed and exit-0 skips were still treated as completed failures. The CLI now collects per-property setup/call/teardown outcomes through a generated pytest plugin. It requires exactly the two expected properties, complete phases, and consistent process exit status; skips, xfails, teardown failures, missing tests, and unknown exits produce INCOMPLETE with unknown spec status.
+- Docker reproduced both properties passing and the skip case exiting 0 with one pass/one skip; the classifier accepts only the former. README demo reports WARN, spec passed, score 0.0%, and one survivor. Full suite 203 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
+- T-007 remains `passes: false` pending Astra's independent re-review. Next: commit, re-review, then merge T-007 and start T-008 on a separate branch.
+
+### 2026-12-18 21:05 - T-007 - bounded and malformed evidence fixes verified - parent a04ed5f
+
+- Astra found bounded capture could elide skip evidence and malformed JSON phase values could raise. The plugin marker now uses the dedicated stderr stream; SandboxResult reports truncation for both streams, and the classifier rejects any truncated evidence. JSON phase values must be exact strings before outcome checks.
+- Added regressions for truncated output, malformed arrays/lists, marker text in ordinary stdout, and live skip/xfail. Docker demo remains WARN with both spec properties passed and one mutation survivor. Full suite 208 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
+- T-007 remains `passes: false` pending Astra re-review. Commit and request a fresh review.
+
+### 2026-12-18 21:09 - T-007 - duplicate and oversized evidence fixes verified - parent 7e7379e
+
+- Astra found repeated pytest phase reports and duplicate JSON keys could overwrite skipped evidence, and very large integer decoding could raise. The plugin now marks repeated phase reports invalid; JSON parsing rejects duplicate keys at every level and catches oversized/deep input failures.
+- Full suite 212 passed, 1 skipped. Ruff, format, mypy, compileall and diff checks passed. Docker demo remains WARN with spec passed and one surviving boundary mutation.
+- T-007 remains `passes: false` pending Astra re-review. Commit and request review of this revision.
+
+### 2026-12-18 21:13 - T-007 - acceptance passed - parent a3489fa
+
+- Astra's independent review found no actionable issues at `a3489fa`. T-007 acceptance is supported: the installed README command completed against Docker and reported the checked revision, passing specification properties, 0.0% mutation score, and the surviving age-boundary edit; incomplete execution and skipped/xfail outcomes fail closed.
+- Final checks: 212 passed, 1 skipped; Ruff check/format, mypy, compileall and diff checks passed. Docker demo returned WARN with checks complete and one expected survivor. `.agent/tasks.json` now records T-007 as passing.
+- Next: commit acceptance state, push/open/merge T-007 PR, then create a separate T-008 feature branch from updated main.

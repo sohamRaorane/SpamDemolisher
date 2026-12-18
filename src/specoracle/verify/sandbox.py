@@ -120,6 +120,8 @@ class SandboxResult:
     duration_seconds: float
     container_name: str
     cleanup_error: str | None = None
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
 
 
 def _new_container_name() -> str:
@@ -378,6 +380,10 @@ class _BoundedCapture:
         else:
             data = bytes(self._head) + bytes(self._tail)
         return data.decode("utf-8", errors="replace")
+
+    @property
+    def truncated(self) -> bool:
+        return self._total > self._head_limit + self._tail_limit
 
 
 def _stream_readable(stream: IO[bytes]) -> bool:
@@ -742,6 +748,8 @@ def _execute(
         duration_seconds=duration,
         container_name=container_name,
         cleanup_error=cleanup_error,
+        stdout_truncated=stdout_capture.truncated,
+        stderr_truncated=stderr_capture.truncated,
     )
 
 

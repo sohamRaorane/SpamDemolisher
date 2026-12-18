@@ -285,3 +285,8 @@ T-008 - Measure usage and cache validated plans.
 - Astra identified that the invalid witness mock contradicted the first mounted implementation at age 18. Changed that distinct implementation to `age >= 17`, which agrees with the reference at age 18, and updated the mount assertion.
 - Focused checks: `python -m pytest -q tests/test_eval_runner.py` passed (14). T-009 remains `passes: false`; the Docker `_ping` API returned HTTP 500 during the 20-case run, leaving 0/20 cases attempted.
 - Next: rerun the full suite and checks, request Astra re-review, then continue T-010 on its feature branch.
+
+### 2026-12-18 22:42 - T-009 - witness fixture naming cleanup - parent 5c13d58
+
+- Renamed the synthetic `>=17` fixture and its label from “high threshold” to “low threshold,” as requested in Astra's final review. The fixture remains distinct from the known `>18` bug and agrees with the reference at witness age 18.
+- Focused evaluation tests passed (14). No Docker acceptance change; T-009 remains pending the 20-case sandbox run.

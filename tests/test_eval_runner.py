@@ -226,7 +226,7 @@ def test_run_case_checks_each_witness_and_excludes_invalid_bug(
     source_case = eval_runner._CASES / "adult_eligibility"
     case_dir = tmp_path / "adult_eligibility"
     shutil.copytree(source_case, case_dir)
-    second_bug = case_dir / "buggy_impl_high_threshold.py"
+    second_bug = case_dir / "buggy_impl_low_threshold.py"
     second_bug.write_text(
         "def is_age_eligible(age: int) -> bool:\n    return age >= 17\n",
         encoding="utf-8",
@@ -236,7 +236,7 @@ def test_run_case_checks_each_witness_and_excludes_invalid_bug(
     manifest["bugs"] = [
         {
             "implementation": second_bug.name,
-            "label": "invalid high threshold witness",
+            "label": "invalid low threshold witness",
             "witness": manifest["threshold"],
         },
         {
@@ -299,7 +299,7 @@ def test_run_case_checks_each_witness_and_excludes_invalid_bug(
     assert result.bugs[0].detected is None
     assert result.bugs[1] == BugResult(True, True, True, None)
     assert any(
-        "invalid high threshold witness" in reason
+        "invalid low threshold witness" in reason
         for reason in result.incomplete_reasons
     )
     assert "Bug detection rate | 1/1 completed buggy implementations" in render_report(

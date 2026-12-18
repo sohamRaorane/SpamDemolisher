@@ -461,11 +461,13 @@ def test_timeout_retries_removal_for_delayed_container_creation(
 
     assert result.timed_out is True
     assert result.cleanup_error is None
-    assert remove_calls == [
-        ("docker", "rm", "-f", "specoracle-race"),
-        ("docker", "rm", "-f", "specoracle-race"),
-    ]
-    assert events == ["kill", "wait", "rm", "sleep", "rm"]
+    expected_remove = [("docker", "rm", "-f", "specoracle-race")]
+    expected_events = ["kill", "wait", "rm"]
+    if absent_exit_code != 0:
+        expected_remove.append(("docker", "rm", "-f", "specoracle-race"))
+        expected_events.extend(["sleep", "rm"])
+    assert remove_calls == expected_remove
+    assert events == expected_events
     assert not stage_dir.exists()
 
 

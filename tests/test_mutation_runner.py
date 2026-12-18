@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -10,11 +11,24 @@ from src.specoracle.verify.mutation_runner import evaluate_mutants
 from src.specoracle.verify.sandbox import SandboxError, SandboxResult
 
 
+def _marker(**overrides: int) -> str:
+    counts = {
+        "passed": 2,
+        "assertion_failures": 0,
+        "call_errors": 0,
+        "setup_errors": 0,
+        "skipped": 0,
+        "collected": 2,
+    }
+    counts.update(overrides)
+    return "SPECORACLE_RESULT:" + json.dumps(counts)
+
+
 def _result(
     *,
     exit_code: int | None = 0,
     timed_out: bool = False,
-    stdout: str = "2 passed in 0.01s",
+    stdout: str = _marker(),
     stderr: str = "",
     cleanup_error: str | None = None,
 ) -> SandboxResult:
@@ -39,7 +53,7 @@ def test_failed_baseline_prevents_mutant_runs_and_scoring(
 
     def run(*args, **kwargs):
         calls.append((args, kwargs))
-        return _result(exit_code=1, stdout="1 failed")
+        return _result(exit_code=1, stdout=_marker(passed=0, call_errors=1))
 
     monkeypatch.setattr("src.specoracle.verify.mutation_runner.run_sandbox", run)
     report = evaluate_mutants(implementation, tests, {2})
@@ -58,7 +72,7 @@ def test_assertion_failure_kills_mutant_after_passing_baseline(
     results = iter(
         [
             _result(),
-            _result(exit_code=1, stdout="FAILED test.py::test_x\nAssertionError"),
+            _result(exit_code=1, stdout=_marker(passed=1, assertion_failures=1)),
         ]
     )
     monkeypatch.setattr(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 from dataclasses import dataclass
@@ -16,10 +17,45 @@ from .sandbox import (
     run_sandbox,
 )
 
-_PYTEST = ("python", "-m", "pytest", "-q", "pr_tests.py")
-_FAILED_TEST = re.compile(r"\bFAILED\s+\S+::\S+")
-_ASSERTION_ERROR = re.compile(r"\bAssertionError\b")
-_PASSED_SUMMARY = re.compile(r"\b[1-9]\d* passed\b")
+_PYTEST = (
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "specoracle_mutation_plugin",
+    "pr_tests.py",
+)
+_RESULT_MARKER = re.compile(r"SPECORACLE_RESULT:(\{[^\r\n]+\})")
+_CLASSIFIER_PLUGIN = """
+import json
+import pytest
+
+_counts = {"passed": 0, "assertion_failures": 0, "call_errors": 0,
+           "setup_errors": 0, "skipped": 0}
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if report.when == "call":
+        if report.passed:
+            _counts["passed"] += 1
+        elif report.failed and isinstance(call.excinfo.value, AssertionError):
+            _counts["assertion_failures"] += 1
+        elif report.failed:
+            _counts["call_errors"] += 1
+        elif report.skipped:
+            _counts["skipped"] += 1
+    elif report.when == "setup" and report.failed:
+        _counts["setup_errors"] += 1
+
+def pytest_collection_finish(session):
+    _counts["collected"] = len(session.items)
+
+def pytest_terminal_summary(terminalreporter):
+    terminalreporter.write_line("SPECORACLE_RESULT:" + json.dumps(_counts, sort_keys=True))
+"""
 
 
 @dataclass(frozen=True)
@@ -82,9 +118,15 @@ def evaluate_mutants(
         root = Path(temporary)
         impl_path = root / "impl.py"
         tests_path = root / "pr_tests.py"
+        plugin_path = root / "specoracle_mutation_plugin.py"
         impl_path.write_text(original_source, encoding="utf-8")
         tests_path.write_text(test_source, encoding="utf-8")
-        files = {"impl.py": impl_path, "pr_tests.py": tests_path}
+        plugin_path.write_text(_CLASSIFIER_PLUGIN, encoding="utf-8")
+        files = {
+            "impl.py": impl_path,
+            "pr_tests.py": tests_path,
+            "specoracle_mutation_plugin.py": plugin_path,
+        }
         try:
             baseline = run_sandbox(
                 _PYTEST, files=files, source_root=root, image=image, limits=limits
@@ -96,8 +138,11 @@ def evaluate_mutants(
                 "baseline timed out" if baseline.timed_out else baseline.cleanup_error
             )
             return MutationReport(baseline, detail, (), len(mutants), None)
-        if baseline.exit_code != 0 or not _PASSED_SUMMARY.search(
-            baseline.stdout + baseline.stderr
+        baseline_counts = _result_counts(baseline.stdout + baseline.stderr)
+        if (
+            baseline.exit_code != 0
+            or baseline_counts is None
+            or baseline_counts["passed"] < 1
         ):
             return MutationReport(
                 baseline,
@@ -125,19 +170,51 @@ def evaluate_mutants(
                         mutant, "error", result.duration_seconds, result.cleanup_error
                     )
                 )
-            elif result.exit_code == 0:
-                outcomes.append(_outcome(mutant, "survived", result.duration_seconds))
-            elif _is_assertion_failure(result.stdout + result.stderr):
-                outcomes.append(_outcome(mutant, "killed", result.duration_seconds))
             else:
-                outcomes.append(
-                    _outcome(
-                        mutant,
-                        "error",
-                        result.duration_seconds,
-                        "non-assertion test or sandbox failure",
+                counts = _result_counts(result.stdout + result.stderr)
+                if (
+                    counts is None
+                    or counts["collected"] < 1
+                    or (
+                        counts["passed"] == 0
+                        and counts["assertion_failures"] == 0
+                        and counts["call_errors"] == 0
+                        and counts["setup_errors"] == 0
                     )
-                )
+                ):
+                    outcomes.append(
+                        _outcome(
+                            mutant,
+                            "error",
+                            result.duration_seconds,
+                            "no tests passed or classifier output missing",
+                        )
+                    )
+                elif (
+                    result.exit_code == 0
+                    and counts["assertion_failures"] == 0
+                    and counts["call_errors"] == 0
+                    and counts["setup_errors"] == 0
+                ):
+                    outcomes.append(
+                        _outcome(mutant, "survived", result.duration_seconds)
+                    )
+                elif (
+                    result.exit_code != 0
+                    and counts["assertion_failures"] > 0
+                    and counts["call_errors"] == 0
+                    and counts["setup_errors"] == 0
+                ):
+                    outcomes.append(_outcome(mutant, "killed", result.duration_seconds))
+                else:
+                    outcomes.append(
+                        _outcome(
+                            mutant,
+                            "error",
+                            result.duration_seconds,
+                            "pytest reported non-assertion or setup errors",
+                        )
+                    )
     resolved = sum(item.status in {"killed", "survived"} for item in outcomes)
     score = (
         sum(item.status == "killed" for item in outcomes) / resolved
@@ -155,6 +232,27 @@ def _outcome(
     )
 
 
-def _is_assertion_failure(output: str) -> bool:
-    """Count only a failed test whose traceback contains AssertionError."""
-    return bool(_FAILED_TEST.search(output) and _ASSERTION_ERROR.search(output))
+def _result_counts(output: str) -> dict[str, int] | None:
+    """Read trusted pytest hook counts for call-phase failures and passes."""
+    matches = _RESULT_MARKER.findall(output)
+    if not matches:
+        return None
+    try:
+        result = json.loads(matches[-1])
+    except json.JSONDecodeError:
+        return None
+    required = {
+        "passed",
+        "assertion_failures",
+        "call_errors",
+        "setup_errors",
+        "skipped",
+        "collected",
+    }
+    if (
+        type(result) is not dict
+        or set(result) != required
+        or any(type(value) is not int or value < 0 for value in result.values())
+    ):
+        return None
+    return result

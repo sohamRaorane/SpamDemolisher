@@ -143,6 +143,12 @@ T-006 - Measure the PR suite with changed-line mutations.
 - Added regression tests for runtime/setup failures, form-feed, Unicode, and chained comparisons. Focused mutation and live Docker acceptance tests passed (19 passed); full suite passed (168 passed, 1 skipped). Ruff, format, mypy, compileall passed.
 - T-006 remains `passes: false` pending Astra re-review. Next: commit fixes, request Astra re-review, then merge the T-006 PR.
 
+### 2026-12-18 20:16 - T-006 - re-review pending - parent 0f8563e
+
+- Replaced global output matching with a staged pytest hook that records per-test call/setup outcomes; only call-phase assertion failures kill. All-skipped runs are errors and excluded from the score. Added mixed-failure and all-skipped regressions.
+- Rechecked: full suite 171 passed, 1 skipped; focused mutation suite including live Docker acceptance 14 passed; Ruff check/format, mypy, compileall passed.
+- Historical T-006 entries above were appended out of chronological order; retained per append-only rule. Keep T-006 `passes: false` until Astra re-review.
+
 ### 2026-12-18 20:30 - T-006 - review changes requested - parent b83720b
 
 - Astra found that non-assertion pytest failures could count as kills, form-feed line semantics could target the wrong source line, Unicode offsets could miss operators, chained comparisons could share IDs, and Current focus remained stale.

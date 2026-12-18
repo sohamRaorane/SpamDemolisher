@@ -279,3 +279,9 @@ T-008 - Measure usage and cache validated plans.
 - Checks: full suite 274 passed, 9 skipped; Ruff check/format, mypy, compileall, and `git diff --check` passed. `python -m evals.run` still exits 1 at Docker preflight: the Desktop engine `_ping` returns HTTP 500, so 0/20 cases ran and T-009 remains `passes: false`.
 - Next: commit the test and progress update, request Astra's independent re-review, and continue with T-010 while Docker acceptance remains blocked.
 - Caveat: generated `__pycache__` and `src/specoracle.egg-info` remain untracked and excluded from commits.
+
+### 2026-12-18 22:35 - T-009 - Astra test-fixture correction - parent 64578a2
+
+- Astra identified that the invalid witness mock contradicted the first mounted implementation at age 18. Changed that distinct implementation to `age >= 17`, which agrees with the reference at age 18, and updated the mount assertion.
+- Focused checks: `python -m pytest -q tests/test_eval_runner.py` passed (14). T-009 remains `passes: false`; the Docker `_ping` API returned HTTP 500 during the 20-case run, leaving 0/20 cases attempted.
+- Next: rerun the full suite and checks, request Astra re-review, then continue T-010 on its feature branch.

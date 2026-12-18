@@ -228,7 +228,7 @@ def test_run_case_checks_each_witness_and_excludes_invalid_bug(
     shutil.copytree(source_case, case_dir)
     second_bug = case_dir / "buggy_impl_high_threshold.py"
     second_bug.write_text(
-        "def is_age_eligible(age: int) -> bool:\n    return age >= 19\n",
+        "def is_age_eligible(age: int) -> bool:\n    return age >= 17\n",
         encoding="utf-8",
     )
     manifest_path = case_dir / "case.json"
@@ -292,7 +292,7 @@ def test_run_case_checks_each_witness_and_excludes_invalid_bug(
     result = eval_runner._run_case(case_dir, "unused-image", 1.0)
 
     assert len(witness_runs) == 2
-    assert ">= 19" in mounted_implementations[0]
+    assert ">= 17" in mounted_implementations[0]
     assert "> 18" in mounted_implementations[1]
     assert len(spec_runs) == 2  # Reference and the verified bug only.
     assert result.bugs[0].completed is False

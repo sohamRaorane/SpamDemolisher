@@ -208,7 +208,7 @@ Capture each requested model response in a fresh context and record its model, t
 python -m evals.compare --recordings evals/recordings/t10.json
 ```
 
-The command validates records against the current ticket and implementation files, runs PR tests and generated tests in the restricted Docker sandbox, and writes `artifacts/baseline-comparison.md`. Missing, stale, duplicate, malformed, or incomplete evidence is reported as incomplete; the command exits nonzero. Consistency requires three independent attempts per case and implementation. Replaying captures needs no API key, and the report does not infer live model cost or token usage.
+The command validates records against the current ticket and implementation files, runs PR tests and generated tests in the restricted Docker sandbox, and writes `artifacts/baseline-comparison.md`. Missing, stale, duplicate, malformed, or incomplete evidence is reported as incomplete; the command exits nonzero. A repeated group counts only when all three attempts complete; detection uses the majority and consistency requires all three to agree. Replaying captures needs no API key, and the report does not infer live model cost or token usage.
 
 **Experiments worth running:**
 - Prompt variants, with and without few-shot examples.

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from evals import run as golden
 from src.specoracle.generate.plan import StructuredTestPlan
@@ -108,6 +108,22 @@ def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return value
 
 
+def _canonical_thread_url(value: str) -> tuple[str, str, str]:
+    parsed = urlsplit(value)
+    decoded_path = unquote(parsed.path)
+    if (
+        parsed.scheme.lower() != "t3-thread"
+        or parsed.netloc.lower() != "v2"
+        or not decoded_path.strip("/")
+        or parsed.query
+        or parsed.fragment
+        or any(char.isspace() for char in decoded_path)
+        or re.search(r"%[0-9a-fA-F]{2}", decoded_path)
+    ):
+        raise ValueError("run_url must identify a canonical T3 thread")
+    return parsed.scheme.lower(), parsed.netloc.lower(), decoded_path
+
+
 def _case_input(case_dir: Path, variant: str, baseline: str) -> tuple[str, str, str]:
     manifest, ticket, _fixed_plan = golden._read_case(case_dir)
     source = (case_dir / variant).read_text(encoding="utf-8")
@@ -165,17 +181,8 @@ def _record(
     run_url = value["run_url"]
     if type(run_url) is not str or run_url != run_url.strip():
         raise ValueError("run_url must be a canonical non-empty link")
-    parsed_url = urlsplit(run_url)
     attempt_id = value["attempt_id"]
-    if (
-        parsed_url.scheme.lower() != "t3-thread"
-        or parsed_url.netloc.lower() != "v2"
-        or not parsed_url.path.strip("/")
-        or parsed_url.query
-        or parsed_url.fragment
-        or any(char.isspace() for char in run_url)
-    ):
-        raise ValueError("run_url must identify a T3 thread")
+    _canonical_thread_url(run_url)
     captured_at = value["captured_at"]
     if type(captured_at) is not str:
         raise ValueError("captured_at must be an ISO timestamp")
@@ -249,14 +256,7 @@ def load_recordings(
             grouped[baseline].setdefault(group_key, []).append(item)
     if len({item.attempt_id for item in all_records}) != len(all_records):
         raise ValueError("attempt IDs must be unique across the recording set")
-    canonical_urls = {
-        (
-            urlsplit(item.run_url).scheme.lower(),
-            urlsplit(item.run_url).netloc.lower(),
-            urlsplit(item.run_url).path,
-        )
-        for item in all_records
-    }
+    canonical_urls = {_canonical_thread_url(item.run_url) for item in all_records}
     if len(canonical_urls) != len(all_records):
         raise ValueError("each attempt must link to an independent T3 thread")
     for baseline_groups in grouped.values():
@@ -430,6 +430,88 @@ def _run_pr_tests(
     return True, passed, None
 
 
+def _run_visible_spec(
+    case_dir: Path,
+    implementation: str,
+    generated: str,
+    target: str,
+    image: str,
+    timeout: float,
+) -> tuple[bool, bool | None, str | None]:
+    """Run generated tests and count only assertion failures as findings."""
+    with tempfile.TemporaryDirectory(
+        prefix="specoracle-visible-generation-"
+    ) as temporary:
+        root = Path(temporary)
+        (root / "impl.py").write_text(
+            (case_dir / implementation).read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (root / "test_spec.py").write_text(generated, encoding="utf-8")
+        (root / "specoracle_mutation_plugin.py").write_text(
+            _CLASSIFIER_PLUGIN, encoding="utf-8"
+        )
+        try:
+            result = run_sandbox(
+                [
+                    "python",
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "-p",
+                    "specoracle_mutation_plugin",
+                    "test_spec.py",
+                ],
+                files={
+                    "impl.py": root / "impl.py",
+                    "test_spec.py": root / "test_spec.py",
+                    "specoracle_mutation_plugin.py": root
+                    / "specoracle_mutation_plugin.py",
+                },
+                source_root=root,
+                image=image,
+                limits=SandboxLimits(timeout_seconds=timeout),
+            )
+        except SandboxError as exc:
+            return False, None, str(exc)
+    if (
+        result.timed_out
+        or result.cleanup_error
+        or result.exit_code not in {0, 1}
+        or result.stdout_truncated
+        or result.stderr_truncated
+    ):
+        return False, None, "generated test execution was incomplete"
+    counts = _result_counts(result.stdout + result.stderr)
+    if counts is None or counts["collected"] != 2:
+        return (
+            False,
+            None,
+            "generated test collection or classifier evidence was incomplete",
+        )
+    classified = sum(
+        counts[field]
+        for field in (
+            "passed",
+            "assertion_failures",
+            "call_errors",
+            "setup_errors",
+            "skipped",
+        )
+    )
+    if (
+        classified != counts["collected"]
+        or counts["skipped"]
+        or counts["call_errors"]
+        or counts["setup_errors"]
+        or counts["teardown_errors"]
+    ):
+        return False, None, "generated tests skipped or raised non-assertion errors"
+    passed = counts["assertion_failures"] == 0
+    if result.exit_code != (0 if passed else 1):
+        return False, None, "generated test exit did not match assertion evidence"
+    return True, passed, None
+
+
 def _pr_baseline(case_dirs: list[Path], image: str, timeout: float) -> BaselineSummary:
     outcomes: list[AttemptOutcome] = []
     groups: dict[str, list[bool]] = {}
@@ -495,6 +577,9 @@ def _recorded_baseline(
                     )
                     continue
                 flags: list[bool] = []
+                false_positive_flags: list[bool] = []
+                reasons: list[str] = []
+                reference_reasons: list[str] = []
                 for attempt in attempts:
                     try:
                         if name == "Model review":
@@ -510,7 +595,7 @@ def _recorded_baseline(
                             ):
                                 raise ValueError("generated plan does not match case")
                             generated = golden._compile(case_dir, manifest, plan)
-                            ref_complete, ref_passed, ref_reason = golden._run_spec(
+                            ref_complete, ref_passed, ref_reason = _run_visible_spec(
                                 case_dir,
                                 good,
                                 generated,
@@ -523,13 +608,23 @@ def _recorded_baseline(
                                 caught = False
                                 false_positive = (not ref_passed) if complete else None
                             else:
-                                bug_complete, bug_passed, bug_reason = golden._run_spec(
-                                    case_dir,
-                                    variant,
-                                    generated,
-                                    manifest["target"],
-                                    image,
-                                    timeout,
+                                if name == "Visible generation":
+                                    if ref_complete:
+                                        false_positive_flags.append(not ref_passed)
+                                    else:
+                                        reason = f"attempt {attempt.attempt}: {ref_reason or 'reference run incomplete'}"
+                                        reference_reasons.append(reason)
+                                        reasons.append(reason)
+                                        continue
+                                bug_complete, bug_passed, bug_reason = (
+                                    _run_visible_spec(
+                                        case_dir,
+                                        variant,
+                                        generated,
+                                        manifest["target"],
+                                        image,
+                                        timeout,
+                                    )
                                 )
                                 complete = ref_complete and bug_complete
                                 caught = (
@@ -543,43 +638,64 @@ def _recorded_baseline(
                                 raise ValueError(
                                     ref_reason or "sandbox execution incomplete"
                                 )
-                            flags.append(
-                                caught if variant != good else bool(false_positive)
-                            )
-                            detected = caught if variant != good else None
-                            outcomes.append(
-                                AttemptOutcome(
-                                    case_dir.name,
-                                    variant,
-                                    True,
-                                    detected,
-                                    false_positive,
-                                )
-                            )
-                            continue
                     except (ValueError, TypeError, RecursionError) as exc:
+                        reasons.append(f"attempt {attempt.attempt}: {exc}")
+                        continue
+                    if name == "Visible generation":
+                        flags.append(caught)
+                if name == "Visible generation":
+                    if len(false_positive_flags) == 3:
+                        group_outcomes[f"{key}/reference"] = false_positive_flags
                         outcomes.append(
                             AttemptOutcome(
                                 case_dir.name,
-                                variant,
+                                f"reference/{variant}",
+                                True,
+                                None,
+                                sum(false_positive_flags) >= 2,
+                            )
+                        )
+                    else:
+                        outcomes.append(
+                            AttemptOutcome(
+                                case_dir.name,
+                                f"reference/{variant}",
                                 False,
                                 None,
                                 None,
-                                f"attempt {attempt.attempt}: {exc}",
+                                "; ".join(reference_reasons)
+                                or "one or more reference runs were incomplete",
                             )
                         )
-                        continue
+                if len(flags) != 3:
                     outcomes.append(
                         AttemptOutcome(
                             case_dir.name,
                             variant,
-                            True,
-                            flagged if variant != good else None,
-                            flagged if variant == good else None,
+                            False,
+                            None,
+                            None,
+                            "; ".join(reasons)
+                            or "one or more attempts were incomplete",
                         )
                     )
-                if len(flags) == 3:
-                    group_outcomes[key] = flags
+                    continue
+                group_outcomes[key] = flags
+                majority_flag = sum(flags) >= 2
+                false_positive = (
+                    majority_flag
+                    if name == "Model review" and variant == good
+                    else None
+                )
+                outcomes.append(
+                    AttemptOutcome(
+                        case_dir.name,
+                        variant,
+                        True,
+                        majority_flag if variant != good else None,
+                        false_positive,
+                    )
+                )
         except (OSError, ValueError, TypeError, KeyError) as exc:
             outcomes.append(
                 AttemptOutcome(case_dir.name, "<case>", False, None, None, str(exc))
@@ -601,7 +717,7 @@ def render_report(summaries: list[BaselineSummary]) -> str:
         "",
         "All baselines use the same hand-labeled cases. Model results are only included when their prompt and input hashes match the checked-in case files and each run has an independent provenance link. No live provider usage is inferred from saved responses.",
         "",
-        "Detection and false-positive denominators count completed implementation attempts; the PR-test baseline has one run per variant. Consistency counts unanimous groups of three independent attempts.",
+        "Detection and false-positive denominators count completed implementation groups. PR tests contribute one run per variant; the model baselines require all three independent attempts for a group to count. Detection and false-positive decisions use the majority result, while consistency requires unanimity.",
         "",
         "| Baseline | Bug detection | False positives | Unanimous groups | Complete cases | Eligible cases |",
         "|---|---:|---:|---:|---:|---:|",

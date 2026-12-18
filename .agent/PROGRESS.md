@@ -301,3 +301,9 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Added `python -m evals.compare`, exact-prompt export, strict provenance/fingerprint validation, a PR-suite baseline that counts only assertion failures, model-review aggregation, and Docker replay of implementation-visible plans on reference/bug variants. Added the recording format and README instructions. The generated report is `artifacts/baseline-comparison.md`.
 - Checks: full suite 285 passed, 9 skipped; 11 focused T-010 tests passed; Ruff check/format, mypy, compileall and diff checks passed. The comparison exits 1 with `N/A`: Docker `_ping` returns HTTP 500 and genuine T-010 recordings have not been collected.
 - Keep T-010 `passes: false` until the three baseline results are recorded and the Docker replay completes. Next: request Astra's independent review, then collect genuine independent-context model responses using the exported prompts.
+
+### 2026-12-18 23:01 - T-010 - Astra findings fixed; acceptance still blocked - parent cc8f8fb
+
+- Reworked visible-generation execution to classify assertion failures separately from runtime/setup/teardown errors. Preserve completed reference false-positive groups even when bug executions fail or time out. Canonicalize percent-encoded thread paths before checking uniqueness. Repeated-baseline metrics now require three complete attempts, use majority outcomes, and report unanimity separately.
+- Checks: full suite 290 passed, 9 skipped; 16 focused T-010 tests passed; Ruff check/format, mypy, compileall and diff checks passed. The last completed comparison reports Docker HTTP 500 and missing T-010 recordings; a subsequent retry stalled and was stopped.
+- T-009 and T-010 remain `passes: false`. Next: commit the fixes, request Astra re-review, then collect authentic records and rerun Docker when available.

@@ -26,7 +26,7 @@
   {
     "id": "T-005", "priority": 5, "title": "Generate plans from isolated inputs",
     "acceptance": ["Validate at least 9 of 10 recorded generation attempts and retry malformed output within budget.", "Test malicious ticket text, unsupported criteria and the model request boundary."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-006", "priority": 6, "title": "Measure the PR suite with changed-line mutations",

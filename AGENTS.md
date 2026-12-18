@@ -50,10 +50,11 @@ At ~60% context finish the current step and hand off. At ~80% stop new work. Com
 
 ## 6. Orchestration
 
-- Use medium effort for all roles. GPT-6 Luna coordinates and maintains the project. GPT-6.3 Astra owns engineering decisions and independent evaluation. Free OpenCode implements.
+- Use medium effort. GPT-6 Luna implements and tests. GPT-6.3 Astra coordinates delegated work, owns engineering decisions and bug triage, recommends fixes, and reviews independently. Use Luna for fixes. Do not use OpenCode. This applies across the AI Project workspace.
 - Planner owns scope and final diff. Explorer and evaluator are read-only. Implementers never approve their own work. Subagents never commit.
 - One writer per file. Use isolated worktrees for delegates. Keep one feature branch. Fan out independent tasks only. Integrate sequentially and rerun checks after each integration.
 - Pass short summaries, files and Git references. Avoid transcript copies.
+- Send an on-screen notification when the requested work finishes or must pause at a blocker.
 
 ## 7. Rules
 

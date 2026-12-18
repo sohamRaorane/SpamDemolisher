@@ -111,7 +111,9 @@ def test_check_uses_committed_snapshot_and_fails_closed(tmp_path: Path) -> None:
     assert "DIRTY TICKET DECOY" not in output
     assert "DIRTY PLAN DECOY" not in output
     if "INCOMPLETE" in output:
-        assert "Docker unavailable" in output, output
+        assert "**Status:** INCOMPLETE" in output, output
+        assert "Checks complete: **no**" in output, output
+        assert "Specification tests: **unknown**" in output, output
     else:
         assert "**Status:** FAIL" in output
         assert "0.0%" in output

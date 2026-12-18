@@ -32,21 +32,57 @@ def _head_blob(repo: Path, head: str, relative_path: str) -> str:
     return result.stdout.decode("utf-8", errors="strict")
 
 
+def _resolve_commit(repo: Path, ref: str) -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise ValueError(f"head ref does not resolve to a commit: {ref}")
+    return result.stdout.decode("ascii", errors="strict").strip()
+
+
+def _spec_completed(result: object) -> bool:
+    """Return whether pytest completed with a meaningful test outcome."""
+    exit_code = getattr(result, "exit_code", None)
+    return (
+        not getattr(result, "timed_out", False)
+        and not getattr(result, "cleanup_error", None)
+        and exit_code is not None
+        and exit_code not in {2, 3, 4, 5, 125, 126, 127, 137}
+    )
+
+
 def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
-    case_dir = Path(args.case_dir).resolve(strict=True)
-    implementation = (case_dir / args.implementation).resolve(strict=True)
-    tests = (case_dir / args.tests).resolve(strict=True)
-    ticket_path = (case_dir / args.ticket).resolve(strict=True)
-    plan_path = (case_dir / args.plan).resolve(strict=True)
     repo = Path.cwd().resolve()
-    relative_ticket = ticket_path.relative_to(repo).as_posix()
-    relative_implementation = implementation.relative_to(repo).as_posix()
-    source = _head_blob(repo, args.head, relative_implementation)
-    ticket = _head_blob(repo, args.head, relative_ticket)
-    test_source = _head_blob(repo, args.head, tests.relative_to(repo).as_posix())
-    plan_source = _head_blob(repo, args.head, plan_path.relative_to(repo).as_posix())
+    case_dir = Path(args.case_dir)
+    if not case_dir.is_absolute():
+        case_dir = repo / case_dir
+    case_dir = case_dir.resolve(strict=False)
+
+    def repository_path(filename: str) -> tuple[Path, str]:
+        path = (case_dir / filename).resolve(strict=False)
+        try:
+            relative_path = path.relative_to(repo).as_posix()
+        except ValueError as exc:
+            raise ValueError("case input paths must be inside the repository") from exc
+        return path, relative_path
+
+    implementation, relative_implementation = repository_path(args.implementation)
+    tests, relative_tests = repository_path(args.tests)
+    _, relative_ticket = repository_path(args.ticket)
+    _, relative_plan = repository_path(args.plan)
+
+    head_sha = _resolve_commit(repo, args.head)
+    source = _head_blob(repo, head_sha, relative_implementation)
+    ticket = _head_blob(repo, head_sha, relative_ticket)
+    test_source = _head_blob(repo, head_sha, relative_tests)
+    plan_source = _head_blob(repo, head_sha, relative_plan)
     extraction = extract_changes(
-        base_ref=args.base, head_ref=args.head, ticket_text=ticket, repo=repo
+        base_ref=args.base, head_ref=head_sha, ticket_text=ticket, repo=repo
     )
     changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
     if not changed_lines:
@@ -84,12 +120,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         except SandboxError as exc:
             limitations.append(f"spec sandbox failed: {exc}")
         else:
-            spec_complete = (
-                not spec_result.timed_out
-                and not spec_result.cleanup_error
-                and spec_result.exit_code is not None
-                and spec_result.exit_code not in {125, 126, 127}
-            )
+            spec_complete = _spec_completed(spec_result)
             spec_passed = spec_complete and spec_result.exit_code == 0
             if not spec_complete:
                 limitations.append(

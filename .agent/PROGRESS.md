@@ -178,6 +178,18 @@ T-007 - Deliver the check command and Markdown report.
 - Installed command and README demo ran against refs `cb91570..857fef0`: report `WARN`, spec passed, mutation score 0.0%, one boundary edit survived. Temp-Git acceptance dirtied worktree decoys and confirmed the CLI read committed head blobs. Incomplete Docker run also produced INCOMPLETE with unknown spec evidence and nonzero exit.
 - Checks: full suite 179 passed, 1 skipped; CLI/report/plan focused 24 passed; Ruff, format, mypy, compileall passed. T-007 remains `passes: false` pending Astra final review.
 
+### 2026-12-18 20:37 - T-007 - review changes requested - parent a8a1080
+
+- Astra found exit codes 2–5 and 137 were treated as completed spec failures, historical reads required live worktree files, and README report path disagreed with the demo artifact.
+- T-007 remains `passes: false`. Luna fixes and regression tests are in progress; README path corrected.
+- Next: rerun report/CLI tests, full suite, installed demo, static gates, then Astra re-review.
+
+### 2026-12-18 20:40 - T-007 - review fixes verified - parent a8a1080
+
+- Addressed Astra's findings: pytest infrastructure exits 2–5 and container exits 125–127/137 are INCOMPLETE/unknown, ordinary assertion exit 1 remains a completed FAIL, refs are pinned once, and missing worktree files do not prevent committed-head reads. README report path matches artifact.
+- Checks: full suite 190 passed, 1 skipped; focused CLI/report/plan and temp-Git tests passed; Docker 27.0.3 reachable; Ruff, format, mypy, compileall passed.
+- Next: rerun installed demo, commit fixes, and request Astra re-review. T-007 remains `passes: false`.
+
 ### 2026-12-18 20:30 - T-006 - review changes requested - parent b83720b
 
 - Astra found that non-assertion pytest failures could count as kills, form-feed line semantics could target the wrong source line, Unicode offsets could miss operators, chained comparisons could share IDs, and Current focus remained stale.

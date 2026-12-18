@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from argparse import Namespace
@@ -61,19 +62,44 @@ def test_successful_spec_command_is_a_completed_result() -> None:
     assert cli._spec_completed(result) is True
 
 
+_EXPECTED_TESTS = (
+    "test_is_eligible_true_from_boundary",
+    "test_is_eligible_false_below_boundary",
+)
+
+
+def _reports(*, second_call: str = "passed", second_teardown: str = "passed") -> str:
+    results = {
+        f"test_spec.py::{_EXPECTED_TESTS[0]}": {
+            "setup": "passed",
+            "call": "passed",
+            "teardown": "passed",
+        },
+        f"test_spec.py::{_EXPECTED_TESTS[1]}": {
+            "setup": "passed",
+            "call": second_call,
+            "teardown": second_teardown,
+        },
+    }
+    return cli._SPEC_RESULT_PREFIX + json.dumps(results, sort_keys=True)
+
+
 @pytest.mark.parametrize(
     ("exit_code", "stdout", "expected"),
     [
-        (0, "2 passed in 0.10s", True),
-        (0, "1 passed, 1 skipped in 0.10s", False),
-        (0, "2 passed, 1 skipped in 0.10s", False),
-        (0, "1 passed, 1 failed in 0.10s", False),
-        (1, "1 failed, 1 passed in 0.10s", False),
-        (None, "", False),
+        (0, _reports(), (True, True)),
+        (1, _reports(second_call="failed"), (True, False)),
+        (0, _reports(second_call="skipped"), (False, None)),
+        (0, _reports(second_call="xfailed"), (False, None)),
+        (0, _reports(second_teardown="failed"), (False, None)),
+        (0, "2 passed\n" + _reports(second_call="xfailed"), (False, None)),
+        (0, _reports() + "\n" + _reports(), (False, None)),
+        (0, _reports().replace(_EXPECTED_TESTS[1], "unexpected_test"), (False, None)),
+        (2, _reports(), (False, None)),
     ],
 )
-def test_spec_pass_requires_both_generated_properties(
-    exit_code: int | None, stdout: str, expected: bool
+def test_spec_classification_requires_complete_property_reports(
+    exit_code: int | None, stdout: str, expected: tuple[bool, bool | None]
 ) -> None:
     result = SandboxResult(
         exit_code=exit_code,
@@ -84,7 +110,7 @@ def test_spec_pass_requires_both_generated_properties(
         container_name="specoracle-test",
     )
 
-    assert cli._spec_passed(result) is expected
+    assert cli._classify_spec_result(result, _EXPECTED_TESTS) == expected
 
 
 def test_repository_input_preserves_requested_path_across_worktree_symlink(
@@ -142,10 +168,25 @@ def test_skipped_generated_property_is_not_accepted_as_pass(tmp_path: Path) -> N
     generated.write_text(
         compile_hypothesis_tests(plan, approved_interface=interface), encoding="utf-8"
     )
+    pytest_plugin = tmp_path / "specoracle_pytest_plugin.py"
+    pytest_plugin.write_text(cli._PYTEST_PLUGIN_SOURCE, encoding="utf-8")
     try:
         result = run_sandbox(
-            ["python", "-m", "pytest", "-q", "-rA", "test_spec.py"],
-            files={"impl.py": implementation, "test_spec.py": generated},
+            [
+                "python",
+                "-m",
+                "pytest",
+                "-q",
+                "-rA",
+                "-p",
+                "specoracle_pytest_plugin",
+                "test_spec.py",
+            ],
+            files={
+                "impl.py": implementation,
+                "test_spec.py": generated,
+                "specoracle_pytest_plugin.py": tmp_path / "specoracle_pytest_plugin.py",
+            },
             source_root=tmp_path,
             image=image,
             limits=SandboxLimits(timeout_seconds=30.0),
@@ -156,7 +197,9 @@ def test_skipped_generated_property_is_not_accepted_as_pass(tmp_path: Path) -> N
     output = result.stdout + result.stderr
     assert result.exit_code == 0, output
     assert "skipped" in output
-    assert cli._spec_passed(result) is False
+    complete, passed = cli._classify_spec_result(result, _EXPECTED_TESTS)
+    assert complete is False
+    assert passed is None
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -202,7 +245,7 @@ def test_check_reads_head_blobs_when_case_files_are_deleted(
     sandbox_ok = SandboxResult(
         exit_code=0,
         timed_out=False,
-        stdout="2 passed in 0.01s",
+        stdout=_reports(),
         stderr="",
         duration_seconds=0.1,
         container_name="specoracle-test",

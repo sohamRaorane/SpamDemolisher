@@ -207,3 +207,9 @@ T-007 - Deliver the check command and Markdown report.
 - Generated Hypothesis properties are now pytest-collected rather than called at import. This lets pytest report per-property skips; a Docker regression reproduced exit 0 with one pass and one skip, which the CLI rejects as incomplete. T-004 replay now invokes pytest and asserts both properties passed. Unknown process exits and lexical Git paths remain covered.
 - Docker README demo still reports `WARN`, checks complete, spec passed, 0.0% mutation score, and one surviving boundary mutant. Full suite 200 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
 - T-007 remains `passes: false` pending Astra re-review. Commit these fixes, then request a new independent review.
+
+### 2026-12-18 20:59 - T-007 - structured property evidence verified - parent 0a47f71
+
+- Astra found that matching terminal text could be spoofed and exit-0 skips were still treated as completed failures. The CLI now collects per-property setup/call/teardown outcomes through a generated pytest plugin. It requires exactly the two expected properties, complete phases, and consistent process exit status; skips, xfails, teardown failures, missing tests, and unknown exits produce INCOMPLETE with unknown spec status.
+- Docker reproduced both properties passing and the skip case exiting 0 with one pass/one skip; the classifier accepts only the former. README demo reports WARN, spec passed, score 0.0%, and one survivor. Full suite 203 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
+- T-007 remains `passes: false` pending Astra's independent re-review. Next: commit, re-review, then merge T-007 and start T-008 on a separate branch.

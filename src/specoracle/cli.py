@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +19,29 @@ from .verify.sandbox import DEFAULT_IMAGE, SandboxError, SandboxLimits, run_sand
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_CASE = _ROOT / "evals" / "cases" / "boundary_eligibility"
+_SPEC_RESULT_PREFIX = "SPECORACLE_SPEC_RESULT:"
+
+_PYTEST_PLUGIN_SOURCE = """import json
+
+_reports = {}
+
+
+def pytest_runtest_logreport(report):
+    phases = _reports.setdefault(report.nodeid, {})
+    if getattr(report, "wasxfail", None) is not None:
+        outcome = "xfailed"
+    elif report.passed:
+        outcome = "passed"
+    elif report.failed:
+        outcome = "failed"
+    else:
+        outcome = "skipped"
+    phases[report.when] = outcome
+
+
+def pytest_sessionfinish(session, exitstatus):
+    print("\\nSPECORACLE_SPEC_RESULT:" + json.dumps(_reports, sort_keys=True))
+"""
 
 
 def _head_blob(repo: Path, head: str, relative_path: str) -> str:
@@ -67,15 +90,41 @@ def _spec_completed(result: object) -> bool:
     )
 
 
-def _spec_passed(result: object) -> bool:
-    """Require both generated property tests to pass without skips."""
-    if not _spec_completed(result) or getattr(result, "exit_code", None) != 0:
-        return False
+def _classify_spec_result(
+    result: object, expected_tests: tuple[str, ...]
+) -> tuple[bool, bool | None]:
+    """Require complete setup, call, and teardown reports for both properties."""
+    if not _spec_completed(result):
+        return False, None
     output = f"{getattr(result, 'stdout', '')}\n{getattr(result, 'stderr', '')}"
-    return (
-        bool(re.search(r"(?m)^\s*2 passed(?:\s|,|$)", output))
-        and "skipped" not in output
-    )
+    markers = [
+        line[len(_SPEC_RESULT_PREFIX) :]
+        for line in output.splitlines()
+        if line.startswith(_SPEC_RESULT_PREFIX)
+    ]
+    if len(markers) != 1:
+        return False, None
+    try:
+        reports = json.loads(markers[0])
+    except (json.JSONDecodeError, RecursionError):
+        return False, None
+    expected_nodeids = {f"test_spec.py::{name}" for name in expected_tests}
+    if type(reports) is not dict or set(reports) != expected_nodeids:
+        return False, None
+    call_outcomes: list[str] = []
+    for phases in reports.values():
+        if type(phases) is not dict or set(phases) != {"setup", "call", "teardown"}:
+            return False, None
+        if phases["setup"] != "passed" or phases["teardown"] != "passed":
+            return False, None
+        if phases["call"] not in {"passed", "failed"}:
+            return False, None
+        call_outcomes.append(phases["call"])
+    passed = all(outcome == "passed" for outcome in call_outcomes)
+    expected_exit_code = 0 if passed else 1
+    if getattr(result, "exit_code", None) != expected_exit_code:
+        return False, None
+    return True, passed
 
 
 def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
@@ -116,7 +165,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     limitations: list[str] = []
     mutation: MutationReport | None = None
     spec_complete = False
-    spec_passed = False
+    spec_passed: bool | None = None
     with tempfile.TemporaryDirectory(prefix="specoracle-check-") as directory:
         scratch = Path(directory)
         implementation_copy = scratch / "impl.py"
@@ -125,10 +174,29 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         tests_copy.write_text(test_source, encoding="utf-8")
         spec_test = scratch / "test_spec.py"
         spec_test.write_text(generated, encoding="utf-8")
+        pytest_plugin = scratch / "specoracle_pytest_plugin.py"
+        pytest_plugin.write_text(_PYTEST_PLUGIN_SOURCE, encoding="utf-8")
+        expected_tests = (
+            f"test_{plan.target}_true_from_boundary",
+            f"test_{plan.target}_false_below_boundary",
+        )
         try:
             spec_result = run_sandbox(
-                ["python", "-m", "pytest", "-q", "-rA", "test_spec.py"],
-                files={"impl.py": implementation_copy, "test_spec.py": spec_test},
+                [
+                    "python",
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "-rA",
+                    "-p",
+                    "specoracle_pytest_plugin",
+                    "test_spec.py",
+                ],
+                files={
+                    "impl.py": implementation_copy,
+                    "test_spec.py": spec_test,
+                    "specoracle_pytest_plugin.py": pytest_plugin,
+                },
                 source_root=scratch,
                 image=args.image,
                 limits=SandboxLimits(timeout_seconds=args.timeout),
@@ -136,11 +204,12 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         except SandboxError as exc:
             limitations.append(f"spec sandbox failed: {exc}")
         else:
-            spec_complete = _spec_completed(spec_result)
-            spec_passed = _spec_passed(spec_result)
+            spec_complete, spec_passed = _classify_spec_result(
+                spec_result, expected_tests
+            )
             if not spec_complete:
                 limitations.append(
-                    "spec sandbox infrastructure or command execution did not complete cleanly"
+                    "specification test outcomes were skipped, missing, or did not complete cleanly"
                 )
             elif not spec_passed:
                 limitations.append("generated specification tests failed")

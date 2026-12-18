@@ -266,3 +266,9 @@ T-008 - Measure usage and cache validated plans.
 - Checks: full suite 272 passed, 9 skipped; Ruff check/format, mypy, compileall, and diff checks passed. Golden command still stops before case execution because Docker Desktop `_ping` returns HTTP 500 (exit 125); T-009 remains `passes: false`.
 - Next: commit fixes and ask Astra for re-review; retry T-009's complete Docker run when the engine is available. T-010 design is ready; start its separate branch after T-009 review.
 - Caveat: benchmark scope remains inclusive integer thresholds and strict-boundary off-by-one bugs only.
+
+### 2026-12-18 22:26 - T-009 - review coverage complete, acceptance still blocked - parent 62437a2
+
+- Added Astra-requested regressions proving weak-test detection counts one PR suite once when a case has multiple bugs, and that every bug witness executes before the bug enters detection metrics. Invalid witnesses are excluded and recorded as incomplete.
+- Checks: full suite 274 passed, 9 skipped; focused evaluation/classification/catalog tests passed; Ruff, format, mypy, compileall, and diff checks passed.
+- Docker preflight still fails with the Desktop `_ping` HTTP 500, so no golden case was executed. Keep T-009 `passes: false`; next obtain Astra re-review, then continue T-010 on its own feature branch while waiting for Docker.

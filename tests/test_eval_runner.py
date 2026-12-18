@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import shutil
+
 import pytest
 
 from src.specoracle.verify.mutation_runner import MutationReport, MutantOutcome
@@ -190,4 +193,104 @@ def test_completed_bug_detection_is_not_removed_by_mutation_incompleteness() -> 
     assert "Mutation kill score | 0/0 resolved mutants | N/A" in report
     assert (
         "Weak-test detection | 0/0 completed weak suites with survivors | N/A" in report
+    )
+
+
+def test_weak_detection_counts_each_pr_suite_once_for_multiple_bugs() -> None:
+    mutation = MutationReport(
+        baseline=SandboxResult(0, False, "2 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(MutantOutcome("M1", 1, "edit", "survived", 0.1),),
+        unrun=0,
+        score=0.0,
+    )
+    result = CaseResult(
+        "case-multiple-bugs",
+        1.2,
+        True,
+        False,
+        (BugResult(True, True, True, None), BugResult(True, True, True, None)),
+        mutation,
+        (),
+    )
+
+    report = render_report([result])
+
+    assert "Bug detection rate | 2/2 completed buggy implementations" in report
+    assert "Weak-test detection | 1/1 completed weak suites with survivors" in report
+
+
+def test_run_case_checks_each_witness_and_excludes_invalid_bug(
+    tmp_path, monkeypatch
+) -> None:
+    source_case = eval_runner._CASES / "adult_eligibility"
+    case_dir = tmp_path / "adult_eligibility"
+    shutil.copytree(source_case, case_dir)
+    manifest_path = case_dir / "case.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["bugs"] = [
+        {
+            "implementation": "buggy_impl_off_by_one.py",
+            "label": "known boundary bug",
+            "witness": manifest["threshold"],
+        },
+        {
+            "implementation": "buggy_impl_off_by_one.py",
+            "label": "invalid duplicate label",
+            "witness": manifest["threshold"],
+        },
+    ]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    witness_values = iter(
+        (
+            '{"buggy": false, "reference": true}',
+            '{"buggy": true, "reference": true}',
+        )
+    )
+    witness_runs = []
+
+    def fake_sandbox(command, **kwargs):
+        witness_runs.append(command)
+        return SandboxResult(
+            0,
+            False,
+            eval_runner._WITNESS_PREFIX + next(witness_values),
+            "",
+            0.1,
+            "witness",
+        )
+
+    spec_runs = []
+
+    def fake_spec(_case, implementation, _generated, _target, _image, _timeout):
+        spec_runs.append(implementation)
+        return True, implementation == manifest["good_implementation"], None
+
+    complete_mutation = MutationReport(
+        baseline=SandboxResult(0, False, "2 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(MutantOutcome("M1", 1, "edit", "survived", 0.1),),
+        unrun=0,
+        score=0.0,
+    )
+    monkeypatch.setattr(eval_runner, "run_sandbox", fake_sandbox)
+    monkeypatch.setattr(eval_runner, "_run_spec", fake_spec)
+    monkeypatch.setattr(eval_runner, "_run_weak_suite", lambda *_args: (True, None))
+    monkeypatch.setattr(
+        eval_runner, "evaluate_mutants", lambda *_args, **_kwargs: complete_mutation
+    )
+
+    result = eval_runner._run_case(case_dir, "unused-image", 1.0)
+
+    assert len(witness_runs) == 2
+    assert len(spec_runs) == 2  # Reference and the verified bug only.
+    assert result.bugs[0] == BugResult(True, True, True, None)
+    assert result.bugs[1].completed is False
+    assert result.bugs[1].detected is None
+    assert any(
+        "invalid duplicate label witness" in reason
+        for reason in result.incomplete_reasons
+    )
+    assert "Bug detection rate | 1/1 completed buggy implementations" in render_report(
+        [result]
     )

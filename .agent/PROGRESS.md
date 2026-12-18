@@ -312,3 +312,8 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 
 - Astra found that dot-segment paths can resolve to the same T3 thread despite different raw URLs. The validator now rejects literal, percent-encoded and nested-encoded `.`/`..` path segments; regression cases cover equivalent paths.
 - Focused T-010 tests passed (20). Docker and genuine model recordings are still unavailable, so keep T-010 `passes: false`.
+
+### 2026-12-18 23:05 - T-010 - final local verification - parent e45aa37
+
+- Full suite: 294 passed, 9 skipped. Ruff check/format, mypy, compileall, and diff checks passed. The latest Astra review found the dot-segment URL alias; it is rejected with regression coverage.
+- T-010 code is locally verified, but benchmark acceptance remains false until Docker replay and genuine response recordings produce completed denominators. No push or merge yet.

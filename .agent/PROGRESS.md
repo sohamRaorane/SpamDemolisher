@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-005 - Generate plans from isolated inputs.
+T-006 - Measure the PR suite with changed-line mutations.
 
 ## Handoff log (append only, newest last)
 
@@ -129,3 +129,45 @@ T-005 - Generate plans from isolated inputs.
 - Checks: full `python -m pytest -q` passed (144 passed, 6 skipped); `ruff check src tests`, `ruff format --check src tests`, `python -m mypy src`, and `python -m compileall -q src` passed. The six skips are five Docker integration cases and the Windows-inapplicable POSIX case. Recording replay passed 10/10.
 - T-005 acceptance is true. The Responses API transport remains tested with mocked I/O; these recorded evaluations used the user's requested GPT-6 Luna delegated tasks, not an OpenAI API key or API call.
 - Next: Astra's read-only review of the final commit, then push the feature branch, open and merge its PR. After merge, start a new thread for T-006 through T-008 as requested. Python cache directories remain untracked.
+
+### 2026-12-18 20:06 - T-006 - passed - parent c40add8
+
+- Added AST/token-based changed-line comparison mutants and a Docker sandbox runner with a non-empty passing-baseline gate, separate killed/survived/error/timeout outcomes, and a nullable resolved-mutant score. Added pytest to the sandbox requirements with user approval.
+- Live Docker acceptance on 27.0.3: labeled weak suite baseline passed and score was 0.0% (boundary mutant survived); suite asserting age 18 passed baseline and scored 100% (mutant killed).
+- Checks: full suite 162 passed, 1 skipped; focused mutation suites 13 passed; Ruff check/format, mypy and compileall passed. Docker integration ran without skip.
+- Next: Astra final review, then feature PR and merge. Python caches remain untracked.
+
+### 2026-12-18 20:42 - T-006 - fixes implemented - parent b83720b
+
+- Addressed Astra's five findings: only assertion failures from test cases count as kills; form-feed does not split source lines; AST UTF-8 byte columns convert to tokenizer character offsets; chained comparison mutation IDs include operator columns; Current focus is T-006.
+- Added regression tests for runtime/setup failures, form-feed, Unicode, and chained comparisons. Focused mutation and live Docker acceptance tests passed (19 passed); full suite passed (168 passed, 1 skipped). Ruff, format, mypy, compileall passed.
+- T-006 remains `passes: false` pending Astra re-review. Next: commit fixes, request Astra re-review, then merge the T-006 PR.
+
+### 2026-12-18 20:16 - T-006 - re-review pending - parent 0f8563e
+
+- Replaced global output matching with a staged pytest hook that records per-test call/setup outcomes; only call-phase assertion failures kill. All-skipped runs are errors and excluded from the score. Added mixed-failure and all-skipped regressions.
+- Rechecked: full suite 171 passed, 1 skipped; focused mutation suite including live Docker acceptance 14 passed; Ruff check/format, mypy, compileall passed.
+- Historical T-006 entries above were appended out of chronological order; retained per append-only rule. Keep T-006 `passes: false` until Astra re-review.
+
+### 2026-12-18 20:18 - T-006 - teardown finding open - parent 447b4ff
+
+- Astra found pytest teardown TypeErrors were not included in scoring classification when the call phase also asserted. T-006 remains `passes: false`.
+- Luna workers are adding teardown-phase handling and a regression. Next: focused tests, live Docker replay, full checks, then Astra final review.
+
+### 2026-12-18 20:20 - T-006 - teardown fix ready for review - parent 447b4ff
+
+- Pytest plugin now records teardown failures; any teardown error makes the mutant unresolved even when its call phase asserted. Baselines with teardown errors fail closed.
+- Regression covers call AssertionError plus teardown TypeError. Focused mutation and live Docker acceptance passed (23 passed); full suite 172 passed, 1 skipped; Ruff, format, mypy, compileall passed.
+- T-006 remains `passes: false` pending Astra re-review.
+
+### 2026-12-18 20:22 - T-006 - accepted - parent 5143f75
+
+- Astra confirmed no blocking findings and verified teardown failures remain excluded. Fixed the low-severity diagnostic by including call/setup/teardown counts in the error detail.
+- Checks after the diagnostic change: focused regressions 7 passed; Ruff check/format, mypy, compileall, and diff checks passed. Prior full suite 172 passed, 1 skipped; live Docker acceptance weak 0.0 versus boundary 1.0.
+- T-006 acceptance is true. Next: commit diagnostic, push feature branch, open/merge PR, then start T-007 on its separate branch.
+
+### 2026-12-18 20:30 - T-006 - review changes requested - parent b83720b
+
+- Astra found that non-assertion pytest failures could count as kills, form-feed line semantics could target the wrong source line, Unicode offsets could miss operators, chained comparisons could share IDs, and Current focus remained stale.
+- T-006 acceptance reset to false while fixes are in progress. Fixes are split by file across Luna workers; regressions are being added separately. No PR has been opened.
+- Next: rerun focused and full tests plus live Docker weak/strong score replay, then request Astra re-review.

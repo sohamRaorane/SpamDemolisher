@@ -149,6 +149,17 @@ T-006 - Measure the PR suite with changed-line mutations.
 - Rechecked: full suite 171 passed, 1 skipped; focused mutation suite including live Docker acceptance 14 passed; Ruff check/format, mypy, compileall passed.
 - Historical T-006 entries above were appended out of chronological order; retained per append-only rule. Keep T-006 `passes: false` until Astra re-review.
 
+### 2026-12-18 20:18 - T-006 - teardown finding open - parent 447b4ff
+
+- Astra found pytest teardown TypeErrors were not included in scoring classification when the call phase also asserted. T-006 remains `passes: false`.
+- Luna workers are adding teardown-phase handling and a regression. Next: focused tests, live Docker replay, full checks, then Astra final review.
+
+### 2026-12-18 20:20 - T-006 - teardown fix ready for review - parent 447b4ff
+
+- Pytest plugin now records teardown failures; any teardown error makes the mutant unresolved even when its call phase asserted. Baselines with teardown errors fail closed.
+- Regression covers call AssertionError plus teardown TypeError. Focused mutation and live Docker acceptance passed (23 passed); full suite 172 passed, 1 skipped; Ruff, format, mypy, compileall passed.
+- T-006 remains `passes: false` pending Astra re-review.
+
 ### 2026-12-18 20:30 - T-006 - review changes requested - parent b83720b
 
 - Astra found that non-assertion pytest failures could count as kills, form-feed line semantics could target the wrong source line, Unicode offsets could miss operators, chained comparisons could share IDs, and Current focus remained stale.

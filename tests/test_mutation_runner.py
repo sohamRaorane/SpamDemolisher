@@ -17,6 +17,7 @@ def _marker(**overrides: int) -> str:
         "assertion_failures": 0,
         "call_errors": 0,
         "setup_errors": 0,
+        "teardown_errors": 0,
         "skipped": 0,
         "collected": 2,
     }

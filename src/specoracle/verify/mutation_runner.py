@@ -32,7 +32,7 @@ import json
 import pytest
 
 _counts = {"passed": 0, "assertion_failures": 0, "call_errors": 0,
-           "setup_errors": 0, "skipped": 0}
+           "setup_errors": 0, "teardown_errors": 0, "skipped": 0}
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
@@ -49,6 +49,8 @@ def pytest_runtest_makereport(item, call):
             _counts["skipped"] += 1
     elif report.when == "setup" and report.failed:
         _counts["setup_errors"] += 1
+    elif report.when == "teardown" and report.failed:
+        _counts["teardown_errors"] += 1
 
 def pytest_collection_finish(session):
     _counts["collected"] = len(session.items)
@@ -143,6 +145,7 @@ def evaluate_mutants(
             baseline.exit_code != 0
             or baseline_counts is None
             or baseline_counts["passed"] < 1
+            or baseline_counts["teardown_errors"] > 0
         ):
             return MutationReport(
                 baseline,
@@ -180,6 +183,7 @@ def evaluate_mutants(
                         and counts["assertion_failures"] == 0
                         and counts["call_errors"] == 0
                         and counts["setup_errors"] == 0
+                        and counts["teardown_errors"] == 0
                     )
                 ):
                     outcomes.append(
@@ -195,6 +199,7 @@ def evaluate_mutants(
                     and counts["assertion_failures"] == 0
                     and counts["call_errors"] == 0
                     and counts["setup_errors"] == 0
+                    and counts["teardown_errors"] == 0
                 ):
                     outcomes.append(
                         _outcome(mutant, "survived", result.duration_seconds)
@@ -204,6 +209,7 @@ def evaluate_mutants(
                     and counts["assertion_failures"] > 0
                     and counts["call_errors"] == 0
                     and counts["setup_errors"] == 0
+                    and counts["teardown_errors"] == 0
                 ):
                     outcomes.append(_outcome(mutant, "killed", result.duration_seconds))
                 else:
@@ -246,6 +252,7 @@ def _result_counts(output: str) -> dict[str, int] | None:
         "assertion_failures",
         "call_errors",
         "setup_errors",
+        "teardown_errors",
         "skipped",
         "collected",
     }

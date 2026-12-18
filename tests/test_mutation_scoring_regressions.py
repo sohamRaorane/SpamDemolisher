@@ -38,6 +38,7 @@ def marker(
     assertion_failures: int = 0,
     call_errors: int = 0,
     setup_errors: int = 0,
+    teardown_errors: int = 0,
     skipped: int = 0,
     collected: int = 1,
 ) -> str:
@@ -48,6 +49,7 @@ def marker(
         "assertion_failures": assertion_failures,
         "call_errors": call_errors,
         "setup_errors": setup_errors,
+        "teardown_errors": teardown_errors,
         "skipped": skipped,
         "collected": collected,
     }

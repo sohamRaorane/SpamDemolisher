@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-002 — Create the first labeled evaluation case.
+T-003 — Build the isolated execution environment.
 
 ## Handoff log (append only, newest last)
 
@@ -28,3 +28,11 @@ T-002 — Create the first labeled evaluation case.
 - Pushed `53833c3` to `origin/main`. The local and remote main refs matched.
 - Next, implement T-002's first labeled boundary fixture in an isolated OpenCode checkout.
 - Caveat: Python bytecode caches remain untracked in the local worktree.
+
+### 2026-12-18 13:20 · T-002 · done · 8859f99
+
+- Added the boundary eligibility ticket, known-good and off-by-one implementations, weak PR suite and fixture documentation.
+- Astra independently verified age 18 is the counterexample and the weak tests pass both implementations. Fixture tests and full suite passed with 16 tests. Ruff, format, mypy and compileall passed.
+- Pushed `8859f99` to `origin/main` after Astra review.
+- Next, implement the Docker sandbox and timeout acceptance for T-003.
+- Caveat: Astra's review environment did not have Docker, so sandbox verification remains for T-003.

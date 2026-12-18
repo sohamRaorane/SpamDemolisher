@@ -11,7 +11,7 @@
   {
     "id": "T-002", "priority": 2, "title": "Create the first labeled evaluation case",
     "acceptance": ["Include a ticket, known-good implementation, labeled boundary bug and weak PR suite.", "Document the expected failing input and the behavior of both implementations."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-003", "priority": 3, "title": "Build the isolated execution environment",

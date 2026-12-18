@@ -129,3 +129,10 @@ T-005 - Generate plans from isolated inputs.
 - Checks: full `python -m pytest -q` passed (144 passed, 6 skipped); `ruff check src tests`, `ruff format --check src tests`, `python -m mypy src`, and `python -m compileall -q src` passed. The six skips are five Docker integration cases and the Windows-inapplicable POSIX case. Recording replay passed 10/10.
 - T-005 acceptance is true. The Responses API transport remains tested with mocked I/O; these recorded evaluations used the user's requested GPT-6 Luna delegated tasks, not an OpenAI API key or API call.
 - Next: Astra's read-only review of the final commit, then push the feature branch, open and merge its PR. After merge, start a new thread for T-006 through T-008 as requested. Python cache directories remain untracked.
+
+### 2026-12-18 20:06 - T-006 - passed - parent c40add8
+
+- Added AST/token-based changed-line comparison mutants and a Docker sandbox runner with a non-empty passing-baseline gate, separate killed/survived/error/timeout outcomes, and a nullable resolved-mutant score. Added pytest to the sandbox requirements with user approval.
+- Live Docker acceptance on 27.0.3: labeled weak suite baseline passed and score was 0.0% (boundary mutant survived); suite asserting age 18 passed baseline and scored 100% (mutant killed).
+- Checks: full suite 162 passed, 1 skipped; focused mutation suites 13 passed; Ruff check/format, mypy and compileall passed. Docker integration ran without skip.
+- Next: Astra final review, then feature PR and merge. Python caches remain untracked.

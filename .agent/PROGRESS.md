@@ -286,8 +286,12 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Focused checks: `python -m pytest -q tests/test_eval_runner.py` passed (14). T-009 remains `passes: false`; the Docker `_ping` API returned HTTP 500 during the 20-case run, leaving 0/20 cases attempted.
 - Next: rerun the full suite and checks, request Astra re-review, then continue T-010 on its feature branch.
 
-### 2026-12-18 22:39 - T-010 - implementation started - parent 5c13d58
+### 2026-12-18 22:43 - T-010 - implementation started - parent 68b8a08
 
 - Created `feature/t10-baseline-comparison` from the current T-009 branch. Astra's design calls for provenance-checked independent model-review and implementation-visible generation records, Docker replay on the same 20 cases, and per-baseline detection, false-positive, consistency, coverage and incomplete counts.
 - Plan: define strict versioned recordings and prompt fingerprints; execute visible-source plans against references and bugs in restricted Docker; aggregate PR-test, review and generated-test results without treating missing evidence as success; add tests for malformed, duplicate, stale and incomplete records.
 - T-009 remains incomplete because Docker `_ping` returned HTTP 500 and no case ran. Do not mark T-009 as passing or report benchmark rates until Docker evidence exists.
+### 2026-12-18 22:42 - T-009 - witness fixture naming cleanup - parent 5c13d58
+
+- Renamed the synthetic `>=17` fixture and its label from “high threshold” to “low threshold,” as requested in Astra's final review. The fixture remains distinct from the known `>18` bug and agrees with the reference at witness age 18.
+- Focused evaluation tests passed (14). No Docker acceptance change; T-009 remains pending the 20-case sandbox run.

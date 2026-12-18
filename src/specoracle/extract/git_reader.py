@@ -279,10 +279,11 @@ def extract_changes(
 
         # Deletion-only hunks inside a surviving file. Attribute removed
         # lines to the base function that owned them; never to a gap-adjacent
-        # next function.
-        base_source = _read_blob(repo_path, merge_base_sha, head_path)
+        # next function. Renames must read the base blob at its old path.
+        base_path = entry.old_path if entry.old_path is not None else head_path
+        base_source = _read_blob(repo_path, merge_base_sha, base_path)
         if base_source is not None:
-            base_functions = parse_public_functions(base_source, head_path)
+            base_functions = parse_public_functions(base_source, base_path)
             for gone in base_functions:
                 if gone.name not in head_names:
                     deleted_functions.append(

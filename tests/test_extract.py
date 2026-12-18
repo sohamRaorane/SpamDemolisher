@@ -357,6 +357,72 @@ def test_deleted_function_not_confused_with_adjacent_next(tmp_path: Path) -> Non
     ]
 
 
+def test_renamed_file_deletion_gap_attributes_base_functions(
+    tmp_path: Path,
+) -> None:
+    run_git(tmp_path, "init", "-b", "main")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
+    write(
+        tmp_path,
+        "pkg/old.py",
+        "def kept_a() -> int:\n"
+        '    """Kept A."""\n'
+        "    return 1\n"
+        "\n"
+        "\n"
+        "def target() -> int:\n"
+        '    """Target docstring."""\n'
+        "    a = 1\n"
+        "    unused = 5\n"
+        "    b = 2\n"
+        "    return a + b\n"
+        "\n"
+        "\n"
+        "def removed() -> int:\n"
+        '    """Removed docstring."""\n'
+        "    return 99\n"
+        "\n"
+        "\n"
+        "def kept_b() -> int:\n"
+        '    """Kept B."""\n'
+        "    return 2\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "base")
+    run_git(tmp_path, "checkout", "-b", "feature")
+    run_git(tmp_path, "mv", "pkg/old.py", "pkg/new.py")
+    write(
+        tmp_path,
+        "pkg/new.py",
+        "def kept_a() -> int:\n"
+        '    """Kept A."""\n'
+        "    return 1\n"
+        "\n"
+        "\n"
+        "def target() -> int:\n"
+        '    """Target docstring."""\n'
+        "    a = 1\n"
+        "    b = 2\n"
+        "    return a + b\n"
+        "\n"
+        "\n"
+        "def kept_b() -> int:\n"
+        '    """Kept B."""\n'
+        "    return 2\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "head")
+
+    extraction = extract_changes("main", "HEAD", "ticket", repo=tmp_path)
+    assert [(fn.path, fn.name) for fn in extraction.functions] == [
+        ("pkg/new.py", "target")
+    ]
+    assert [(d.path, d.name) for d in extraction.deleted_functions] == [
+        ("pkg/new.py", "removed")
+    ]
+
+
 def test_git_quoted_unicode_and_space_paths(tmp_path: Path) -> None:
     run_git(tmp_path, "init", "-b", "main")
     run_git(tmp_path, "config", "user.email", "test@example.com")

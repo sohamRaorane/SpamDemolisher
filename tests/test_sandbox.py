@@ -329,6 +329,32 @@ def test_invalid_image_and_empty_command_are_rejected(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "bad_size",
+    ["64m,exec", "64m\n", "\n64m", "64m,ro", "16m,suid", "bad size", "64m;exec"],
+)
+def test_invalid_tmpfs_size_is_rejected(bad_size: str) -> None:
+    with pytest.raises(SandboxError, match="tmpfs_size"):
+        SandboxLimits(tmpfs_size=bad_size)
+
+
+def test_normal_tmpfs_size_has_no_extra_mount_options(tmp_path: Path) -> None:
+    argv = build_docker_command(
+        image="python:3.12-slim",
+        command=("python", "-V"),
+        stage_dir=tmp_path.resolve(),
+        container_name="specoracle-test",
+        limits=SandboxLimits(tmpfs_size="64m"),
+    )
+    tmpfs_args = [
+        argv[index + 1] for index, value in enumerate(argv) if value == "--tmpfs"
+    ]
+    assert tmpfs_args == [
+        "/tmp:rw,noexec,nosuid,nodev,size=64m",
+        "/var/tmp:rw,noexec,nosuid,nodev,size=64m",
+    ]
+
+
 def test_timeout_force_removes_container_and_cleans_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

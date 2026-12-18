@@ -1,0 +1,228 @@
+"""Tests for structured plan validation and safe code compilation."""
+
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+
+import pytest
+
+from src.specoracle.generate.compiler import compile_hypothesis_tests
+from src.specoracle.generate.plan import (
+    IntegerRange,
+    PlanValidationError,
+    StructuredTestPlan,
+    TrueAtOrAbove,
+)
+from src.specoracle.extract import PublicFunction, parse_public_functions
+
+PLAN_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "evals"
+    / "cases"
+    / "boundary_eligibility"
+    / "spec_plan.json"
+)
+
+
+def extract_interface(source: str) -> PublicFunction:
+    return parse_public_functions(source, "impl.py")[0]
+
+
+APPROVED_INTERFACE = extract_interface("def is_eligible(age: int) -> bool:\n    pass\n")
+
+
+def load_plan_mapping() -> dict[str, object]:
+    return json.loads(PLAN_PATH.read_text(encoding="utf-8"))
+
+
+def test_fixed_plan_validates_and_compiles_to_deterministic_hypothesis_source() -> None:
+    plan = StructuredTestPlan.from_json(PLAN_PATH.read_text(encoding="utf-8"))
+    source = compile_hypothesis_tests(plan, approved_interface=APPROVED_INTERFACE)
+
+    ast.parse(source)
+    compile(source, "<generated-plan>", "exec")
+    assert "derandomize=True" in source
+    assert "@given(age=st.integers(min_value=18, max_value=100))" in source
+    assert "@given(age=st.integers(min_value=0, max_value=17))" in source
+    assert "_specoracle_impl.is_eligible(age=age) is True" in source
+    assert "_specoracle_impl.is_eligible(age=age) is False" in source
+    assert "Eligibility is true" not in source
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda plan: plan.update(
+                target="is_eligible; __import__('os').system('bad')"
+            ),
+            "target",
+        ),
+        (lambda plan: plan.update(extra="not supported"), "unsupported"),
+        (lambda plan: plan["input"].update(minimum=True), "minimum must be an integer"),
+        (
+            lambda plan: plan["assertion"].update(threshold=101),
+            "within the integer input bounds",
+        ),
+        (
+            lambda plan: plan["assertion"].update(argument="other"),
+            "must match the input argument",
+        ),
+        (lambda plan: plan.update(version=1.0), "version must be 1"),
+    ],
+)
+def test_invalid_plan_is_rejected(mutate: object, message: str) -> None:
+    plan = load_plan_mapping()
+    mutate(plan)  # type: ignore[operator]
+    with pytest.raises(PlanValidationError, match=message):
+        StructuredTestPlan.from_mapping(plan)
+
+
+def test_plan_rejects_unknown_strategy_and_assertion_kinds() -> None:
+    plan = load_plan_mapping()
+    plan["input"]["kind"] = "python_expression"
+    with pytest.raises(PlanValidationError, match="input kind"):
+        StructuredTestPlan.from_mapping(plan)
+
+    plan = load_plan_mapping()
+    plan["assertion"]["kind"] = "arbitrary_python"
+    with pytest.raises(PlanValidationError, match="assertion kind"):
+        StructuredTestPlan.from_mapping(plan)
+
+
+def test_invalid_json_is_reported_explicitly() -> None:
+    with pytest.raises(PlanValidationError, match="invalid plan JSON"):
+        StructuredTestPlan.from_json("{bad json")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "[" * 2000 + "0" + "]" * 2000,
+        " " * 65537,
+    ],
+    ids=["deeply-nested", "oversized"],
+)
+def test_invalid_or_oversized_json_is_normalized(source: str) -> None:
+    with pytest.raises(PlanValidationError):
+        StructuredTestPlan.from_json(source)
+
+
+def test_duplicate_json_field_in_a_valid_plan_is_rejected() -> None:
+    source = PLAN_PATH.read_text(encoding="utf-8")
+    duplicate = source.replace('"version": 1,', '"version": 1,\n  "version": 1,', 1)
+    with pytest.raises(PlanValidationError, match="duplicate JSON field: version"):
+        StructuredTestPlan.from_json(duplicate)
+
+
+def test_direct_plan_construction_cannot_bypass_validation() -> None:
+    with pytest.raises(PlanValidationError, match="target"):
+        StructuredTestPlan(
+            "is_eligible; print('injected')",
+            "age rule",
+            IntegerRange("age", 0, 100),
+            TrueAtOrAbove("age", 18),
+        )
+
+    class ForgedInt(int):
+        def __format__(self, spec: str) -> str:
+            return "18); __import__('os').system('bad'); (18"
+
+    with pytest.raises(PlanValidationError, match="maximum must be an integer"):
+        IntegerRange("age", 0, ForgedInt(100))
+
+    class ForgedString(str):
+        def __format__(self, spec: str) -> str:
+            return "age); __import__('os').system('bad'); (age"
+
+    with pytest.raises(PlanValidationError, match="input argument"):
+        IntegerRange(ForgedString("age"), 0, 100)
+
+    class ForgedIntegerRange(IntegerRange):
+        def __post_init__(self) -> None:
+            pass
+
+    class ForgedAssertion(TrueAtOrAbove):
+        def __post_init__(self) -> None:
+            pass
+
+    with pytest.raises(PlanValidationError, match="input_strategy must be"):
+        StructuredTestPlan(
+            "is_eligible",
+            "age rule",
+            ForgedIntegerRange("age", 0, 100),
+            TrueAtOrAbove("age", 18),
+        )
+
+    with pytest.raises(PlanValidationError, match="assertion must be"):
+        StructuredTestPlan(
+            "is_eligible",
+            "age rule",
+            IntegerRange("age", 0, 100),
+            ForgedAssertion("other", 999_999),
+        )
+
+    class ForgedPlan(StructuredTestPlan):
+        def __post_init__(self) -> None:
+            pass
+
+    forged_plan = ForgedPlan(
+        "is_eligible",
+        "age rule",
+        IntegerRange("age", 0, 100),
+        TrueAtOrAbove("age", 999),
+    )
+    with pytest.raises(PlanValidationError, match="exactly validated"):
+        compile_hypothesis_tests(forged_plan, approved_interface=APPROVED_INTERFACE)
+
+
+def test_generated_argument_cannot_shadow_module_or_compile_time_constant() -> None:
+    plan = load_plan_mapping()
+    plan["input"]["argument"] = "_specoracle_impl"
+    plan["assertion"]["argument"] = "_specoracle_impl"
+    with pytest.raises(PlanValidationError, match="reserved compiler name"):
+        StructuredTestPlan.from_mapping(plan)
+
+    plan = load_plan_mapping()
+    plan["input"]["argument"] = "__debug__"
+    plan["assertion"]["argument"] = "__debug__"
+    with pytest.raises(PlanValidationError, match="Python identifier"):
+        StructuredTestPlan.from_mapping(plan)
+
+
+def test_argument_named_impl_does_not_shadow_imported_implementation() -> None:
+    plan = load_plan_mapping()
+    plan["input"]["argument"] = "impl"
+    plan["assertion"]["argument"] = "impl"
+    interface = extract_interface("def is_eligible(impl: int) -> bool:\n    pass\n")
+    source = compile_hypothesis_tests(
+        StructuredTestPlan.from_mapping(plan), approved_interface=interface
+    )
+    compile(source, "<generated-plan>", "exec")
+    assert "import impl as _specoracle_impl" in source
+    assert "_specoracle_impl.is_eligible(impl=impl)" in source
+
+
+def test_compiler_requires_plan_target_and_argument_from_approved_interface() -> None:
+    plan = StructuredTestPlan.from_json(PLAN_PATH.read_text(encoding="utf-8"))
+    other_target = extract_interface(
+        "def other_function(age: int) -> bool:\n    pass\n"
+    )
+    with pytest.raises(PlanValidationError, match="target does not match"):
+        compile_hypothesis_tests(plan, approved_interface=other_target)
+
+    other_parameter = extract_interface(
+        "def is_eligible(years: int) -> bool:\n    pass\n"
+    )
+    with pytest.raises(PlanValidationError, match="argument does not match"):
+        compile_hypothesis_tests(plan, approved_interface=other_parameter)
+
+    for source in (
+        "def is_eligible(age: int, country: str) -> bool:\n    pass\n",
+        "def is_eligible(age: int, /) -> bool:\n    pass\n",
+        "def is_eligible(age: int, *, country: str) -> bool:\n    pass\n",
+    ):
+        with pytest.raises(PlanValidationError, match="additional arguments"):
+            compile_hypothesis_tests(plan, approved_interface=extract_interface(source))

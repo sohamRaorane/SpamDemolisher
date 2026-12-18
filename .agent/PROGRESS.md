@@ -73,9 +73,30 @@ T-004 - Compile and replay structured test plans.
 - Opened PR https://github.com/sohamRaorane/SpamDemolisher/pull/1 against `main`.
 - Next: start T-004 when the user approves adding Hypothesis; then continue the lowest-priority incomplete task while the two-hour session remains active.
 
+### 2026-12-18 15:28 - T-004 - in progress - parent 24655ca
+
+- Started `feature/t4-structured-plans`, based on the pushed M3 feature head so T-004 remains separate from T-003 and can later target its base branch.
+- Added a strict standard-library parser for one bounded integer-threshold plan, a fixed Hypothesis source compiler, a labeled JSON plan for the age-18 boundary, and eight validator/compiler tests. No Hypothesis dependency or Docker image changes made.
+- Checks: `python -m pytest -q tests/test_plan.py` (8 passed), Ruff, format check, mypy, compileall passed.
+- Next: user approval for Hypothesis dependency is pending. Once approved, add the pinned runtime image, execute the compiled plan against both fixture implementations, verify Hypothesis shrinks the buggy case to age 18, then seek Astra review.
+- Caveat: T-004 remains incomplete and uncommitted. Python caches remain untracked; no changes to `main`.
+
+### 2026-12-18 15:32 - T-004 - in progress - parent 24655ca
+
+- Hardened the fixed-plan model against direct constructor use and capped identifier lengths. The internal compiler ignores ticket criterion text and emits only fixed, supported Hypothesis constructs.
+- Checks: plan suite passed (10 passed); full suite passed (90 passed, 5 skipped); Ruff, format, mypy, compileall passed. Four sandbox integration tests skipped because Docker Desktop stopped again; its service cannot be started from this non-elevated session. Earlier M3 live Docker checks passed.
+- Hypothesis dependency approval is still pending. T-004 replay and Docker image packaging remain blocked on that approval and a working Docker engine.
+
 ### 2026-12-18 15:11 - T-003 - done - parent 4a13067
 
 - Astra independently approved T-003 after the cleanup, Docker race, proxy, path, and Windows alias findings were fixed. Updated T-003 acceptance to passing.
 - Final checks: full `python -m pytest -q` passed (84 passed, 1 skipped); focused sandbox passed (68 passed, 1 skipped); Ruff, format, mypy, compileall passed. Docker 27.0.3 live integration covered disabled network, timeout removal, fixture behavior, and synthetic proxy credentials.
 - Next: commit and open the M3 feature PR; start T-004 after dependency authorization. Hypothesis is not installed and no dependency manifest exists, so T-004 is paused pending the user's answer to the AGENTS.md dependency approval question.
 - Caveat: Python cache directories remain untracked. No changes to local or remote `main`.
+
+### 2026-12-18 15:52 - T-004 - partial - parent 24655ca
+
+- Added the fixed integer-threshold plan fixture, bounded JSON/schema validation, duplicate-key and forged primitive/subclass regressions, and a Hypothesis source compiler. The compiler now requires the exact validated plan type and a real extracted `PublicFunction`; its target and keyword argument must match the parsed interface, and unsupported required parameters are rejected.
+- Astra reviewed the complete local diff with no remaining code findings. `python -m pytest -q tests/test_plan.py` passed (16 tests); full `python -m pytest -q` passed (96 passed, 5 skipped); Ruff check and format, mypy, compileall passed.
+- T-004 stays `passes: false`: Hypothesis is not installed and approval to add the dependency/runtime image is still pending; Docker Desktop's engine is unavailable. Generated tests have not yet run in the sandbox, and the minimized failure has not been observed.
+- Next: after dependency approval and Docker availability, run the generated plan against good and buggy implementations, verify the `age=18` counterexample, then repeat all checks and get Astra's final acceptance review. Do not push this incomplete task. Python caches remain untracked; no `main` changes.

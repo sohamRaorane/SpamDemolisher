@@ -275,7 +275,7 @@ def test_generated_hypothesis_plan_replays_in_sandbox(tmp_path: Path) -> None:
     for label, fixture_name in fixture_impls.items():
         shutil.copyfile(PLAN_PATH.parent / fixture_name, tmp_path / "impl.py")
         results[label] = run_sandbox(
-            ["python", "-B", "test_spec.py"],
+            ["python", "-m", "pytest", "-q", "-rA", "test_spec.py"],
             files={
                 "impl.py": tmp_path / "impl.py",
                 "test_spec.py": tmp_path / "test_spec.py",
@@ -288,6 +288,8 @@ def test_generated_hypothesis_plan_replays_in_sandbox(tmp_path: Path) -> None:
     good = results["good"]
     assert good.timed_out is False
     assert good.exit_code == 0, good.stdout + good.stderr
+    assert "2 passed" in good.stdout + good.stderr
+    assert "skipped" not in good.stdout + good.stderr
 
     buggy = results["buggy"]
     output = buggy.stdout + buggy.stderr

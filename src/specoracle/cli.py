@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,6 +34,16 @@ def _head_blob(repo: Path, head: str, relative_path: str) -> str:
     return result.stdout.decode("utf-8", errors="strict")
 
 
+def _repository_input(repo: Path, case_dir: Path, filename: str) -> tuple[Path, str]:
+    """Return a lexical worktree path and its requested Git-relative path."""
+    path = Path(os.path.abspath(case_dir / filename))
+    try:
+        relative_path = path.relative_to(repo).as_posix()
+    except ValueError as exc:
+        raise ValueError("case input paths must be inside the repository") from exc
+    return path, relative_path
+
+
 def _resolve_commit(repo: Path, ref: str) -> str:
     result = subprocess.run(
         ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
@@ -51,8 +63,18 @@ def _spec_completed(result: object) -> bool:
     return (
         not getattr(result, "timed_out", False)
         and not getattr(result, "cleanup_error", None)
-        and exit_code is not None
-        and exit_code not in {2, 3, 4, 5, 125, 126, 127, 137}
+        and exit_code in {0, 1}
+    )
+
+
+def _spec_passed(result: object) -> bool:
+    """Require both generated property tests to pass without skips."""
+    if not _spec_completed(result) or getattr(result, "exit_code", None) != 0:
+        return False
+    output = f"{getattr(result, 'stdout', '')}\n{getattr(result, 'stderr', '')}"
+    return (
+        bool(re.search(r"(?m)^\s*2 passed(?:\s|,|$)", output))
+        and "skipped" not in output
     )
 
 
@@ -61,20 +83,14 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     case_dir = Path(args.case_dir)
     if not case_dir.is_absolute():
         case_dir = repo / case_dir
-    case_dir = case_dir.resolve(strict=False)
+    case_dir = Path(os.path.abspath(case_dir))
 
-    def repository_path(filename: str) -> tuple[Path, str]:
-        path = (case_dir / filename).resolve(strict=False)
-        try:
-            relative_path = path.relative_to(repo).as_posix()
-        except ValueError as exc:
-            raise ValueError("case input paths must be inside the repository") from exc
-        return path, relative_path
-
-    implementation, relative_implementation = repository_path(args.implementation)
-    tests, relative_tests = repository_path(args.tests)
-    _, relative_ticket = repository_path(args.ticket)
-    _, relative_plan = repository_path(args.plan)
+    implementation, relative_implementation = _repository_input(
+        repo, case_dir, args.implementation
+    )
+    tests, relative_tests = _repository_input(repo, case_dir, args.tests)
+    _, relative_ticket = _repository_input(repo, case_dir, args.ticket)
+    _, relative_plan = _repository_input(repo, case_dir, args.plan)
 
     head_sha = _resolve_commit(repo, args.head)
     source = _head_blob(repo, head_sha, relative_implementation)
@@ -111,7 +127,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         spec_test.write_text(generated, encoding="utf-8")
         try:
             spec_result = run_sandbox(
-                ["python", "-m", "pytest", "-q", "test_spec.py"],
+                ["python", "-m", "pytest", "-q", "-rA", "test_spec.py"],
                 files={"impl.py": implementation_copy, "test_spec.py": spec_test},
                 source_root=scratch,
                 image=args.image,
@@ -121,7 +137,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             limitations.append(f"spec sandbox failed: {exc}")
         else:
             spec_complete = _spec_completed(spec_result)
-            spec_passed = spec_complete and spec_result.exit_code == 0
+            spec_passed = _spec_passed(spec_result)
             if not spec_complete:
                 limitations.append(
                     "spec sandbox infrastructure or command execution did not complete cleanly"

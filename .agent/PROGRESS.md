@@ -195,3 +195,15 @@ T-007 - Deliver the check command and Markdown report.
 - Astra found that non-assertion pytest failures could count as kills, form-feed line semantics could target the wrong source line, Unicode offsets could miss operators, chained comparisons could share IDs, and Current focus remained stale.
 - T-006 acceptance reset to false while fixes are in progress. Fixes are split by file across Luna workers; regressions are being added separately. No PR has been opened.
 - Next: rerun focused and full tests plus live Docker weak/strong score replay, then request Astra re-review.
+
+### 2026-12-18 20:48 - T-007 - second review fixes verified - parent b04db89
+
+- Astra found skipped generated properties could appear successful, unrecognized pytest exits were treated as completed, and worktree symlinks could redirect Git input paths. The CLI now requires pytest's two-property pass summary with no skips, accepts only exits 0/1 as completed, and preserves lexical requested paths when loading pinned commit blobs.
+- Demo rerun against Docker: report `WARN`, spec properties passed, mutation score 0.0%, one boundary mutant survived. Full suite 199 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
+- T-007 remains `passes: false` pending Astra's next independent review. Next: commit the latest fixes, re-review, then merge the T-007 branch before starting T-008 on its own branch.
+
+### 2026-12-18 20:51 - T-007 - skip-proof follow-up verified - parent b04db89
+
+- Generated Hypothesis properties are now pytest-collected rather than called at import. This lets pytest report per-property skips; a Docker regression reproduced exit 0 with one pass and one skip, which the CLI rejects as incomplete. T-004 replay now invokes pytest and asserts both properties passed. Unknown process exits and lexical Git paths remain covered.
+- Docker README demo still reports `WARN`, checks complete, spec passed, 0.0% mutation score, and one surviving boundary mutant. Full suite 200 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
+- T-007 remains `passes: false` pending Astra re-review. Commit these fixes, then request a new independent review.

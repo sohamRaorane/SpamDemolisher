@@ -67,14 +67,9 @@ def compile_hypothesis_tests(
             f"def test_{plan.target}_true_from_boundary({argument}: int) -> None:",
             f"    assert _specoracle_impl.{plan.target}({argument}={argument}) is True",
             "",
-            f"test_{plan.target}_true_from_boundary()",
-            "",
             "@settings(max_examples=100, derandomize=True, deadline=None)",
             f"@given({argument}=st.integers(min_value={minimum}, max_value={threshold - 1}))",
             f"def test_{plan.target}_false_below_boundary({argument}: int) -> None:",
             f"    assert _specoracle_impl.{plan.target}({argument}={argument}) is False",
-            "",
-            f"test_{plan.target}_false_below_boundary()",
-            "",
         )
     )

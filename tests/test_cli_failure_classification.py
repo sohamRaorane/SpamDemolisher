@@ -9,12 +9,19 @@ from types import SimpleNamespace
 import pytest
 
 from src.specoracle import cli
+from src.specoracle.generate.compiler import compile_hypothesis_tests
+from src.specoracle.generate.plan import StructuredTestPlan
 from src.specoracle.verify.mutation_runner import MutationReport
-from src.specoracle.verify.sandbox import SandboxResult
+from src.specoracle.verify.sandbox import (
+    SandboxError,
+    SandboxLimits,
+    SandboxResult,
+    run_sandbox,
+)
 from src.specoracle.verify.fixture import BOUNDARY_CASE_DIR
 
 
-@pytest.mark.parametrize("exit_code", [2, 3, 4, 5, 125, 126, 127, 137])
+@pytest.mark.parametrize("exit_code", [2, 3, 4, 5, 125, 126, 127, 137, 139, 143])
 def test_spec_command_execution_errors_are_incomplete(exit_code: int) -> None:
     result = SandboxResult(
         exit_code=exit_code,
@@ -52,6 +59,104 @@ def test_successful_spec_command_is_a_completed_result() -> None:
     )
 
     assert cli._spec_completed(result) is True
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "stdout", "expected"),
+    [
+        (0, "2 passed in 0.10s", True),
+        (0, "1 passed, 1 skipped in 0.10s", False),
+        (0, "2 passed, 1 skipped in 0.10s", False),
+        (0, "1 passed, 1 failed in 0.10s", False),
+        (1, "1 failed, 1 passed in 0.10s", False),
+        (None, "", False),
+    ],
+)
+def test_spec_pass_requires_both_generated_properties(
+    exit_code: int | None, stdout: str, expected: bool
+) -> None:
+    result = SandboxResult(
+        exit_code=exit_code,
+        timed_out=False,
+        stdout=stdout,
+        stderr="",
+        duration_seconds=0.1,
+        container_name="specoracle-test",
+    )
+
+    assert cli._spec_passed(result) is expected
+
+
+def test_repository_input_preserves_requested_path_across_worktree_symlink(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    case = repo / "evals" / "case"
+    case.mkdir(parents=True)
+    target = case / "alternate_tests.py"
+    target.write_text("def test_decoy(): pass\n", encoding="utf-8")
+    link = case / "pr_tests.py"
+    try:
+        link.symlink_to(target.name)
+    except OSError as exc:
+        pytest.skip(f"symlinks are unavailable: {exc}")
+
+    path, relative = cli._repository_input(repo, case, "pr_tests.py")
+
+    assert path == link
+    assert relative == "evals/case/pr_tests.py"
+
+
+def test_skipped_generated_property_is_not_accepted_as_pass(tmp_path: Path) -> None:
+    image = "specoracle-boundary-eligibility:latest"
+    if shutil.which("docker") is None:
+        pytest.skip("Docker CLI is unavailable")
+    try:
+        image_check = subprocess.run(
+            ["docker", "image", "inspect", image],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pytest.skip("Docker image is unavailable")
+    if image_check.returncode != 0:
+        pytest.skip("Docker image is unavailable")
+
+    implementation = tmp_path / "impl.py"
+    implementation.write_text(
+        "import pytest\n\n"
+        "def is_eligible(age: int) -> bool:\n"
+        "    if age < 18:\n"
+        "        pytest.skip('below-boundary property skipped')\n"
+        "    return True\n",
+        encoding="utf-8",
+    )
+    plan = StructuredTestPlan.from_json(
+        (BOUNDARY_CASE_DIR / "spec_plan.json").read_text(encoding="utf-8")
+    )
+    source = (BOUNDARY_CASE_DIR / "good_impl.py").read_text(encoding="utf-8")
+    interface = cli.parse_public_functions(source, "impl.py")[0]
+    generated = tmp_path / "test_spec.py"
+    generated.write_text(
+        compile_hypothesis_tests(plan, approved_interface=interface), encoding="utf-8"
+    )
+    try:
+        result = run_sandbox(
+            ["python", "-m", "pytest", "-q", "-rA", "test_spec.py"],
+            files={"impl.py": implementation, "test_spec.py": generated},
+            source_root=tmp_path,
+            image=image,
+            limits=SandboxLimits(timeout_seconds=30.0),
+        )
+    except SandboxError as exc:
+        pytest.skip(f"Docker sandbox unavailable: {exc}")
+
+    output = result.stdout + result.stderr
+    assert result.exit_code == 0, output
+    assert "skipped" in output
+    assert cli._spec_passed(result) is False
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -97,7 +202,7 @@ def test_check_reads_head_blobs_when_case_files_are_deleted(
     sandbox_ok = SandboxResult(
         exit_code=0,
         timed_out=False,
-        stdout="",
+        stdout="2 passed in 0.01s",
         stderr="",
         duration_seconds=0.1,
         container_name="specoracle-test",

@@ -54,3 +54,4 @@ def test_call_assertion_plus_teardown_error_is_not_a_kill(
     assert report.killed == 0
     assert report.errors == 1
     assert report.score is None
+    assert "teardown=1" in report.outcomes[0].detail

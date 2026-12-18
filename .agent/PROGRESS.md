@@ -160,6 +160,12 @@ T-006 - Measure the PR suite with changed-line mutations.
 - Regression covers call AssertionError plus teardown TypeError. Focused mutation and live Docker acceptance passed (23 passed); full suite 172 passed, 1 skipped; Ruff, format, mypy, compileall passed.
 - T-006 remains `passes: false` pending Astra re-review.
 
+### 2026-12-18 20:22 - T-006 - accepted - parent 5143f75
+
+- Astra confirmed no blocking findings and verified teardown failures remain excluded. Fixed the low-severity diagnostic by including call/setup/teardown counts in the error detail.
+- Checks after the diagnostic change: focused regressions 7 passed; Ruff check/format, mypy, compileall, and diff checks passed. Prior full suite 172 passed, 1 skipped; live Docker acceptance weak 0.0 versus boundary 1.0.
+- T-006 acceptance is true. Next: commit diagnostic, push feature branch, open/merge PR, then start T-007 on its separate branch.
+
 ### 2026-12-18 20:30 - T-006 - review changes requested - parent b83720b
 
 - Astra found that non-assertion pytest failures could count as kills, form-feed line semantics could target the wrong source line, Unicode offsets could miss operators, chained comparisons could share IDs, and Current focus remained stale.

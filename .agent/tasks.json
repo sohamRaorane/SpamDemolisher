@@ -31,7 +31,7 @@
   {
     "id": "T-006", "priority": 6, "title": "Measure the PR suite with changed-line mutations",
     "acceptance": ["Require a passing baseline and mutate only changed lines.", "Show a weaker score for the weak suite and separate survivors, errors and timeouts."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-007", "priority": 7, "title": "Deliver the check command and Markdown report",

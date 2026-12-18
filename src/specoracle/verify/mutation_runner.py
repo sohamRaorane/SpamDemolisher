@@ -218,7 +218,12 @@ def evaluate_mutants(
                             mutant,
                             "error",
                             result.duration_seconds,
-                            "pytest reported non-assertion or setup errors",
+                            (
+                                "pytest reported non-assertion, setup, or teardown "
+                                f"errors: call={counts['call_errors']}, "
+                                f"setup={counts['setup_errors']}, "
+                                f"teardown={counts['teardown_errors']}"
+                            ),
                         )
                     )
     resolved = sum(item.status in {"killed", "survived"} for item in outcomes)

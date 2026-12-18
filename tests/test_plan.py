@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,7 @@ from src.specoracle.generate.plan import (
     TrueAtOrAbove,
 )
 from src.specoracle.extract import PublicFunction, parse_public_functions
+from src.specoracle.verify import SandboxLimits, run_sandbox
 
 PLAN_PATH = (
     Path(__file__).resolve().parents[1]
@@ -226,3 +229,60 @@ def test_compiler_requires_plan_target_and_argument_from_approved_interface() ->
     ):
         with pytest.raises(PlanValidationError, match="additional arguments"):
             compile_hypothesis_tests(plan, approved_interface=extract_interface(source))
+
+
+def test_generated_hypothesis_plan_replays_in_sandbox(tmp_path: Path) -> None:
+    image = "specoracle-boundary-eligibility:latest"
+    if shutil.which("docker") is None:
+        pytest.skip("Docker CLI is unavailable")
+    try:
+        engine = subprocess.run(
+            ["docker", "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        image_check = subprocess.run(
+            ["docker", "image", "inspect", image],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pytest.skip("Docker engine or the Hypothesis image is unavailable")
+    if engine.returncode != 0 or image_check.returncode != 0:
+        pytest.skip("Docker engine or the Hypothesis image is unavailable")
+
+    plan = StructuredTestPlan.from_json(PLAN_PATH.read_text(encoding="utf-8"))
+    generated = compile_hypothesis_tests(plan, approved_interface=APPROVED_INTERFACE)
+    (tmp_path / "test_spec.py").write_text(generated, encoding="utf-8")
+
+    fixture_impls = {
+        "good": "good_impl.py",
+        "buggy": "buggy_impl_off_by_one.py",
+    }
+    results = {}
+    for label, fixture_name in fixture_impls.items():
+        shutil.copyfile(PLAN_PATH.parent / fixture_name, tmp_path / "impl.py")
+        results[label] = run_sandbox(
+            ["python", "-B", "test_spec.py"],
+            files={
+                "impl.py": tmp_path / "impl.py",
+                "test_spec.py": tmp_path / "test_spec.py",
+            },
+            source_root=tmp_path,
+            image=image,
+            limits=SandboxLimits(timeout_seconds=30.0),
+        )
+
+    good = results["good"]
+    assert good.timed_out is False
+    assert good.exit_code == 0, good.stdout + good.stderr
+
+    buggy = results["buggy"]
+    output = buggy.stdout + buggy.stderr
+    assert buggy.timed_out is False
+    assert buggy.exit_code != 0, output
+    assert "age=18" in output

@@ -100,3 +100,10 @@ T-004 - Compile and replay structured test plans.
 - Astra reviewed the complete local diff with no remaining code findings. `python -m pytest -q tests/test_plan.py` passed (16 tests); full `python -m pytest -q` passed (96 passed, 5 skipped); Ruff check and format, mypy, compileall passed.
 - T-004 stays `passes: false`: Hypothesis is not installed and approval to add the dependency/runtime image is still pending; Docker Desktop's engine is unavailable. Generated tests have not yet run in the sandbox, and the minimized failure has not been observed.
 - Next: after dependency approval and Docker availability, run the generated plan against good and buggy implementations, verify the `age=18` counterexample, then repeat all checks and get Astra's final acceptance review. Do not push this incomplete task. Python caches remain untracked; no `main` changes.
+
+### 2026-12-18 16:30 - T-004 - partial - parent a6acfc3
+
+- Added a Hypothesis image recipe and sandbox replay test. The generated plan runs directly with Python so pytest is not needed in the image; the image installs only the pinned runtime requirement and does not copy fixture sources.
+- Astra reviewed the revised diff with no actionable code findings. The focused suite passed (16 passed, 1 skipped); Ruff, format, mypy, and compileall passed. A local non-sandbox replay passed the good fixture and reproduced the buggy fixture at `age=18`.
+- Live verification remains blocked: Docker API requests fail under both `desktop-linux` and `default` contexts; `com.docker.service` reports stopped. The integration test skipped because the daemon/image was unavailable. Keep T-004 `passes: false`; do not push.
+- Next: restore a reachable Docker daemon, build `specoracle-boundary-eligibility:latest`, run the sandbox replay and full checks, then complete T-004 review. Continue to T-005 afterward. Cache directories remain untracked.

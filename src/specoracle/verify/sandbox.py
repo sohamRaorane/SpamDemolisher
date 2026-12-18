@@ -36,6 +36,9 @@ MAX_OUTPUT_BYTES = 64 * 1024
 
 _IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 _CONTAINER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_TMPFS_SIZE_RE = re.compile(r"^([1-9][0-9]*)([kKmMgG])$")
+_MIN_TMPFS_SIZE_BYTES = 1024 * 1024
+_MAX_TMPFS_SIZE_BYTES = 1024 * 1024 * 1024
 _STREAM_CHUNK_SIZE = 8192
 _CLEANUP_ATTEMPTS = 5
 _CLEANUP_RETRY_SECONDS = 0.1
@@ -45,6 +48,19 @@ _STREAM_JOIN_SECONDS = 5.0
 
 class SandboxError(RuntimeError):
     """Raised when a sandbox request is invalid or Docker cannot run it."""
+
+
+def _validate_tmpfs_size(value: str) -> str:
+    """Accept integer sizes from 1 MiB through 1 GiB."""
+    match = _TMPFS_SIZE_RE.fullmatch(value)
+    if match is None:
+        raise SandboxError("tmpfs_size must be an integer followed by k, m, or g")
+    amount = int(match.group(1))
+    unit = match.group(2).lower()
+    size_bytes = amount * (1024 ** ("kmg".index(unit) + 1))
+    if not _MIN_TMPFS_SIZE_BYTES <= size_bytes <= _MAX_TMPFS_SIZE_BYTES:
+        raise SandboxError("tmpfs_size must be between 1m and 1g")
+    return value
 
 
 @dataclass(frozen=True)
@@ -64,8 +80,7 @@ class SandboxLimits:
             raise SandboxError("cpus must be positive")
         if not self.memory.strip():
             raise SandboxError("memory limit must not be empty")
-        if not self.tmpfs_size.strip():
-            raise SandboxError("tmpfs_size must not be empty")
+        _validate_tmpfs_size(self.tmpfs_size)
         if self.pids < 1:
             raise SandboxError("pids limit must be at least 1")
 
@@ -183,6 +198,7 @@ def build_docker_command(
     values and mount targets are fixed constants so host credentials are
     never forwarded.
     """
+    tmpfs_size = _validate_tmpfs_size(limits.tmpfs_size)
     if not _IMAGE_RE.match(image):
         raise SandboxError(f"invalid container image: {image!r}")
     if not command or any(
@@ -197,7 +213,7 @@ def build_docker_command(
     if any(char in stage_path for char in (",", "\n", "\r")):
         raise SandboxError("staging path contains characters unsupported by --mount")
 
-    tmpfs_options = f"rw,noexec,nosuid,nodev,size={limits.tmpfs_size}"
+    tmpfs_options = f"rw,noexec,nosuid,nodev,size={tmpfs_size}"
     return (
         docker_executable,
         "run",
@@ -327,13 +343,13 @@ def _force_remove(docker_executable: str, container_name: str) -> str | None:
             error = str(exc)
         else:
             output = f"{completed.stdout}\n{completed.stderr}"
+            if completed.returncode == 0:
+                return None
             if "No such container" in output:
                 error = None
                 if attempt + 1 < _CLEANUP_ATTEMPTS:
                     time.sleep(_CLEANUP_RETRY_SECONDS)
                     continue
-                return None
-            if completed.returncode == 0:
                 return None
             error = output.strip() or f"docker rm exited {completed.returncode}"
         if attempt + 1 < _CLEANUP_ATTEMPTS:

@@ -67,6 +67,12 @@ T-004 - Compile and replay structured test plans.
 - Astra final re-review is required for the latest cleanup changes. T-003 remains `passes: false` pending approval.
 - The two-hour keep-awake helper is running as hidden PowerShell process 24204 and logs its start under the user temp directory; it will clear the system sleep request and delete its script after two hours.
 
+### 2026-12-18 15:13 - T-003 - done - commit c40bf23 (parent 4a13067)
+
+- Committed the reviewed sandbox hardening as `c40bf23` (`fix(m3): harden sandbox staging and cleanup`) and pushed `feature/m3-sandbox-hardening`.
+- Opened PR https://github.com/sohamRaorane/SpamDemolisher/pull/1 against `main`.
+- Next: start T-004 when the user approves adding Hypothesis; then continue the lowest-priority incomplete task while the two-hour session remains active.
+
 ### 2026-12-18 15:11 - T-003 - done - parent 4a13067
 
 - Astra independently approved T-003 after the cleanup, Docker race, proxy, path, and Windows alias findings were fixed. Updated T-003 acceptance to passing.

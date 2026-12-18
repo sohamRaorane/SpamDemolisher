@@ -307,3 +307,8 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Reworked visible-generation execution to classify assertion failures separately from runtime/setup/teardown errors. Preserve completed reference false-positive groups even when bug executions fail or time out. Canonicalize percent-encoded thread paths before checking uniqueness. Repeated-baseline metrics now require three complete attempts, use majority outcomes, and report unanimity separately.
 - Checks: full suite 290 passed, 9 skipped; 16 focused T-010 tests passed; Ruff check/format, mypy, compileall and diff checks passed. The last completed comparison reports Docker HTTP 500 and missing T-010 recordings; a subsequent retry stalled and was stopped.
 - T-009 and T-010 remain `passes: false`. Next: commit the fixes, request Astra re-review, then collect authentic records and rerun Docker when available.
+
+### 2026-12-18 23:04 - T-010 - canonical URL dot segments rejected - parent f935e2b
+
+- Astra found that dot-segment paths can resolve to the same T3 thread despite different raw URLs. The validator now rejects literal, percent-encoded and nested-encoded `.`/`..` path segments; regression cases cover equivalent paths.
+- Focused T-010 tests passed (20). Docker and genuine model recordings are still unavailable, so keep T-010 `passes: false`.

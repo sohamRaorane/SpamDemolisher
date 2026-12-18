@@ -92,6 +92,25 @@ def test_load_recordings_rejects_percent_encoded_thread_aliases(tmp_path) -> Non
         compare.load_recordings(path, [CASE_DIR])
 
 
+@pytest.mark.parametrize(
+    "path_value",
+    ["thread/./same", "thread/../same", "thread/%2e/same", "thread/x/%2E%2E/same"],
+)
+def test_load_recordings_rejects_dot_segments_in_thread_links(
+    tmp_path, path_value
+) -> None:
+    records = [
+        _record(CASE_DIR, "model_review", BUG, attempt, _raw_review("bug"))
+        for attempt in (1, 2, 3)
+    ]
+    records[0]["run_url"] = f"t3-thread://v2/{path_value}"
+    path = tmp_path / "recordings.json"
+    path.write_text(json.dumps(_document(CASE_DIR, records, [])), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="canonical T3 thread"):
+        compare.load_recordings(path, [CASE_DIR])
+
+
 def test_load_recordings_requires_timezone_in_capture_time(tmp_path) -> None:
     records = [
         _record(CASE_DIR, "model_review", BUG, attempt, _raw_review("bug"))

@@ -111,10 +111,12 @@ def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def _canonical_thread_url(value: str) -> tuple[str, str, str]:
     parsed = urlsplit(value)
     decoded_path = unquote(parsed.path)
+    path_segments = decoded_path.split("/")
     if (
         parsed.scheme.lower() != "t3-thread"
         or parsed.netloc.lower() != "v2"
         or not decoded_path.strip("/")
+        or any(segment in {".", ".."} for segment in path_segments)
         or parsed.query
         or parsed.fragment
         or any(char.isspace() for char in decoded_path)

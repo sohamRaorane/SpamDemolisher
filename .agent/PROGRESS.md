@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-006 - Measure the PR suite with changed-line mutations.
+T-007 - Deliver the check command and Markdown report.
 
 ## Handoff log (append only, newest last)
 
@@ -165,6 +165,18 @@ T-006 - Measure the PR suite with changed-line mutations.
 - Astra confirmed no blocking findings and verified teardown failures remain excluded. Fixed the low-severity diagnostic by including call/setup/teardown counts in the error detail.
 - Checks after the diagnostic change: focused regressions 7 passed; Ruff check/format, mypy, compileall, and diff checks passed. Prior full suite 172 passed, 1 skipped; live Docker acceptance weak 0.0 versus boundary 1.0.
 - T-006 acceptance is true. Next: commit diagnostic, push feature branch, open/merge PR, then start T-007 on its separate branch.
+
+### 2026-12-18 20:31 - T-007 - implementation in progress - parent efd09c4
+
+- Started `feature/t7-check-report` from merged T-006 `origin/main`; fast baseline passed 12 tests. Added `specoracle check` console entry point and fail-closed Markdown report, and corrected the boundary fixture plan criterion using Astra's recommendation.
+- Tests so far: report/CLI unit tests and plan tests passed (22 passed, 1 Docker skip); Ruff, format, mypy passed. Editable install succeeded. Installed CLI wrote an `INCOMPLETE` report with spec outcome unknown when Docker returned HTTP 500.
+- Next: complete temp-Git dirty-worktree acceptance, rerun the demo with a healthy Docker engine, full checks, and Astra review. T-007 remains `passes: false`.
+
+### 2026-12-18 20:34 - T-007 - implementation verified - parent efd09c4
+
+- Added `specoracle check` console entry, committed-head snapshot loading, offline plan validation/compiler, sandbox spec execution, changed-line mutation evaluation, typed fail-closed Markdown report, and README demo command. The fixture plan criterion now matches the ticket exactly per Astra's recommendation.
+- Installed command and README demo ran against refs `cb91570..857fef0`: report `WARN`, spec passed, mutation score 0.0%, one boundary edit survived. Temp-Git acceptance dirtied worktree decoys and confirmed the CLI read committed head blobs. Incomplete Docker run also produced INCOMPLETE with unknown spec evidence and nonzero exit.
+- Checks: full suite 179 passed, 1 skipped; CLI/report/plan focused 24 passed; Ruff, format, mypy, compileall passed. T-007 remains `passes: false` pending Astra final review.
 
 ### 2026-12-18 20:30 - T-006 - review changes requested - parent b83720b
 

@@ -258,3 +258,11 @@ T-008 - Measure usage and cache validated plans.
 - Checks: full suite 258 passed, 9 skipped; golden catalog/report tests and extraction baseline passed; Ruff, format, mypy, compileall, and diff checks passed. The actual eval command exited 1 before starting cases: Docker CLI returned exit 125 because the Docker Desktop `_ping` API returned HTTP 500. Artifact records 0/20 attempted and every metric as N/A; T-009 remains `passes: false`.
 - Next: request Astra review of the committed runner and catalog, retry full Docker evaluation when the engine responds, then continue T-010 on a separate feature branch. T-011 still requires explicit CI/publishing approval. T-012 depends on measured evaluation artifacts.
 - Caveat: the initial catalog is intentionally narrow: all plans exercise inclusive integer thresholds and the labeled bugs are strict-boundary off-by-one variants. It does not establish general ticket understanding or live-model cost/quality.
+
+### 2026-12-18 22:22 - T-009 - Astra findings fixed, Docker acceptance blocked - parent 78c5f44
+
+- Astra found metric denominator errors, an unchecked Docker preflight marker/dependencies, unverified witness metadata, and weak suites accepting partial passes. The runner now requires pytest/Hypothesis imports and its exact marker, verifies each reference/bug pair at the witness inside Docker, requires all weak-suite tests to pass, counts each complete mutation-backed PR suite once, and keeps completed bug evidence even if unrelated checks are incomplete.
+- Added focused tests for preflight markers, witness classification, complete weak suites, mutation denominator exclusion, and manifest safety; a separate Luna task added AST-only checks for all 20 fixtures.
+- Checks: full suite 272 passed, 9 skipped; Ruff check/format, mypy, compileall, and diff checks passed. Golden command still stops before case execution because Docker Desktop `_ping` returns HTTP 500 (exit 125); T-009 remains `passes: false`.
+- Next: commit fixes and ask Astra for re-review; retry T-009's complete Docker run when the engine is available. T-010 design is ready; start its separate branch after T-009 review.
+- Caveat: benchmark scope remains inclusive integer thresholds and strict-boundary off-by-one bugs only.

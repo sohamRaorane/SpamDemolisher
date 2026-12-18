@@ -20,9 +20,9 @@ from src.specoracle.verify.mutation_runner import (
     evaluate_mutants,
 )
 from src.specoracle.verify.sandbox import (
-    DEFAULT_IMAGE,
     SandboxError,
     SandboxLimits,
+    SandboxResult,
     run_sandbox,
 )
 from src.specoracle.verify.spec_runner import (
@@ -32,6 +32,9 @@ from src.specoracle.verify.spec_runner import (
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CASES = _ROOT / "evals" / "cases"
+_DEFAULT_EVAL_IMAGE = "specoracle-boundary-eligibility:latest"
+_PREFLIGHT_MARKER = "SPECORACLE_GOLDEN_PREFLIGHT_OK"
+_WITNESS_PREFIX = "SPECORACLE_WITNESS_RESULT:"
 
 
 @dataclass(frozen=True)
@@ -218,19 +221,120 @@ def _run_weak_suite(
     ):
         return None, "weak PR suite execution was incomplete"
     counts = _result_counts(result.stdout + result.stderr)
-    if (
-        result.exit_code != 0
-        or counts is None
-        or counts["collected"] < 1
-        or counts["passed"] < 1
-        or counts["skipped"] > 0
-        or counts["assertion_failures"] > 0
-        or counts["call_errors"] > 0
-        or counts["setup_errors"] > 0
-        or counts["teardown_errors"] > 0
-    ):
+    if not _weak_result_passed(result.exit_code, counts):
         return False, "weak PR suite failed or skipped tests on labeled bug"
     return True, None
+
+
+def _weak_result_passed(exit_code: int | None, counts: dict[str, int] | None) -> bool:
+    return (
+        exit_code == 0
+        and counts is not None
+        and counts["collected"] > 0
+        and counts["passed"] == counts["collected"]
+        and counts["skipped"] == 0
+        and counts["assertion_failures"] == 0
+        and counts["call_errors"] == 0
+        and counts["setup_errors"] == 0
+        and counts["teardown_errors"] == 0
+    )
+
+
+def _verify_witness(
+    case_dir: Path,
+    good_name: str,
+    bug_name: str,
+    target: str,
+    argument: str,
+    witness: int,
+    image: str,
+    timeout: float,
+) -> tuple[bool, str | None]:
+    """Confirm the reference and labeled bug disagree at the declared input."""
+    source = "\n".join(
+        (
+            "import json",
+            "import good_impl",
+            "import buggy_impl",
+            "result = {",
+            f"    'reference': good_impl.{target}({argument}={witness}),",
+            f"    'buggy': buggy_impl.{target}({argument}={witness}),",
+            "}",
+            f"print({_WITNESS_PREFIX!r} + json.dumps(result, sort_keys=True))",
+        )
+    )
+    with tempfile.TemporaryDirectory(prefix="specoracle-golden-witness-") as temporary:
+        scratch = Path(temporary)
+        (scratch / "good_impl.py").write_text(
+            (case_dir / good_name).read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (scratch / "buggy_impl.py").write_text(
+            (case_dir / bug_name).read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (scratch / "witness.py").write_text(source, encoding="utf-8")
+        try:
+            result = run_sandbox(
+                ["python", "witness.py"],
+                files={
+                    "good_impl.py": scratch / "good_impl.py",
+                    "buggy_impl.py": scratch / "buggy_impl.py",
+                    "witness.py": scratch / "witness.py",
+                },
+                source_root=scratch,
+                image=image,
+                limits=SandboxLimits(timeout_seconds=timeout),
+            )
+        except SandboxError as exc:
+            return False, str(exc)
+    return _classify_witness_result(result)
+
+
+def _classify_witness_result(result: SandboxResult) -> tuple[bool, str | None]:
+    """Require one clean machine-readable reference/bug witness result."""
+    if (
+        result.exit_code != 0
+        or result.timed_out
+        or result.cleanup_error
+        or result.stdout_truncated
+        or result.stderr_truncated
+    ):
+        return False, "witness execution did not complete cleanly"
+    markers = [
+        line[len(_WITNESS_PREFIX) :]
+        for line in result.stdout.splitlines()
+        if line.startswith(_WITNESS_PREFIX)
+    ]
+    if len(markers) != 1:
+        return False, "witness output was missing or ambiguous"
+    try:
+        values = json.loads(markers[0])
+    except (ValueError, RecursionError):
+        return False, "witness output was malformed"
+    if (
+        type(values) is not dict
+        or set(values) != {"reference", "buggy"}
+        or type(values["reference"]) is not bool
+        or type(values["buggy"]) is not bool
+        or values["reference"] is not True
+        or values["buggy"] is not False
+    ):
+        return False, "labeled witness does not distinguish reference from bug"
+    return True, None
+
+
+def _mutation_complete(report: MutationReport | None) -> bool:
+    return (
+        report is not None
+        and report.baseline is not None
+        and report.baseline.exit_code == 0
+        and not report.baseline.timed_out
+        and report.baseline.cleanup_error is None
+        and report.baseline_error is None
+        and report.unrun == 0
+        and report.errors == 0
+        and report.timeouts == 0
+        and report.score is not None
+    )
 
 
 def _run_case(case_dir: Path, image: str, timeout: float) -> CaseResult:
@@ -269,6 +373,21 @@ def _run_case(case_dir: Path, image: str, timeout: float) -> CaseResult:
                 or bug["witness"] != manifest["threshold"]
             ):
                 raise ValueError("invalid labeled bug entry")
+            witness_complete, witness_reason = _verify_witness(
+                case_dir,
+                manifest["good_implementation"],
+                bug["implementation"],
+                manifest["target"],
+                manifest["argument"],
+                bug["witness"],
+                image,
+                timeout,
+            )
+            if not witness_complete:
+                reason = witness_reason or "labeled witness failed validation"
+                reasons.append(f"{bug['label']} witness: {reason}")
+                bug_results.append(BugResult(False, None, None, reason))
+                continue
             bug_complete, bug_passed, bug_reason = _run_spec(
                 case_dir,
                 bug["implementation"],
@@ -334,7 +453,11 @@ def _preflight(image: str, timeout: float) -> str | None:
     """Check Docker and the selected image once before launching the suite."""
     try:
         result = run_sandbox(
-            ["python", "-c", "print('specoracle-golden-preflight')"],
+            [
+                "python",
+                "-c",
+                "import pytest, hypothesis; print('SPECORACLE_GOLDEN_PREFLIGHT_OK')",
+            ],
             image=image,
             limits=SandboxLimits(timeout_seconds=timeout),
         )
@@ -350,6 +473,8 @@ def _preflight(image: str, timeout: float) -> str | None:
         )
     if result.stdout_truncated or result.stderr_truncated:
         return "Docker preflight output was truncated"
+    if result.stdout.strip() != _PREFLIGHT_MARKER:
+        return "Docker preflight returned unexpected output or missing dependencies"
     return None
 
 
@@ -372,28 +497,24 @@ def render_report(results: list[CaseResult]) -> str:
     detected = sum(bug.detected is True for bug in buggy)
     references = [result for result in results if result.reference_completed]
     false_positives = sum(result.false_positive is True for result in references)
-    weak = [
-        bug
-        for result in results
-        for bug in result.bugs
-        if bug.weak_suite_passed is True
-    ]
     mutation_reports = [
         result.mutation
         for result in results
-        if result.mutation is not None
-        and result.mutation.baseline is not None
-        and result.mutation.baseline_error is None
+        if _mutation_complete(result.mutation) and result.mutation is not None
     ]
     killed = sum(report.killed for report in mutation_reports)
     resolved = sum(report.killed + report.survived for report in mutation_reports)
-    weak_detected = sum(
-        bug.completed
-        and bug.weak_suite_passed is True
-        and result.mutation is not None
-        and any(item.status == "survived" for item in result.mutation.outcomes)
+    completed_weak = [
+        result
         for result in results
-        for bug in result.bugs
+        if _mutation_complete(result.mutation)
+        and result.bugs
+        and all(bug.weak_suite_passed is True for bug in result.bugs)
+    ]
+    weak_detected = sum(
+        any(item.status == "survived" for item in result.mutation.outcomes)
+        for result in completed_weak
+        if result.mutation is not None
     )
     total_elapsed = sum(result.elapsed_seconds for result in results)
     return "\n".join(
@@ -412,7 +533,7 @@ def render_report(results: list[CaseResult]) -> str:
             f"| Bug detection rate | {detected}/{len(buggy)} completed buggy implementations | {_ratio(detected, len(buggy))} |",
             f"| False positive rate | {false_positives}/{len(references)} completed references | {_ratio(false_positives, len(references))} |",
             f"| Mutation kill score | {killed}/{resolved} resolved mutants | {_ratio(killed, resolved)} |",
-            f"| Weak-test detection | {weak_detected}/{len(weak)} completed weak suites with survivors | {_ratio(weak_detected, len(weak))} |",
+            f"| Weak-test detection | {weak_detected}/{len(completed_weak)} completed weak suites with survivors | {_ratio(weak_detected, len(completed_weak))} |",
             f"| Cost per case | 0 tokens, $0.00 / {attempted} replayed cases | $0.00, 0 tokens per case |"
             if attempted
             else "| Cost per case | 0 tokens, $0.00 / 0 attempted cases | N/A |",
@@ -437,7 +558,7 @@ def render_report(results: list[CaseResult]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, default=_CASES)
-    parser.add_argument("--image", default=DEFAULT_IMAGE)
+    parser.add_argument("--image", default=_DEFAULT_EVAL_IMAGE)
     parser.add_argument("--timeout", type=float, default=30)
     args = parser.parse_args(argv)
     case_dirs = sorted(path.parent for path in args.cases.glob("*/case.json"))

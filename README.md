@@ -186,7 +186,7 @@ Start with 20 to 30 cases, grow over time. Hand-label every bug.
 
 ### Run the checked-in golden set
 
-Run the deterministic, offline replay from the repository root:
+Build the sandbox image shown in section 8 if it is not already present, then run the deterministic, offline replay from the repository root:
 
 ```powershell
 python -m evals.run

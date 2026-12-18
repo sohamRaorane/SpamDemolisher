@@ -16,7 +16,7 @@
   {
     "id": "T-003", "priority": 3, "title": "Build the isolated execution environment",
     "acceptance": ["Prove execution has no external network or host credentials and enforces resource limits.", "Kill an infinite loop within the timeout and clean up the container."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-004", "priority": 4, "title": "Compile and replay structured test plans",

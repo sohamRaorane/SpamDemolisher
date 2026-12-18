@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -54,18 +56,20 @@ class FakeProcess:
         stdout: str | bytes = b"",
         stderr: str | bytes = b"",
         events: list[str] | None = None,
+        never_exits: bool = False,
     ) -> None:
         self.returncode: int | None = None
         self.times_out = times_out
         self.stdout = FakeStream(stdout.encode() if isinstance(stdout, str) else stdout)
         self.stderr = FakeStream(stderr.encode() if isinstance(stderr, str) else stderr)
         self.events = events if events is not None else []
+        self.never_exits = never_exits
         self.wait_calls = 0
         self.killed = False
 
     def wait(self, timeout: float | None = None) -> int:
         self.wait_calls += 1
-        if self.times_out and not self.killed:
+        if (self.times_out and not self.killed) or self.never_exits:
             raise subprocess.TimeoutExpired(cmd="docker", timeout=timeout)
         self.events.append("wait")
         self.returncode = -9 if self.killed else 0
@@ -79,7 +83,11 @@ class FakeProcess:
         raise AssertionError("communicate must not buffer unbounded output")
 
 
-def test_build_docker_command_uses_only_restricted_options(tmp_path: Path) -> None:
+def test_build_docker_command_uses_only_restricted_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HTTP_PROXY", "http://synthetic-user:secret@proxy.invalid")
+    monkeypatch.setenv("https_proxy", "http://synthetic-user:secret@proxy.invalid")
     stage_dir = (tmp_path / "stage").resolve()
     limits = SandboxLimits(
         timeout_seconds=3.0,
@@ -102,6 +110,8 @@ def test_build_docker_command_uses_only_restricted_options(tmp_path: Path) -> No
         "--rm",
         "--name",
         "specoracle-test",
+        "--log-driver",
+        "none",
         "--network",
         "none",
         "--read-only",
@@ -135,6 +145,26 @@ def test_build_docker_command_uses_only_restricted_options(tmp_path: Path) -> No
         "TMPDIR=/tmp",
         "--env",
         "PYTHONUNBUFFERED=1",
+        "--env",
+        "HTTP_PROXY=",
+        "--env",
+        "HTTPS_PROXY=",
+        "--env",
+        "FTP_PROXY=",
+        "--env",
+        "NO_PROXY=",
+        "--env",
+        "ALL_PROXY=",
+        "--env",
+        "http_proxy=",
+        "--env",
+        "https_proxy=",
+        "--env",
+        "ftp_proxy=",
+        "--env",
+        "no_proxy=",
+        "--env",
+        "all_proxy=",
         "python:3.12-slim",
         "python",
         "-B",
@@ -154,7 +184,18 @@ def test_build_docker_command_uses_only_restricted_options(tmp_path: Path) -> No
         "PYTHONDONTWRITEBYTECODE=1",
         "TMPDIR=/tmp",
         "PYTHONUNBUFFERED=1",
+        "HTTP_PROXY=",
+        "HTTPS_PROXY=",
+        "FTP_PROXY=",
+        "NO_PROXY=",
+        "ALL_PROXY=",
+        "http_proxy=",
+        "https_proxy=",
+        "ftp_proxy=",
+        "no_proxy=",
+        "all_proxy=",
     }
+    assert "synthetic-user" not in joined
 
 
 @pytest.mark.parametrize(
@@ -188,6 +229,147 @@ def test_staged_paths_must_stay_relative(
             files={bad_path: source},
             source_root=tmp_path,
         )
+
+
+@pytest.mark.parametrize("timeout", [float("nan"), float("inf"), -float("inf")])
+def test_timeout_must_be_finite(timeout: float) -> None:
+    with pytest.raises(SandboxError, match="finite and positive"):
+        SandboxLimits(timeout_seconds=timeout)
+
+
+@pytest.mark.parametrize("timeout", ["nan", "inf", "-inf"])
+def test_fixture_cli_rejects_non_finite_timeout(
+    timeout: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["--impl", "good", f"--timeout={timeout}"]
+    assert fixture_module.main(args) == 1
+    assert "finite and positive" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("bad_path", ["impl.py\n", "impl.py\x00", "impl.py\x7f"])
+def test_staged_path_rejects_control_characters(bad_path: str) -> None:
+    with pytest.raises(SandboxError, match="control characters"):
+        sandbox_module._validate_staged_path(bad_path)
+
+
+@pytest.mark.parametrize(
+    "bad_path",
+    [
+        "impl.py.",
+        "impl.py ",
+        "CON",
+        "nul.txt",
+        "COM1.py",
+        "LPT²",
+        "CONIN$",
+        "dir/aux.txt",
+        "bad?.py",
+    ],
+)
+def test_staged_path_rejects_windows_aliases_and_device_names(
+    bad_path: str,
+) -> None:
+    with pytest.raises(SandboxError, match="invalid staged path|reserved Windows"):
+        sandbox_module._validate_staged_path(bad_path)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"impl.py": Path("impl.py"), "impl.py/test.py": Path("test.py")},
+        {"dir/test.py": Path("test.py"), "dir": Path("dir")},
+        {"Impl.py": Path("upper.py"), "impl.py": Path("lower.py")},
+        {"Pkg/a.py": Path("first.py"), "pkg/b.py": Path("second.py")},
+    ],
+)
+def test_staged_path_prefix_conflicts_are_rejected_before_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, Path]
+) -> None:
+    source = tmp_path / "impl.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    files = {name: source for name in files}
+
+    def fail_copy(*args: object, **kwargs: object) -> None:
+        raise AssertionError("invalid targets must be rejected before copying")
+
+    monkeypatch.setattr(sandbox_module.shutil, "copyfile", fail_copy)
+    with pytest.raises(
+        SandboxError,
+        match="duplicate staged path|file/directory conflict|inconsistent directory spelling",
+    ):
+        run_sandbox(["python", "-V"], files=files, source_root=tmp_path)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS short-name aliases are Windows-only")
+def test_staged_path_rejects_ntfs_short_name_aliases_before_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    source_one = source_root / "one.py"
+    source_two = source_root / "two.py"
+    source_one.write_text("one = 1\n", encoding="utf-8")
+    source_two.write_text("two = 2\n", encoding="utf-8")
+    alias_probe = tmp_path / "alias-probe"
+    alias_probe.mkdir()
+    long_name = alias_probe / "test_sandbox.py"
+    short_name = alias_probe / "TEST_S~1.PY"
+    long_name.touch()
+    if not short_name.exists() or not os.path.samefile(long_name, short_name):
+        pytest.skip("NTFS 8.3 short names are disabled for this volume")
+
+    stage_root = tmp_path / "stage"
+    stage_root.mkdir()
+
+    def fail_copy(*args: object, **kwargs: object) -> None:
+        raise AssertionError("short-name aliases must be rejected before copying")
+
+    monkeypatch.setattr(sandbox_module.shutil, "copyfile", fail_copy)
+    with pytest.raises(SandboxError, match="aliases an existing destination"):
+        sandbox_module._stage_files(
+            stage_root,
+            {
+                "test_sandbox.py": source_one,
+                "TEST_S~1.PY": source_two,
+            },
+            source_root,
+        )
+
+
+def test_symlinked_trusted_root_is_supported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_root = tmp_path / "real"
+    real_root.mkdir()
+    source = real_root / "impl.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    linked_root = tmp_path / "linked"
+    try:
+        linked_root.symlink_to(real_root, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"cannot create symlinks on this platform: {exc}")
+    stage_dir = (tmp_path / "stage").resolve()
+    seen: dict[str, str] = {}
+
+    def fake_mkdtemp(prefix: str) -> str:
+        stage_dir.mkdir()
+        return str(stage_dir)
+
+    def fake_popen(argv: tuple[str, ...], **kwargs: object) -> FakeProcess:
+        mount = argv[argv.index("--mount") + 1]
+        staged_source = Path(mount.split("source=", 1)[1].split(",", 1)[0])
+        seen["value"] = (staged_source / "impl.py").read_text(encoding="utf-8")
+        return FakeProcess(times_out=False)
+
+    monkeypatch.setattr(sandbox_module.tempfile, "mkdtemp", fake_mkdtemp)
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", fake_popen)
+    result = run_sandbox(
+        ["python", "-V"],
+        files={"impl.py": linked_root / "impl.py"},
+        source_root=linked_root,
+    )
+    assert result.exit_code == 0
+    assert seen["value"] == "value = 1\n"
 
 
 def test_missing_staged_source_is_rejected(
@@ -372,19 +554,16 @@ def test_timeout_force_removes_container_and_cleans_stage(
         popen_calls.append((tuple(argv), kwargs))
         return process
 
-    def fake_run(
-        argv: tuple[str, ...], **kwargs: object
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_force_remove(executable: str, name: str) -> None:
         events.append("rm")
-        remove_calls.append((tuple(argv), kwargs))
-        return subprocess.CompletedProcess(argv, 0, "", "")
+        remove_calls.append(((executable, "rm", "-f", name), {"timeout": 10}))
 
     monkeypatch.setattr(sandbox_module.tempfile, "mkdtemp", fake_mkdtemp)
     monkeypatch.setattr(
         sandbox_module, "_new_container_name", lambda: "specoracle-timeout"
     )
     monkeypatch.setattr(sandbox_module.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(sandbox_module.subprocess, "run", fake_run)
+    monkeypatch.setattr(sandbox_module, "_force_remove", fake_force_remove)
 
     result = run_sandbox(
         ["python", "-B", "-c", "while True: pass"],
@@ -407,68 +586,271 @@ def test_timeout_force_removes_container_and_cleans_stage(
     assert not stage_dir.exists()
 
 
-@pytest.mark.parametrize("absent_exit_code", [0, 1])
-def test_timeout_retries_removal_for_delayed_container_creation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, absent_exit_code: int
+def test_timeout_reports_docker_process_reap_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stage_dir = (tmp_path / "stage").resolve()
     events: list[str] = []
-    process = FakeProcess(times_out=True, events=events)
-    remove_calls: list[tuple[str, ...]] = []
-    responses = iter(
-        [
-            subprocess.CompletedProcess(
-                ["docker", "rm", "-f", "specoracle-race"],
-                absent_exit_code,
-                "",
-                "Error response from daemon: No such container: specoracle-race",
-            ),
-            subprocess.CompletedProcess(
-                ["docker", "rm", "-f", "specoracle-race"], 0, "", ""
-            ),
-        ]
-    )
+    process = FakeProcess(times_out=True, never_exits=True, events=events)
 
     def fake_mkdtemp(prefix: str) -> str:
         stage_dir.mkdir()
         return str(stage_dir)
 
-    def fake_popen(argv: tuple[str, ...], **kwargs: object) -> FakeProcess:
-        return process
-
-    def fake_run(
-        argv: tuple[str, ...], **kwargs: object
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_force_remove(executable: str, name: str) -> None:
         events.append("rm")
-        remove_calls.append(tuple(argv))
-        return next(responses)
-
-    def fake_sleep(seconds: float) -> None:
-        events.append("sleep")
+        assert (executable, name) == ("docker", "specoracle-sandbox")
 
     monkeypatch.setattr(sandbox_module.tempfile, "mkdtemp", fake_mkdtemp)
     monkeypatch.setattr(
-        sandbox_module, "_new_container_name", lambda: "specoracle-race"
+        sandbox_module, "_new_container_name", lambda: "specoracle-sandbox"
     )
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", lambda *a, **k: process)
+    monkeypatch.setattr(sandbox_module, "_force_remove", fake_force_remove)
+
+    result = run_sandbox(["python", "-V"], limits=SandboxLimits(timeout_seconds=0.01))
+
+    assert result.timed_out
+    assert result.cleanup_error == "docker process did not exit after kill"
+    assert process.wait_calls == 2
+    assert events == ["kill", "rm"]
+    assert not stage_dir.exists()
+
+
+def test_output_reader_can_be_cancelled_when_writer_is_inherited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RetainedPipe:
+        closed = False
+
+        def fileno(self) -> int:
+            return 123
+
+        def close(self) -> None:
+            self.closed = True
+
+    stream = RetainedPipe()
+    cancel = sandbox_module.threading.Event()
+    thread = sandbox_module.threading.Thread(
+        target=sandbox_module._drain_stream,
+        args=(stream, sandbox_module._BoundedCapture(), cancel),
+        daemon=True,
+    )
+    monkeypatch.setattr(sandbox_module, "_stream_readable", lambda _stream: False)
+    monkeypatch.setattr(sandbox_module, "_STREAM_JOIN_SECONDS", 0.01)
+    thread.start()
+    assert sandbox_module._finish_streams([thread], cancel) is False
+    assert not thread.is_alive()
+    assert stream.closed
+
+
+def test_output_reader_surfaces_unexpected_descriptor_errors() -> None:
+    class BrokenPipe:
+        closed = False
+
+        def fileno(self) -> int:
+            raise OSError("bad pipe handle")
+
+        def close(self) -> None:
+            self.closed = True
+
+    stream = BrokenPipe()
+    capture = sandbox_module._BoundedCapture()
+    sandbox_module._drain_stream(stream, capture, sandbox_module.threading.Event())
+    assert capture.error == "bad pipe handle"
+    assert stream.closed
+
+
+@pytest.mark.skipif(os.name == "nt", reason="high descriptor polling is POSIX-only")
+def test_pipe_polling_supports_descriptors_above_fd_setsize() -> None:
+    read_fd, write_fd = os.pipe()
+    high_fd = 2048
+    try:
+        os.dup2(read_fd, high_fd)
+        os.close(read_fd)
+        read_fd = high_fd
+        os.write(write_fd, b"ready")
+        with os.fdopen(read_fd, "rb") as stream:
+            assert sandbox_module._stream_readable(stream)
+    finally:
+        os.close(write_fd)
+        try:
+            os.close(read_fd)
+        except OSError:
+            pass
+
+
+def test_reader_start_failure_cleans_process_container_and_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage_dir = (tmp_path / "stage").resolve()
+    events: list[str] = []
+    process = FakeProcess(times_out=False, events=events)
+
+    class FailingThread:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def start(self) -> None:
+            raise RuntimeError("thread resources exhausted")
+
+    def fake_mkdtemp(prefix: str) -> str:
+        stage_dir.mkdir()
+        return str(stage_dir)
+
+    def fake_force_remove(executable: str, name: str) -> None:
+        events.append("rm")
+        assert (executable, name) == ("docker", "specoracle-sandbox")
+
+    monkeypatch.setattr(sandbox_module.tempfile, "mkdtemp", fake_mkdtemp)
+    monkeypatch.setattr(
+        sandbox_module, "_new_container_name", lambda: "specoracle-sandbox"
+    )
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", lambda *a, **k: process)
+    monkeypatch.setattr(sandbox_module, "_force_remove", fake_force_remove)
+    monkeypatch.setattr(sandbox_module.threading, "Thread", FailingThread)
+
+    with pytest.raises(SandboxError, match="output reader") as exc_info:
+        run_sandbox(["python", "-V"])
+
+    assert isinstance(exc_info.value.__cause__, RuntimeError)
+    assert process.killed
+    assert events == ["kill", "wait", "rm"]
+    assert process.stdout.closed
+    assert process.stderr.closed
+    assert not stage_dir.exists()
+
+
+def test_force_remove_retries_until_delayed_container_creation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    responses = iter([(0, "No such container: specoracle-race"), (0, "removed")])
+    remove_calls: list[tuple[str, ...]] = []
+
+    class CleanupProcess:
+        def __init__(self, return_code: int) -> None:
+            self.return_code = return_code
+
+        def wait(self, timeout: float) -> int:
+            assert timeout == 10
+            return self.return_code
+
+    def fake_popen(argv: tuple[str, ...], **kwargs: object) -> CleanupProcess:
+        calls.append((tuple(argv), kwargs))
+        remove_calls.append(tuple(argv))
+        return_code, output = next(responses)
+        stdout_file = kwargs["stdout"]
+        assert hasattr(stdout_file, "write")
+        stdout_file.write(output.encode())
+        return CleanupProcess(return_code)
+
+    def fake_sleep(seconds: float) -> None:
+        pass
+
     monkeypatch.setattr(sandbox_module.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(sandbox_module.subprocess, "run", fake_run)
     monkeypatch.setattr(sandbox_module.time, "sleep", fake_sleep)
 
-    result = run_sandbox(
-        ["python", "-B", "-c", "while True: pass"],
-        limits=SandboxLimits(timeout_seconds=0.01),
+    assert sandbox_module._force_remove("docker", "specoracle-race") is None
+    assert remove_calls == [
+        ("docker", "rm", "-f", "specoracle-race"),
+        ("docker", "rm", "-f", "specoracle-race"),
+    ]
+    assert len(calls) == 2
+    assert all(kwargs["stdout"] != subprocess.DEVNULL for _, kwargs in calls)
+
+
+def test_force_remove_retries_truncated_output_before_accepting_absence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    responses = iter(
+        [
+            (0, b"x" * (sandbox_module.MAX_OUTPUT_BYTES + 1) + b"No such container"),
+            (0, b"No such container: specoracle-race"),
+            (0, b"removed"),
+        ]
+    )
+    attempts: list[tuple[str, ...]] = []
+
+    class CleanupProcess:
+        def __init__(self, return_code: int) -> None:
+            self.return_code = return_code
+
+        def wait(self, timeout: float) -> int:
+            assert timeout == 10
+            return self.return_code
+
+    def fake_popen(argv: tuple[str, ...], **kwargs: object) -> CleanupProcess:
+        attempts.append(tuple(argv))
+        return_code, output = next(responses)
+        stdout_file = kwargs["stdout"]
+        assert hasattr(stdout_file, "write")
+        stdout_file.write(output)
+        return CleanupProcess(return_code)
+
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sandbox_module.time, "sleep", lambda _seconds: None)
+    assert sandbox_module._force_remove("docker", "specoracle-race") is None
+    assert len(attempts) == 3
+
+
+def test_force_remove_falls_back_to_bounded_devnull_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts: list[dict[str, object]] = []
+
+    class CleanupProcess:
+        def wait(self, timeout: float) -> int:
+            assert timeout == 10
+            return 0
+
+    def fail_temporary_file() -> None:
+        raise OSError("simulated temp storage failure")
+
+    def fake_popen(argv: tuple[str, ...], **kwargs: object) -> CleanupProcess:
+        attempts.append(kwargs)
+        return CleanupProcess()
+
+    monkeypatch.setattr(sandbox_module.tempfile, "TemporaryFile", fail_temporary_file)
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(sandbox_module.time, "sleep", lambda _seconds: None)
+    assert sandbox_module._force_remove("docker", "specoracle-race") is None
+    assert len(attempts) == sandbox_module._CLEANUP_ATTEMPTS
+    assert all(
+        kwargs["stdout"] == subprocess.DEVNULL
+        and kwargs["stderr"] == subprocess.DEVNULL
+        for kwargs in attempts
     )
 
-    assert result.timed_out is True
-    assert result.cleanup_error is None
-    expected_remove = [("docker", "rm", "-f", "specoracle-race")]
-    expected_events = ["kill", "wait", "rm"]
-    if absent_exit_code != 0:
-        expected_remove.append(("docker", "rm", "-f", "specoracle-race"))
-        expected_events.extend(["sleep", "rm"])
-    assert remove_calls == expected_remove
-    assert events == expected_events
-    assert not stage_dir.exists()
+
+def test_force_remove_timeout_uses_no_captured_pipes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    class StuckCleanupProcess:
+        wait_calls = 0
+
+        def wait(self, timeout: float) -> int:
+            self.wait_calls += 1
+            if self.wait_calls == 1:
+                raise subprocess.TimeoutExpired(cmd="docker", timeout=timeout)
+            return -9
+
+        def kill(self) -> None:
+            pass
+
+    def fake_popen(argv: tuple[str, ...], **kwargs: object) -> StuckCleanupProcess:
+        calls.append(kwargs)
+        return process
+
+    process = StuckCleanupProcess()
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", fake_popen)
+    assert sandbox_module._force_remove("docker", "specoracle-test") is not None
+    assert len(calls) == sandbox_module._CLEANUP_ATTEMPTS
+    assert calls[0]["stdout"] != subprocess.DEVNULL
+    assert calls[0]["stderr"] != subprocess.DEVNULL
+    assert process.wait_calls == sandbox_module._CLEANUP_ATTEMPTS + 1
 
 
 def test_large_output_is_bounded_to_head_and_tail(
@@ -692,6 +1074,40 @@ def test_integration_network_is_disabled() -> None:
 
     assert result.timed_out is False
     assert result.exit_code != 0
+
+
+def test_integration_docker_proxy_credentials_are_cleared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    require_docker()
+    config_dir = tmp_path / "docker-config"
+    config_dir.mkdir()
+    proxy_secret = "synthetic-user:synthetic-password"
+    config = {
+        "proxies": {
+            "default": {
+                "httpProxy": f"http://{proxy_secret}@http-proxy.invalid:3128",
+                "httpsProxy": f"http://{proxy_secret}@https-proxy.invalid:3128",
+                "ftpProxy": f"http://{proxy_secret}@ftp-proxy.invalid:3128",
+                "noProxy": "proxy-secret.invalid",
+                "allProxy": f"http://{proxy_secret}@all-proxy.invalid:3128",
+            }
+        }
+    }
+    (config_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setenv("DOCKER_CONFIG", str(config_dir))
+    check_env = (
+        "import os, sys; names = ('HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', "
+        "'NO_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'ftp_proxy', "
+        "'no_proxy', 'all_proxy'); leaked = [name for name in names "
+        "if os.environ.get(name)]; print(','.join(leaked)); sys.exit(bool(leaked))"
+    )
+    result = run_sandbox(
+        ["python", "-B", "-c", check_env],
+        limits=SandboxLimits(timeout_seconds=10.0),
+    )
+    assert result.exit_code == 0, result.stderr
+    assert proxy_secret not in result.stdout + result.stderr
 
 
 def test_integration_boundary_fixture_runs_in_sandbox() -> None:

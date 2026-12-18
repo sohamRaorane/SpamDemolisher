@@ -113,6 +113,37 @@ def _reports(*, second_call: str = "passed", second_teardown: str = "passed") ->
         (
             0,
             "",
+            _reports().replace(
+                '"call": "passed"', '"call": "skipped", "call": "passed"', 1
+            ),
+            False,
+            False,
+            (False, None),
+        ),
+        (
+            0,
+            "",
+            _reports().replace(
+                f'"test_spec.py::{_EXPECTED_TESTS[0]}": {{',
+                f'"test_spec.py::{_EXPECTED_TESTS[0]}": {{}}, '
+                f'"test_spec.py::{_EXPECTED_TESTS[0]}": {{',
+                1,
+            ),
+            False,
+            False,
+            (False, None),
+        ),
+        (
+            0,
+            "",
+            cli._SPEC_RESULT_PREFIX + '{"large":' + "9" * 5000 + "}",
+            False,
+            False,
+            (False, None),
+        ),
+        (
+            0,
+            "",
             _reports().replace(_EXPECTED_TESTS[1], "unexpected_test"),
             False,
             False,
@@ -160,6 +191,26 @@ def test_spec_classification_requires_complete_property_reports(
     )
 
     assert cli._classify_spec_result(result, _EXPECTED_TESTS) == expected
+
+
+def test_pytest_plugin_rejects_duplicate_phase_reports() -> None:
+    namespace: dict[str, object] = {}
+    exec(cli._PYTEST_PLUGIN_SOURCE, namespace)
+    log_report = namespace["pytest_runtest_logreport"]
+    assert callable(log_report)
+    report = SimpleNamespace(
+        nodeid=f"test_spec.py::{_EXPECTED_TESTS[0]}",
+        when="call",
+        wasxfail=None,
+        passed=False,
+        failed=False,
+    )
+
+    log_report(report)
+    log_report(report)
+
+    reports = namespace["_reports"]
+    assert reports[report.nodeid]["call"] == "duplicate"
 
 
 def test_repository_input_preserves_requested_path_across_worktree_symlink(

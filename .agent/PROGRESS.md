@@ -219,3 +219,9 @@ T-007 - Deliver the check command and Markdown report.
 - Astra found bounded capture could elide skip evidence and malformed JSON phase values could raise. The plugin marker now uses the dedicated stderr stream; SandboxResult reports truncation for both streams, and the classifier rejects any truncated evidence. JSON phase values must be exact strings before outcome checks.
 - Added regressions for truncated output, malformed arrays/lists, marker text in ordinary stdout, and live skip/xfail. Docker demo remains WARN with both spec properties passed and one mutation survivor. Full suite 208 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
 - T-007 remains `passes: false` pending Astra re-review. Commit and request a fresh review.
+
+### 2026-12-18 21:09 - T-007 - duplicate and oversized evidence fixes verified - parent 7e7379e
+
+- Astra found repeated pytest phase reports and duplicate JSON keys could overwrite skipped evidence, and very large integer decoding could raise. The plugin now marks repeated phase reports invalid; JSON parsing rejects duplicate keys at every level and catches oversized/deep input failures.
+- Full suite 212 passed, 1 skipped. Ruff, format, mypy, compileall and diff checks passed. Docker demo remains WARN with spec passed and one surviving boundary mutation.
+- T-007 remains `passes: false` pending Astra re-review. Commit and request review of this revision.

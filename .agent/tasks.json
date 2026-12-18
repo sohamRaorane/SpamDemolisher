@@ -36,7 +36,7 @@
   {
     "id": "T-007", "priority": 7, "title": "Deliver the check command and Markdown report",
     "acceptance": ["Run the README command on a demo PR and report reproducible evidence, surviving edits and limitations.", "Prove incomplete checks cannot silently pass."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-008", "priority": 8, "title": "Measure usage and cache validated plans",

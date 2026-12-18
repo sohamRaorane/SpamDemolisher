@@ -225,3 +225,9 @@ T-007 - Deliver the check command and Markdown report.
 - Astra found repeated pytest phase reports and duplicate JSON keys could overwrite skipped evidence, and very large integer decoding could raise. The plugin now marks repeated phase reports invalid; JSON parsing rejects duplicate keys at every level and catches oversized/deep input failures.
 - Full suite 212 passed, 1 skipped. Ruff, format, mypy, compileall and diff checks passed. Docker demo remains WARN with spec passed and one surviving boundary mutation.
 - T-007 remains `passes: false` pending Astra re-review. Commit and request review of this revision.
+
+### 2026-12-18 21:13 - T-007 - acceptance passed - parent a3489fa
+
+- Astra's independent review found no actionable issues at `a3489fa`. T-007 acceptance is supported: the installed README command completed against Docker and reported the checked revision, passing specification properties, 0.0% mutation score, and the surviving age-boundary edit; incomplete execution and skipped/xfail outcomes fail closed.
+- Final checks: 212 passed, 1 skipped; Ruff check/format, mypy, compileall and diff checks passed. Docker demo returned WARN with checks complete and one expected survivor. `.agent/tasks.json` now records T-007 as passing.
+- Next: commit acceptance state, push/open/merge T-007 PR, then create a separate T-008 feature branch from updated main.

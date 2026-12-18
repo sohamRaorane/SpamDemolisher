@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-007 - Deliver the check command and Markdown report.
+T-008 - Measure usage and cache validated plans.
 
 ## Handoff log (append only, newest last)
 
@@ -225,6 +225,12 @@ T-007 - Deliver the check command and Markdown report.
 - Astra found repeated pytest phase reports and duplicate JSON keys could overwrite skipped evidence, and very large integer decoding could raise. The plugin now marks repeated phase reports invalid; JSON parsing rejects duplicate keys at every level and catches oversized/deep input failures.
 - Full suite 212 passed, 1 skipped. Ruff, format, mypy, compileall and diff checks passed. Docker demo remains WARN with spec passed and one surviving boundary mutation.
 - T-007 remains `passes: false` pending Astra re-review. Commit and request review of this revision.
+
+### 2026-12-18 21:14 - T-008 - implementation planning - parent d643c89
+
+- T-007 passed Astra review and merged via PR #5 at `d643c89`. Created the separate `feature/t8-usage-cache` branch from updated `origin/main`; the unmodified fast extraction baseline passed 12/12.
+- T-008 acceptance is to report tokens, cost and latency, and prove identical requests hit cache while changed prompts invalidate. No API key is available; provider tests must remain mocked. Astra design recommendation is pending before implementation.
+- Next: record Astra's decision, split independent provider/cache work across Luna agents, integrate sequentially, run full checks and acceptance, request Astra review, and merge T-008.
 
 ### 2026-12-18 21:13 - T-007 - acceptance passed - parent a3489fa
 

@@ -149,6 +149,8 @@ specoracle check --base cb91570 --head 857fef0 --case-dir evals/cases/boundary_e
 
 The Markdown report at `artifacts/t7-demo.md` records the evaluated revision, spec-test result, mutation score, surviving edits and stated limitations. The weak labeled suite should leave the age-18 boundary mutant alive. A missing baseline, sandbox/setup failure, timeout, incomplete mutation run, or absent score must be reported as **INCOMPLETE**, and the command must return a nonzero status rather than silently passing. This demo uses the checked-in structured plan so it does not require a model API key.
 
+The report also shows elapsed check time and generation usage. This offline demo labels the checked-in plan as a replay, with zero provider calls, no model token usage and `$0.00` generation spend. A measured generation run reports input/output tokens, latency and cache status; cost is shown only when a token rate is configured.
+
 Suggested verdict levels (tune with your eval data):
 - **Fail:** reproducible spec-test failure with a counterexample.
 - **Warn:** mutation kill score below a threshold, or many surviving mutants.

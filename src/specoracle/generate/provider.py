@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -14,6 +15,15 @@ _MAX_RESPONSE_BYTES = 1_048_576
 
 class ProviderError(RuntimeError):
     """A safe-to-display provider failure."""
+
+
+@dataclass(frozen=True)
+class ProviderResponse:
+    text: str
+    input_tokens: int | None
+    output_tokens: int | None
+    latency_seconds: float
+    model: str
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -29,6 +39,11 @@ class OpenAIProvider:
     model: str
     timeout_seconds: float = 30
 
+    @property
+    def generation_settings(self) -> dict[str, object]:
+        """Stable response-generation options included in cache identity."""
+        return {"max_output_tokens": 4096, "text_format": "json_object"}
+
     def __post_init__(self) -> None:
         if not isinstance(self.api_key, str) or not self.api_key.strip():
             raise ValueError("api_key must be non-empty")
@@ -43,6 +58,9 @@ class OpenAIProvider:
             raise ValueError("timeout_seconds must be finite and positive")
 
     def __call__(self, system_prompt: str, user_json: str) -> str:
+        return self.complete_metered(system_prompt, user_json).text
+
+    def complete_metered(self, system_prompt: str, user_json: str) -> ProviderResponse:
         if not isinstance(system_prompt, str) or not isinstance(user_json, str):
             raise ProviderError("provider input was invalid")
         payload = json.dumps(
@@ -64,6 +82,7 @@ class OpenAIProvider:
             },
         )
         opener = urllib.request.build_opener(_NoRedirect)
+        started = time.monotonic()
         try:
             with opener.open(request, timeout=self.timeout_seconds) as response:
                 status = response.status
@@ -112,4 +131,16 @@ class OpenAIProvider:
                     )
         if not text_fragments:
             raise ProviderError("provider response contained no completed text")
-        return "".join(text_fragments)
+        usage = result.get("usage")
+
+        def token_count(key: str) -> int | None:
+            value = usage.get(key) if isinstance(usage, dict) else None
+            return value if type(value) is int and value >= 0 else None
+
+        return ProviderResponse(
+            text="".join(text_fragments),
+            input_tokens=token_count("input_tokens"),
+            output_tokens=token_count("output_tokens"),
+            latency_seconds=time.monotonic() - started,
+            model=self.model,
+        )

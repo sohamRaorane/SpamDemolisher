@@ -383,3 +383,5 @@ def test_check_reads_head_blobs_when_case_files_are_deleted(
     assert result.head == head
     assert result.spec_passed is True
     assert result.checks_complete is True
+    assert result.generation_mode == "replay"
+    assert result.elapsed_seconds is not None and result.elapsed_seconds >= 0

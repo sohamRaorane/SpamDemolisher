@@ -27,3 +27,15 @@ counterexample `age=18`: expected `True`, observed `False`. The same test
 should pass on `good_impl.py`, so the correct implementation is not a false
 positive. Changing the boundary comparison from `>=` to `>` leaves every PR
 assertion passing, so that mutation should survive the PR suite.
+
+## Run the sandbox replay
+
+With Docker running, run these commands from the repository root:
+
+```powershell
+docker build -f evals/cases/boundary_eligibility/Dockerfile -t specoracle-boundary-eligibility:latest .
+python -m pytest -q -rs tests/test_plan.py -k replays_in_sandbox
+```
+
+The replay must report one passing test. A skip means the Docker engine or the
+Hypothesis image was unavailable and the fixtures did not run.

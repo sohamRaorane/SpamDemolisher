@@ -21,7 +21,7 @@
   {
     "id": "T-004", "priority": 4, "title": "Compile and replay structured test plans",
     "acceptance": ["Validate a fixed plan and run generated Hypothesis tests in the sandbox.", "Pass the reference and reproduce the labeled failure with a shrunk input."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-005", "priority": 5, "title": "Generate plans from isolated inputs",

@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-004 - Compile and replay structured test plans.
+T-005 - Generate plans from isolated inputs.
 
 ## Handoff log (append only, newest last)
 
@@ -107,3 +107,10 @@ T-004 - Compile and replay structured test plans.
 - Astra reviewed the revised diff with no actionable code findings. The focused suite passed (16 passed, 1 skipped); Ruff, format, mypy, and compileall passed. A local non-sandbox replay passed the good fixture and reproduced the buggy fixture at `age=18`.
 - Live verification remains blocked: Docker API requests fail under both `desktop-linux` and `default` contexts; `com.docker.service` reports stopped. The integration test skipped because the daemon/image was unavailable. Keep T-004 `passes: false`; do not push.
 - Next: restore a reachable Docker daemon, build `specoracle-boundary-eligibility:latest`, run the sandbox replay and full checks, then complete T-004 review. Continue to T-005 afterward. Cache directories remain untracked.
+
+### 2026-12-18 16:44 - T-004 - passed - parent 2145140
+
+- Built the pinned Hypothesis runtime and replayed both fixtures in Docker 27.0.3. Reference exited 0 and the buggy fixture exited 1 with Hypothesis reporting `age=18`. Neither timed out or reported cleanup errors.
+- Full suite passed with 101 passed and one POSIX-only skip on Windows. Ruff check, Ruff format, mypy, and compileall passed.
+- Astra independently reran extraction and Docker replay and approved T-004. The result is the unique minimal failing age; it does not demonstrate a separate shrink step.
+- Next: merge T-004 through its feature PR and begin T-005 from main.

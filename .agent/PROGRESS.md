@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-008 - Measure usage and cache validated plans.
+T-010 - Compare PR tests, model review, and implementation-visible test generation.
 
 ## Handoff log (append only, newest last)
 
@@ -285,3 +285,9 @@ T-008 - Measure usage and cache validated plans.
 - Astra identified that the invalid witness mock contradicted the first mounted implementation at age 18. Changed that distinct implementation to `age >= 17`, which agrees with the reference at age 18, and updated the mount assertion.
 - Focused checks: `python -m pytest -q tests/test_eval_runner.py` passed (14). T-009 remains `passes: false`; the Docker `_ping` API returned HTTP 500 during the 20-case run, leaving 0/20 cases attempted.
 - Next: rerun the full suite and checks, request Astra re-review, then continue T-010 on its feature branch.
+
+### 2026-12-18 22:39 - T-010 - implementation started - parent 5c13d58
+
+- Created `feature/t10-baseline-comparison` from the current T-009 branch. Astra's design calls for provenance-checked independent model-review and implementation-visible generation records, Docker replay on the same 20 cases, and per-baseline detection, false-positive, consistency, coverage and incomplete counts.
+- Plan: define strict versioned recordings and prompt fingerprints; execute visible-source plans against references and bugs in restricted Docker; aggregate PR-test, review and generated-test results without treating missing evidence as success; add tests for malformed, duplicate, stale and incomplete records.
+- T-009 remains incomplete because Docker `_ping` returned HTTP 500 and no case ran. Do not mark T-009 as passing or report benchmark rates until Docker evidence exists.

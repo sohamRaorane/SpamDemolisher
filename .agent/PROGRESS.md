@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-008 - Measure usage and cache validated plans.
+T-011 - Integrate the approved GitHub Actions demo workflow.
 
 ## Handoff log (append only, newest last)
 
@@ -250,3 +250,11 @@ T-008 - Measure usage and cache validated plans.
 - Final checks: `python -m pytest -q` passed (254 passed, 9 skipped); focused generation/cache/provider/report tests passed (74); Ruff, format, mypy, compileall, and `git diff --check` passed. Provider calls remain mocked; no live API key was used. Docker demo had previously returned HTTP 500 and remains unavailable for that optional live check.
 - `.agent/tasks.json` records T-008 as passing. Next: commit and push the feature branch, open and merge the T-008 PR, then begin T-009 on a separate feature branch.
 - Caveat: generated `__pycache__` and `src/specoracle.egg-info` remain untracked and are excluded from commits.
+
+
+### 2026-12-18 23:32 ? T-011 ? isolated feature branch ready ? parent 121aa06
+
+- This branch contains only T-011 workflow/docs and does not bundle incomplete T-009/T-010/T-012 changes.
+- The workflow restricts `pull_request_target` to `main`, uses trusted base code, fetches the base and authenticated PR head ref with a read-only token, verifies both SHAs, runs staged PR files only inside Docker, validates and HTML-escapes the report before job-summary publication, and propagates the CLI exit.
+- Astra's final review of the workflow found no blocker; the lone low-severity uppercase-SHA mismatch was fixed and locally verified. YAML, Bash syntax, embedded Python, exact-header behavior, HTML escaping, and `git diff --check` passed. Full repository checks at 95edacf passed: 294 tests, 9 skipped; Ruff, format, mypy and compileall passed. Later workflow-only edits passed the dedicated YAML, Bash, Python and summary-safety checks.
+- Docker Desktop `docker info` currently returns HTTP 500. T-011 acceptance remains false until a demo PR runs and its summary identifies the checked head. T-009/T-010 external evidence remains separately incomplete. Next: commit the isolated diff, open the reviewed PR, merge the workflow, then run a separate demo PR to validate the job summary.

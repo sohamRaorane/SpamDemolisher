@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-001 — Extract changed public Python interfaces on `feature/spec-extractor`.
+T-002 — Create the first labeled evaluation case.
 
 ## Handoff log (append only, newest last)
 
@@ -20,3 +20,11 @@ T-001 — Extract changed public Python interfaces on `feature/spec-extractor`.
 ## Backlog
 
 - No unrelated issues recorded.
+
+### 2026-12-18 13:10 · T-001 · done · 53833c3
+
+- Astra reviewed the extractor fixes, including deletion-only edits, renamed files, quoted Unicode paths, safe `None` annotations, bounded docstrings and body-only changes. Review passed after the rename fix.
+- Verified `python -m pytest -q` (12 passed), `ruff check src tests`, `ruff format --check src tests`, `python -m mypy src`, and `python -m compileall -q src`.
+- Pushed `53833c3` to `origin/main`. The local and remote main refs matched.
+- Next, implement T-002's first labeled boundary fixture in an isolated OpenCode checkout.
+- Caveat: Python bytecode caches remain untracked in the local worktree.

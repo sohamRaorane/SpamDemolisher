@@ -6,7 +6,7 @@
       "Expose ticket, signatures, type hints and docstrings. A serialized payload test excludes body markers, executable defaults, decorators and PR tests.",
       "Verify the result with uncommitted worktree edits and report invalid inputs explicitly."
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-002", "priority": 2, "title": "Create the first labeled evaluation case",

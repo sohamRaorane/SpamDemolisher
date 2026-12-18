@@ -194,6 +194,22 @@ python -m evals.run
 
 The command requires 20–30 case folders and runs each checked-in plan against its reference and labeled buggy implementation in the restricted sandbox. It also verifies that each weak PR suite passes its labeled bug and evaluates comparison mutants against the reference's declared full source-line scope. It writes `artifacts/golden-evaluation.md`, prints all six metrics with numerators and denominators, and lists incomplete runs. Replay reports zero model calls, tokens, and spend; it does not measure live generation cost. The initial dataset covers integer inclusive thresholds and strict-boundary off-by-one defects, so its rates do not represent general ticket interpretation.
 
+### Compare the three baselines
+
+T-010 compares the PR suite, ticket-based model review, and implementation-visible generated tests over the same cases. Export exact prompts and input hashes first:
+
+```powershell
+python -m evals.compare --export-prompts artifacts/t10-prompts.json
+```
+
+Capture each requested model response in a fresh context and record its model, timestamp, unique attempt ID, T3 thread link, prompt/input fingerprints, and raw response in `evals/recordings/t10.json`. The recording format and required groups are documented in `evals/recordings/README.md`. Then run:
+
+```powershell
+python -m evals.compare --recordings evals/recordings/t10.json
+```
+
+The command validates records against the current ticket and implementation files, runs PR tests and generated tests in the restricted Docker sandbox, and writes `artifacts/baseline-comparison.md`. Missing, stale, duplicate, malformed, or incomplete evidence is reported as incomplete; the command exits nonzero. Consistency requires three independent attempts per case and implementation. Replaying captures needs no API key, and the report does not infer live model cost or token usage.
+
 **Experiments worth running:**
 - Prompt variants, with and without few-shot examples.
 - Small vs large model, with cost vs detection tradeoff.

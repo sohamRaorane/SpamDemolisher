@@ -291,7 +291,13 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Created `feature/t10-baseline-comparison` from the current T-009 branch. Astra's design calls for provenance-checked independent model-review and implementation-visible generation records, Docker replay on the same 20 cases, and per-baseline detection, false-positive, consistency, coverage and incomplete counts.
 - Plan: define strict versioned recordings and prompt fingerprints; execute visible-source plans against references and bugs in restricted Docker; aggregate PR-test, review and generated-test results without treating missing evidence as success; add tests for malformed, duplicate, stale and incomplete records.
 - T-009 remains incomplete because Docker `_ping` returned HTTP 500 and no case ran. Do not mark T-009 as passing or report benchmark rates until Docker evidence exists.
-### 2026-12-18 22:42 - T-009 - witness fixture naming cleanup - parent 5c13d58
+### 2026-12-18 22:45 - T-009 - witness fixture naming cleanup - parent 5c13d58
 
 - Renamed the synthetic `>=17` fixture and its label from “high threshold” to “low threshold,” as requested in Astra's final review. The fixture remains distinct from the known `>18` bug and agrees with the reference at witness age 18.
 - Focused evaluation tests passed (14). No Docker acceptance change; T-009 remains pending the 20-case sandbox run.
+
+### 2026-12-18 22:51 - T-010 - evaluator implemented; measurements blocked - parent 2c3c5f5
+
+- Added `python -m evals.compare`, exact-prompt export, strict provenance/fingerprint validation, a PR-suite baseline that counts only assertion failures, model-review aggregation, and Docker replay of implementation-visible plans on reference/bug variants. Added the recording format and README instructions. The generated report is `artifacts/baseline-comparison.md`.
+- Checks: full suite 285 passed, 9 skipped; 11 focused T-010 tests passed; Ruff check/format, mypy, compileall and diff checks passed. The comparison exits 1 with `N/A`: Docker `_ping` returns HTTP 500 and genuine T-010 recordings have not been collected.
+- Keep T-010 `passes: false` until the three baseline results are recorded and the Docker replay completes. Next: request Astra's independent review, then collect genuine independent-context model responses using the exported prompts.

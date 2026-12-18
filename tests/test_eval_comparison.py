@@ -1,0 +1,265 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from evals import compare
+from src.specoracle.verify.sandbox import SandboxResult
+
+
+CASE_DIR = compare.golden._CASES / "adult_eligibility"
+GOOD = "good_impl.py"
+BUG = "buggy_impl_off_by_one.py"
+
+
+def _raw_review(verdict: str) -> str:
+    return json.dumps({"verdict": verdict, "rationale": "Recorded test rationale."})
+
+
+def _record(case_dir, baseline: str, variant: str, attempt: int, raw: str) -> dict:
+    _prompt, prompt_sha256, input_sha256 = compare._case_input(
+        case_dir, variant, baseline
+    )
+    return {
+        "case_id": case_dir.name,
+        "variant": variant,
+        "attempt": attempt,
+        "attempt_id": f"run-{baseline}-{variant}-{attempt}",
+        "run_url": f"t3-thread://v2/thread/run-{baseline}-{variant}-{attempt}",
+        "provider": "ChatGPT Plus subagent",
+        "model": "gpt-6-luna",
+        "captured_at": "2026-12-18T00:00:00+00:00",
+        "fresh_context": True,
+        "prompt_sha256": prompt_sha256,
+        "input_sha256": input_sha256,
+        "raw_response": raw,
+    }
+
+
+def _document(case_dir, reviews: list[dict], generated: list[dict]) -> dict:
+    return {
+        "version": 1,
+        "model_reviews": reviews,
+        "visible_generation": generated,
+    }
+
+
+def test_load_recordings_validates_hashes_and_requires_three_attempts(tmp_path) -> None:
+    records = [
+        _record(CASE_DIR, "model_review", BUG, attempt, _raw_review("bug"))
+        for attempt in (1, 2, 3)
+    ]
+    path = tmp_path / "recordings.json"
+    path.write_text(json.dumps(_document(CASE_DIR, records, [])), encoding="utf-8")
+
+    reviews, generated = compare.load_recordings(path, [CASE_DIR])
+
+    assert len(reviews[f"{CASE_DIR.name}/{BUG}"]) == 3
+    assert generated == {}
+
+    records[1]["prompt_sha256"] = "0" * 64
+    path.write_text(json.dumps(_document(CASE_DIR, records, [])), encoding="utf-8")
+    with pytest.raises(ValueError, match="prompt fingerprint"):
+        compare.load_recordings(path, [CASE_DIR])
+
+
+def test_load_recordings_rejects_reused_run_provenance(tmp_path) -> None:
+    records = [
+        _record(CASE_DIR, "model_review", BUG, attempt, _raw_review("bug"))
+        for attempt in (1, 2, 3)
+    ]
+    records[2]["run_url"] = records[1]["run_url"]
+    path = tmp_path / "recordings.json"
+    path.write_text(json.dumps(_document(CASE_DIR, records, [])), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="independent T3 thread"):
+        compare.load_recordings(path, [CASE_DIR])
+
+
+def test_load_recordings_requires_timezone_in_capture_time(tmp_path) -> None:
+    records = [
+        _record(CASE_DIR, "model_review", BUG, attempt, _raw_review("bug"))
+        for attempt in (1, 2, 3)
+    ]
+    records[0]["captured_at"] = "2026-12-18T22:00:00"
+    path = tmp_path / "recordings.json"
+    path.write_text(json.dumps(_document(CASE_DIR, records, [])), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="include a timezone"):
+        compare.load_recordings(path, [CASE_DIR])
+
+
+def test_load_recordings_rejects_duplicate_json_fields(tmp_path) -> None:
+    path = tmp_path / "recordings.json"
+    path.write_text(
+        '{"version":1,"version":1,"model_reviews":[],"visible_generation":[]}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="duplicate JSON field"):
+        compare.load_recordings(path, [CASE_DIR])
+
+
+@pytest.mark.parametrize(
+    ("counts", "exit_code", "expected"),
+    [
+        (
+            {
+                "passed": 1,
+                "assertion_failures": 0,
+                "call_errors": 1,
+                "setup_errors": 0,
+                "teardown_errors": 0,
+                "skipped": 0,
+                "collected": 2,
+            },
+            1,
+            (False, None),
+        ),
+        (
+            {
+                "passed": 1,
+                "assertion_failures": 1,
+                "call_errors": 0,
+                "setup_errors": 0,
+                "teardown_errors": 0,
+                "skipped": 0,
+                "collected": 2,
+            },
+            1,
+            (True, False),
+        ),
+    ],
+)
+def test_pr_baseline_counts_only_assertion_failures_as_detection(
+    monkeypatch, counts, exit_code, expected
+) -> None:
+    marker = "SPECORACLE_RESULT:" + json.dumps(counts)
+    monkeypatch.setattr(
+        compare,
+        "run_sandbox",
+        lambda *_args, **_kwargs: SandboxResult(
+            exit_code, False, marker, "", 0.1, "pr baseline"
+        ),
+    )
+
+    completed, passed, _reason = compare._run_pr_tests(CASE_DIR, BUG, "unused-image", 1)
+
+    assert (completed, passed) == expected
+
+
+def test_model_review_summary_uses_all_three_independent_attempts() -> None:
+    reviews = {
+        f"{CASE_DIR.name}/{GOOD}": [
+            compare.RecordedAttempt(
+                CASE_DIR.name,
+                GOOD,
+                attempt,
+                f"good-{attempt}",
+                f"t3-thread://v2/thread/good-{attempt}",
+                "ChatGPT Plus subagent",
+                "gpt-6-luna",
+                "0" * 64,
+                "1" * 64,
+                _raw_review("correct"),
+            )
+            for attempt in (1, 2, 3)
+        ],
+        f"{CASE_DIR.name}/{BUG}": [
+            compare.RecordedAttempt(
+                CASE_DIR.name,
+                BUG,
+                attempt,
+                f"bug-{attempt}",
+                f"t3-thread://v2/thread/bug-{attempt}",
+                "ChatGPT Plus subagent",
+                "gpt-6-luna",
+                "2" * 64,
+                "3" * 64,
+                _raw_review("bug"),
+            )
+            for attempt in (1, 2, 3)
+        ],
+    }
+
+    summary = compare._recorded_baseline(
+        "Model review", reviews, [CASE_DIR], "unused-image", 1
+    )
+
+    assert (summary.detected, summary.buggy_completed) == (3, 3)
+    assert (summary.false_positives, summary.references_completed) == (0, 3)
+    assert (summary.unanimous, summary.consistent_groups) == (2, 2)
+    assert summary.completed_cases == 1
+
+
+def test_model_review_rejects_duplicate_response_fields() -> None:
+    with pytest.raises(ValueError, match="duplicate JSON field"):
+        compare._review_verdict(
+            '{"verdict":"correct","verdict":"bug","rationale":"why"}'
+        )
+
+
+def test_visible_generation_replays_each_plan_on_reference_and_bug(monkeypatch) -> None:
+    manifest, _ticket, fixed_plan = compare.golden._read_case(CASE_DIR)
+    raw_plan = (CASE_DIR / manifest["plan"]).read_text(encoding="utf-8")
+    attempts = [
+        compare.RecordedAttempt(
+            CASE_DIR.name,
+            BUG,
+            attempt,
+            f"visible-{attempt}",
+            f"t3-thread://v2/thread/visible-{attempt}",
+            "ChatGPT Plus subagent",
+            "gpt-6-luna",
+            "4" * 64,
+            "5" * 64,
+            raw_plan,
+        )
+        for attempt in (1, 2, 3)
+    ]
+    sandbox_runs = []
+
+    def fake_run_spec(_case, implementation, _generated, _target, _image, _timeout):
+        sandbox_runs.append(implementation)
+        if implementation == manifest["good_implementation"]:
+            return True, True, None
+        return True, False, None
+
+    monkeypatch.setattr(compare.golden, "_run_spec", fake_run_spec)
+    summary = compare._recorded_baseline(
+        "Visible generation",
+        {f"{CASE_DIR.name}/{BUG}": attempts},
+        [CASE_DIR],
+        "unused-image",
+        1,
+    )
+
+    assert sandbox_runs == [manifest["good_implementation"], BUG] * 3
+    assert (summary.detected, summary.buggy_completed) == (3, 3)
+    assert (summary.false_positives, summary.references_completed) == (0, 3)
+    assert summary.completed_cases == 1
+    assert fixed_plan.target == manifest["target"]
+
+
+def test_missing_recordings_render_incomplete_instead_of_zero_scores(tmp_path) -> None:
+    report, status = compare.run_comparison(
+        cases_path=CASE_DIR.parent,
+        recordings_path=tmp_path / "missing.json",
+        image="unused-image",
+    )
+
+    assert status == 1
+    assert "recordings unavailable or invalid" in report
+    assert "N/A" in report
+
+
+def test_export_prompts_includes_exact_hashes_and_three_attempts() -> None:
+    packet = compare.export_prompts([CASE_DIR])
+
+    assert packet["version"] == 1
+    prompts = packet["prompts"]
+    assert len(prompts) == 3
+    assert all(item["attempts_required"] == 3 for item in prompts)
+    assert all(len(item["prompt_sha256"]) == 64 for item in prompts)
+    assert all(len(item["input_sha256"]) == 64 for item in prompts)

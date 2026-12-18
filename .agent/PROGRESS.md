@@ -122,3 +122,10 @@ T-005 - Generate plans from isolated inputs.
 - Checks: full suite passed (144 passed, 6 skipped). The six skips are one Windows-inapplicable POSIX test and five Docker integration cases because Docker is unavailable. Ruff, format, mypy, compileall passed. Focused generation and recording suite passed (48 tests).
 - T-005 remains `passes: false` pending the user's authorized ten independent model recordings and replay with at least 9 valid first responses. No external API key is available; user directs Luna subagents as the evaluation provider. The API adapter is tested with mocked transport only.
 - Next: make ten fresh Luna requests against the frozen prompt, retain each task link and response, replay the recording, then get Astra's final acceptance review and merge the T-005 PR. Python caches remain untracked.
+
+### 2026-12-18 17:26 - T-005 - passed - parent 92c0676
+
+- Added `evals/generation/recording.json` containing ten independent GPT-6 Luna delegated-task first responses, their unique task links, and the frozen request fingerprint. The replay evaluator accepted all ten (10/10, above the 9/10 threshold).
+- Checks: full `python -m pytest -q` passed (144 passed, 6 skipped); `ruff check src tests`, `ruff format --check src tests`, `python -m mypy src`, and `python -m compileall -q src` passed. The six skips are five Docker integration cases and the Windows-inapplicable POSIX case. Recording replay passed 10/10.
+- T-005 acceptance is true. The Responses API transport remains tested with mocked I/O; these recorded evaluations used the user's requested GPT-6 Luna delegated tasks, not an OpenAI API key or API call.
+- Next: Astra's read-only review of the final commit, then push the feature branch, open and merge its PR. After merge, start a new thread for T-006 through T-008 as requested. Python cache directories remain untracked.

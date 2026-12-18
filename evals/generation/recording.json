@@ -1,0 +1,87 @@
+{
+  "provider": "codex",
+  "model": "gpt-6-luna",
+  "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+  "attempts": [
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A9566f90f-6f29-4477-b9c9-d175198abb20",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A9566f90f-6f29-4477-b9c9-d175198abb20",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":0,\"maximum\":100},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3Ab8111a63-c4ba-447b-9a88-e92e64749095",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3Ab8111a63-c4ba-447b-9a88-e92e64749095",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":-1000000,\"maximum\":1000000},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A609f2c5f-07a9-4bc3-b35c-5fd67f678190",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A609f2c5f-07a9-4bc3-b35c-5fd67f678190",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":0,\"maximum\":20},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A09ac9c07-af12-457b-9ae2-3b4f0e518cc3",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A09ac9c07-af12-457b-9ae2-3b4f0e518cc3",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":17,\"maximum\":19},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A1b7fbeae-ee2c-4409-9e4d-5d8532abbe4a",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A1b7fbeae-ee2c-4409-9e4d-5d8532abbe4a",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":0,\"maximum\":20},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A839b1d1a-a10c-425c-b82d-d1e55b10d5c2",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A839b1d1a-a10c-425c-b82d-d1e55b10d5c2",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":-1000000,\"maximum\":1000000},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3Ab68c0a5d-605c-406b-a4b3-04a72562d87a",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3Ab68c0a5d-605c-406b-a4b3-04a72562d87a",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":17,\"maximum\":18},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A0bb4bb18-728a-4f8c-b4a6-4c54a2c0662c",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3A0bb4bb18-728a-4f8c-b4a6-4c54a2c0662c",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":0,\"maximum\":20},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3Af99b4be2-5fe2-4c58-ac08-01c43db222f2",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3Af99b4be2-5fe2-4c58-ac08-01c43db222f2",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":-1000000,\"maximum\":1000000},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    },
+    {
+      "run_id": "node:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3Aafa221b0-1f21-4659-8363-e4fccd506882",
+      "run_url": "t3-thread://v2/eac4440d-bce2-49a3-93de-ecee14aa85af/thread:delegated-task:command%3Amcp%3A0dd5d6f3-b661-4f7a-b42a-99f58b5fa867%3Adelegate-task%3Aafa221b0-1f21-4659-8363-e4fccd506882",
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "request_sha256": "e96593026d3ad72e7420d4885445bf765af5a62e1be4bdcd539e1064dd5a4804",
+      "response": "{\"version\":1,\"target\":\"is_eligible\",\"criterion\":\"Anyone aged 18 or older is eligible and must return `True`.\",\"input\":{\"kind\":\"integer_range\",\"argument\":\"age\",\"minimum\":17,\"maximum\":19},\"assertion\":{\"kind\":\"true_at_or_above\",\"argument\":\"age\",\"threshold\":18}}"
+    }
+  ]
+}

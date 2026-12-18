@@ -55,6 +55,7 @@ class PlanCache:
             return None
         if (
             type(document) is not dict
+            or type(document.get("version")) is not int
             or document.get("version") != 1
             or document.get("key") != key
             or type(document.get("plan")) is not str

@@ -243,3 +243,10 @@ T-008 - Measure usage and cache validated plans.
 - Astra's independent review found no actionable issues at `a3489fa`. T-007 acceptance is supported: the installed README command completed against Docker and reported the checked revision, passing specification properties, 0.0% mutation score, and the surviving age-boundary edit; incomplete execution and skipped/xfail outcomes fail closed.
 - Final checks: 212 passed, 1 skipped; Ruff check/format, mypy, compileall and diff checks passed. Docker demo returned WARN with checks complete and one expected survivor. `.agent/tasks.json` now records T-007 as passing.
 - Next: commit acceptance state, push/open/merge T-007 PR, then create a separate T-008 feature branch from updated main.
+
+### 2026-12-18 21:52 - T-008 - acceptance passed - parent 0de9649
+
+- Astra found and reviewed fixes for cache model/settings identity, dynamic mock handling, measured-usage report labeling, strict cache version types, metered callback binding, and uninitialized optional slots. Astra's acceptance evaluation passed T-008: usage reporting, validated cache hits, and changed-request invalidation are covered.
+- Final checks: `python -m pytest -q` passed (254 passed, 9 skipped); focused generation/cache/provider/report tests passed (74); Ruff, format, mypy, compileall, and `git diff --check` passed. Provider calls remain mocked; no live API key was used. Docker demo had previously returned HTTP 500 and remains unavailable for that optional live check.
+- `.agent/tasks.json` records T-008 as passing. Next: commit and push the feature branch, open and merge the T-008 PR, then begin T-009 on a separate feature branch.
+- Caveat: generated `__pycache__` and `src/specoracle.egg-info` remain untracked and are excluded from commits.

@@ -53,6 +53,20 @@ def _provider_identity(provider: object, provider_name: str | None) -> str:
     return f"{module}.{name}"
 
 
+def _declared_provider_value(provider: object, name: str, default: object) -> object:
+    """Read only an explicitly declared provider field, avoiding dynamic mocks."""
+    instance_values = getattr(provider, "__dict__", {})
+    if type(instance_values) is dict and name in instance_values:
+        return instance_values[name]
+    for provider_type in type(provider).__mro__:
+        if name in provider_type.__dict__:
+            try:
+                return getattr(provider, name)
+            except AttributeError:
+                return default
+    return default
+
+
 def generate_plan(
     ticket: str,
     approved_interface: PublicFunction,
@@ -86,24 +100,34 @@ def generate_plan(
 
     started = time.monotonic()
     system_prompt, user_json = build_request(ticket, approved_interface)
-    model_name = model if model is not None else getattr(provider, "model", "")
+    provider_model = _declared_provider_value(provider, "model", None)
+    if model is not None and provider_model is not None and model != provider_model:
+        raise ValueError("model conflicts with provider model")
+    model_name = provider_model if model is None else model
     if cache is not None and (type(model_name) is not str or not model_name.strip()):
         raise ValueError("model is required when plan caching is enabled")
-    identity = _provider_identity(provider, provider_name)
-    key = cache_key(
-        {
-            "request": {"system": system_prompt, "user": user_json},
-            "provider": identity,
-            "model": model_name,
-            "settings": {
-                "max_attempts": max_attempts,
-                "retry_feedback": _RETRY_FEEDBACK,
-            },
-            "prompt_version": prompt_version,
-            "schema_version": schema_version,
-        }
-    )
+    key = None
     if cache is not None:
+        identity = _provider_identity(provider, provider_name)
+        provider_settings = _declared_provider_value(
+            provider, "generation_settings", {}
+        )
+        if not isinstance(provider_settings, dict):
+            raise ValueError("provider generation_settings must be a dictionary")
+        key = cache_key(
+            {
+                "request": {"system": system_prompt, "user": user_json},
+                "provider": identity,
+                "model": model_name,
+                "provider_settings": provider_settings,
+                "settings": {
+                    "max_attempts": max_attempts,
+                    "retry_feedback": _RETRY_FEEDBACK,
+                },
+                "prompt_version": prompt_version,
+                "schema_version": schema_version,
+            }
+        )
         cached_response = cache.get(key)
         if cached_response is not None:
             try:
@@ -157,7 +181,7 @@ def generate_plan(
     for attempt in range(1, max_attempts + 1):
         provider_calls += 1
         try:
-            metered_call = getattr(provider, "complete_metered", None)
+            metered_call = _declared_provider_value(provider, "complete_metered", None)
             response_value = (
                 metered_call(system_prompt, user_json)
                 if callable(metered_call)
@@ -221,6 +245,7 @@ def generate_plan(
         diagnostic = None
         if cache is not None:
             try:
+                assert key is not None
                 cache.put(key, response)
             except OSError:
                 diagnostic = "validated plan generated but cache write failed"

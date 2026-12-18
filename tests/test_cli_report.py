@@ -106,6 +106,47 @@ def test_report_renders_measured_usage_without_inventing_cost(
     )
 
 
+def test_report_infers_live_mode_from_measured_usage() -> None:
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=None,
+            generation_usage=UsageMetrics(12, 4, Decimal("0.01"), 0.5),
+        )
+    )
+
+    assert "- Mode: live" in report
+    assert "Input tokens: 12" in report
+    assert "Generation cost: $0.010000" in report
+
+
+def test_report_rejects_measured_usage_labeled_as_replay() -> None:
+    with pytest.raises(ValueError, match="replay mode"):
+        render_markdown(
+            CheckResult(
+                head="abc123",
+                ticket="Age 18 is eligible.",
+                mutation=None,
+                generation_usage=UsageMetrics(12, 4, Decimal("0.01"), 0.5),
+                generation_mode="replay",
+            )
+        )
+
+
+@pytest.mark.parametrize("mode", ["", False])
+def test_report_rejects_invalid_falsy_generation_modes(mode) -> None:
+    with pytest.raises(ValueError, match="generation_mode"):
+        render_markdown(
+            CheckResult(
+                head="abc123",
+                ticket="Age 18 is eligible.",
+                mutation=None,
+                generation_mode=mode,
+            )
+        )
+
+
 def test_incomplete_report_cannot_claim_success() -> None:
     mutation = MutationReport(
         baseline=None,

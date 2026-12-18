@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from unittest.mock import Mock
 from decimal import Decimal
 import json
 
@@ -67,6 +68,29 @@ def test_provider_error_is_safe_and_terminal() -> None:
     assert "secret" not in (outcome.diagnostic or "")
 
 
+def test_mock_provider_without_cache_uses_its_string_result() -> None:
+    provider = Mock(return_value=VALID)
+
+    outcome = generate_plan(TICKET, INTERFACE, provider)
+
+    assert outcome.disposition == "success"
+    provider.assert_called_once()
+
+
+def test_mock_provider_model_is_not_mistaken_for_declared_identity(tmp_path) -> None:
+    provider = Mock(return_value=VALID)
+
+    outcome = generate_plan(
+        TICKET,
+        INTERFACE,
+        provider,
+        cache=PlanCache(tmp_path),
+        model="model-a",
+    )
+
+    assert outcome.disposition == "success"
+
+
 def test_metered_retries_sum_token_usage_and_cost() -> None:
     class MeteredProvider:
         model = "model-x"
@@ -95,6 +119,36 @@ def test_metered_retries_sum_token_usage_and_cost() -> None:
     assert outcome.usage.cost_usd == Decimal("0.000138")
     assert outcome.usage.latency_seconds >= 0
     assert outcome.usage.cache_hit is False
+
+
+def test_static_metered_provider_method_is_supported() -> None:
+    class Provider:
+        @staticmethod
+        def complete_metered(system: str, user: str) -> ProviderResponse:
+            return ProviderResponse(VALID, 4, 2, 0.01, "model-x")
+
+        def __call__(self, system: str, user: str) -> str:
+            raise AssertionError("metered method should be used")
+
+    outcome = generate_plan(TICKET, INTERFACE, Provider())
+
+    assert outcome.disposition == "success"
+    assert outcome.usage.input_tokens == 4
+    assert outcome.usage.output_tokens == 2
+
+
+def test_uninitialized_metered_slot_falls_back_to_provider_callable() -> None:
+    class Provider:
+        __slots__ = ("complete_metered",)
+
+        def __call__(self, system: str, user: str) -> str:
+            return VALID
+
+    outcome = generate_plan(TICKET, INTERFACE, Provider())
+
+    assert outcome.disposition == "success"
+    assert outcome.usage.input_tokens is None
+    assert outcome.usage.output_tokens is None
 
 
 def test_identical_valid_request_hits_cache_without_provider_call(tmp_path) -> None:
@@ -137,6 +191,67 @@ def test_plan_cache_requires_a_model_identity(tmp_path) -> None:
         generate_plan(TICKET, INTERFACE, provider, cache=cache)
 
     assert not cache.directory.exists()
+
+
+def test_explicit_model_cannot_override_provider_identity(tmp_path) -> None:
+    class Provider:
+        model = "model-b"
+
+        def __call__(self, system: str, user: str) -> str:
+            return VALID
+
+    with pytest.raises(ValueError, match="conflicts"):
+        generate_plan(
+            TICKET, INTERFACE, Provider(), cache=PlanCache(tmp_path), model="model-a"
+        )
+
+
+def test_provider_generation_settings_are_part_of_cache_identity(tmp_path) -> None:
+    class Provider:
+        model = "model-a"
+        generation_settings = {"temperature": 0}
+        calls = 0
+
+        def __call__(self, system: str, user: str) -> str:
+            self.calls += 1
+            return VALID
+
+    provider = Provider()
+    cache = PlanCache(tmp_path)
+    first = generate_plan(TICKET, INTERFACE, provider, cache=cache)
+    provider.generation_settings = {"temperature": 1}
+    second = generate_plan(TICKET, INTERFACE, provider, cache=cache)
+
+    assert first.disposition == second.disposition == "success"
+    assert first.usage.cache_hit is False
+    assert second.usage.cache_hit is False
+    assert provider.calls == 2
+
+
+def test_slotted_provider_generation_settings_are_part_of_cache_identity(
+    tmp_path,
+) -> None:
+    class Provider:
+        __slots__ = ("generation_settings", "calls")
+        model = "model-a"
+
+        def __init__(self) -> None:
+            self.generation_settings = {"temperature": 0}
+            self.calls = 0
+
+        def __call__(self, system: str, user: str) -> str:
+            self.calls += 1
+            return VALID
+
+    provider = Provider()
+    cache = PlanCache(tmp_path)
+    first = generate_plan(TICKET, INTERFACE, provider, cache=cache)
+    provider.generation_settings = {"temperature": 1}
+    second = generate_plan(TICKET, INTERFACE, provider, cache=cache)
+
+    assert first.usage.cache_hit is False
+    assert second.usage.cache_hit is False
+    assert provider.calls == 2
 
 
 @pytest.mark.parametrize(

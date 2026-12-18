@@ -39,6 +39,11 @@ class OpenAIProvider:
     model: str
     timeout_seconds: float = 30
 
+    @property
+    def generation_settings(self) -> dict[str, object]:
+        """Stable response-generation options included in cache identity."""
+        return {"max_output_tokens": 4096, "text_format": "json_object"}
+
     def __post_init__(self) -> None:
         if not isinstance(self.api_key, str) or not self.api_key.strip():
             raise ValueError("api_key must be non-empty")

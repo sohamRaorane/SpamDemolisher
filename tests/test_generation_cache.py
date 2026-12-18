@@ -32,6 +32,8 @@ def test_plan_cache_round_trips_atomically(tmp_path) -> None:
         "not json",
         '{"version":1,"version":1,"key":"KEY","plan":"{}"}',
         '{"version":2,"key":"KEY","plan":"{}"}',
+        '{"version":true,"key":"KEY","plan":"{}"}',
+        '{"version":1.0,"key":"KEY","plan":"{}"}',
         '{"version":1,"key":"wrong","plan":"{}"}',
         '{"version":1,"key":"KEY","plan":[]}',
     ],

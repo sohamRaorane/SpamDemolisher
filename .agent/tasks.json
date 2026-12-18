@@ -41,7 +41,7 @@
   {
     "id": "T-008", "priority": 8, "title": "Measure usage and cache validated plans",
     "acceptance": ["Report tokens, cost and latency.", "Verify identical requests hit the cache and changed prompts invalidate it."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-009", "priority": 9, "title": "Run the golden evaluation set",

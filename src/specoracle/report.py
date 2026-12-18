@@ -23,7 +23,7 @@ class CheckResult:
     implementation: str | None = None
     spec_passed: bool | None = None
     generation_usage: UsageMetrics | None = None
-    generation_mode: str = "replay"
+    generation_mode: str | None = None
     elapsed_seconds: float | None = None
 
 
@@ -39,7 +39,14 @@ def render_markdown(result: CheckResult) -> str:
     implementation = result.implementation
     spec_passed = result.spec_passed
     usage = result.generation_usage
-    if type(result.generation_mode) is not str or result.generation_mode not in {
+    generation_mode = (
+        ("live" if result.generation_usage is not None else "replay")
+        if result.generation_mode is None
+        else result.generation_mode
+    )
+    if result.generation_mode == "replay" and result.generation_usage is not None:
+        raise ValueError("replay mode cannot include measured generation usage")
+    if type(generation_mode) is not str or generation_mode not in {
         "replay",
         "live",
     }:
@@ -128,7 +135,7 @@ def render_markdown(result: CheckResult) -> str:
         ]
     )
     lines.extend(["## Generation usage", ""])
-    if usage is None and result.generation_mode == "replay":
+    if usage is None and generation_mode == "replay":
         lines.extend(
             [
                 "- Mode: committed-plan replay",
@@ -150,7 +157,7 @@ def render_markdown(result: CheckResult) -> str:
         cache = "hit" if usage.cache_hit else "miss"
         lines.extend(
             [
-                f"- Mode: {result.generation_mode}",
+                f"- Mode: {generation_mode}",
                 f"- Input tokens: {usage.input_tokens if usage.input_tokens is not None else 'unavailable'}",
                 f"- Output tokens: {usage.output_tokens if usage.output_tokens is not None else 'unavailable'}",
                 f"- Latency: {usage.latency_seconds:.3f}s",

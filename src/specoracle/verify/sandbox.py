@@ -327,13 +327,13 @@ def _force_remove(docker_executable: str, container_name: str) -> str | None:
             error = str(exc)
         else:
             output = f"{completed.stdout}\n{completed.stderr}"
-            if completed.returncode == 0:
-                return None
             if "No such container" in output:
                 error = None
                 if attempt + 1 < _CLEANUP_ATTEMPTS:
                     time.sleep(_CLEANUP_RETRY_SECONDS)
                     continue
+                return None
+            if completed.returncode == 0:
                 return None
             error = output.strip() or f"docker rm exited {completed.returncode}"
         if attempt + 1 < _CLEANUP_ATTEMPTS:

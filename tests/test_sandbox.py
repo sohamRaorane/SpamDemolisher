@@ -381,8 +381,9 @@ def test_timeout_force_removes_container_and_cleans_stage(
     assert not stage_dir.exists()
 
 
+@pytest.mark.parametrize("absent_exit_code", [0, 1])
 def test_timeout_retries_removal_for_delayed_container_creation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, absent_exit_code: int
 ) -> None:
     stage_dir = (tmp_path / "stage").resolve()
     events: list[str] = []
@@ -392,7 +393,7 @@ def test_timeout_retries_removal_for_delayed_container_creation(
         [
             subprocess.CompletedProcess(
                 ["docker", "rm", "-f", "specoracle-race"],
-                1,
+                absent_exit_code,
                 "",
                 "Error response from daemon: No such container: specoracle-race",
             ),

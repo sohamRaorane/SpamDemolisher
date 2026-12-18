@@ -68,7 +68,9 @@ _EXPECTED_TESTS = (
 )
 
 
-def _reports(*, second_call: str = "passed", second_teardown: str = "passed") -> str:
+def _report_data(
+    *, second_call: str = "passed", second_teardown: str = "passed"
+) -> dict[str, dict[str, str]]:
     results = {
         f"test_spec.py::{_EXPECTED_TESTS[0]}": {
             "setup": "passed",
@@ -81,33 +83,80 @@ def _reports(*, second_call: str = "passed", second_teardown: str = "passed") ->
             "teardown": second_teardown,
         },
     }
-    return cli._SPEC_RESULT_PREFIX + json.dumps(results, sort_keys=True)
+    return results
+
+
+def _reports(*, second_call: str = "passed", second_teardown: str = "passed") -> str:
+    return cli._SPEC_RESULT_PREFIX + json.dumps(
+        _report_data(second_call=second_call, second_teardown=second_teardown),
+        sort_keys=True,
+    )
 
 
 @pytest.mark.parametrize(
-    ("exit_code", "stdout", "expected"),
+    (
+        "exit_code",
+        "stdout",
+        "stderr",
+        "stdout_truncated",
+        "stderr_truncated",
+        "expected",
+    ),
     [
-        (0, _reports(), (True, True)),
-        (1, _reports(second_call="failed"), (True, False)),
-        (0, _reports(second_call="skipped"), (False, None)),
-        (0, _reports(second_call="xfailed"), (False, None)),
-        (0, _reports(second_teardown="failed"), (False, None)),
-        (0, "2 passed\n" + _reports(second_call="xfailed"), (False, None)),
-        (0, _reports() + "\n" + _reports(), (False, None)),
-        (0, _reports().replace(_EXPECTED_TESTS[1], "unexpected_test"), (False, None)),
-        (2, _reports(), (False, None)),
+        (0, "", _reports(), False, False, (True, True)),
+        (1, "", _reports(second_call="failed"), False, False, (True, False)),
+        (0, "", _reports(second_call="skipped"), False, False, (False, None)),
+        (0, "", _reports(second_call="xfailed"), False, False, (False, None)),
+        (0, "", _reports(second_teardown="failed"), False, False, (False, None)),
+        (0, "2 passed", _reports(second_call="xfailed"), False, False, (False, None)),
+        (0, "", _reports() + "\n" + _reports(), False, False, (False, None)),
+        (
+            0,
+            "",
+            _reports().replace(_EXPECTED_TESTS[1], "unexpected_test"),
+            False,
+            False,
+            (False, None),
+        ),
+        (
+            0,
+            "",
+            cli._SPEC_RESULT_PREFIX + "[]",
+            False,
+            False,
+            (False, None),
+        ),
+        (
+            0,
+            "",
+            cli._SPEC_RESULT_PREFIX
+            + json.dumps(_report_data()).replace('"call": "passed"', '"call": []', 1),
+            False,
+            False,
+            (False, None),
+        ),
+        (2, "", _reports(), False, False, (False, None)),
+        (0, "", _reports(), True, False, (False, None)),
+        (0, "", _reports(), False, True, (False, None)),
     ],
 )
 def test_spec_classification_requires_complete_property_reports(
-    exit_code: int | None, stdout: str, expected: tuple[bool, bool | None]
+    exit_code: int | None,
+    stdout: str,
+    stderr: str,
+    stdout_truncated: bool,
+    stderr_truncated: bool,
+    expected: tuple[bool, bool | None],
 ) -> None:
     result = SandboxResult(
         exit_code=exit_code,
         timed_out=False,
         stdout=stdout,
-        stderr="",
+        stderr=stderr,
         duration_seconds=0.1,
         container_name="specoracle-test",
+        stdout_truncated=stdout_truncated,
+        stderr_truncated=stderr_truncated,
     )
 
     assert cli._classify_spec_result(result, _EXPECTED_TESTS) == expected
@@ -133,7 +182,10 @@ def test_repository_input_preserves_requested_path_across_worktree_symlink(
     assert relative == "evals/case/pr_tests.py"
 
 
-def test_skipped_generated_property_is_not_accepted_as_pass(tmp_path: Path) -> None:
+@pytest.mark.parametrize("marker", ["skip", "xfail"])
+def test_skipped_or_xfailed_generated_property_is_not_accepted_as_pass(
+    tmp_path: Path, marker: str
+) -> None:
     image = "specoracle-boundary-eligibility:latest"
     if shutil.which("docker") is None:
         pytest.skip("Docker CLI is unavailable")
@@ -155,7 +207,7 @@ def test_skipped_generated_property_is_not_accepted_as_pass(tmp_path: Path) -> N
         "import pytest\n\n"
         "def is_eligible(age: int) -> bool:\n"
         "    if age < 18:\n"
-        "        pytest.skip('below-boundary property skipped')\n"
+        f"        pytest.{marker}('below-boundary property {marker}')\n"
         "    return True\n",
         encoding="utf-8",
     )
@@ -196,7 +248,6 @@ def test_skipped_generated_property_is_not_accepted_as_pass(tmp_path: Path) -> N
 
     output = result.stdout + result.stderr
     assert result.exit_code == 0, output
-    assert "skipped" in output
     complete, passed = cli._classify_spec_result(result, _EXPECTED_TESTS)
     assert complete is False
     assert passed is None
@@ -245,8 +296,8 @@ def test_check_reads_head_blobs_when_case_files_are_deleted(
     sandbox_ok = SandboxResult(
         exit_code=0,
         timed_out=False,
-        stdout=_reports(),
-        stderr="",
+        stdout="",
+        stderr=_reports(),
         duration_seconds=0.1,
         container_name="specoracle-test",
     )

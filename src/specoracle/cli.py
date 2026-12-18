@@ -22,6 +22,7 @@ _DEFAULT_CASE = _ROOT / "evals" / "cases" / "boundary_eligibility"
 _SPEC_RESULT_PREFIX = "SPECORACLE_SPEC_RESULT:"
 
 _PYTEST_PLUGIN_SOURCE = """import json
+import sys
 
 _reports = {}
 
@@ -40,7 +41,7 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_sessionfinish(session, exitstatus):
-    print("\\nSPECORACLE_SPEC_RESULT:" + json.dumps(_reports, sort_keys=True))
+    print("\\nSPECORACLE_SPEC_RESULT:" + json.dumps(_reports, sort_keys=True), file=sys.stderr)
 """
 
 
@@ -94,12 +95,15 @@ def _classify_spec_result(
     result: object, expected_tests: tuple[str, ...]
 ) -> tuple[bool, bool | None]:
     """Require complete setup, call, and teardown reports for both properties."""
-    if not _spec_completed(result):
+    if (
+        not _spec_completed(result)
+        or getattr(result, "stdout_truncated", False)
+        or getattr(result, "stderr_truncated", False)
+    ):
         return False, None
-    output = f"{getattr(result, 'stdout', '')}\n{getattr(result, 'stderr', '')}"
     markers = [
         line[len(_SPEC_RESULT_PREFIX) :]
-        for line in output.splitlines()
+        for line in getattr(result, "stderr", "").splitlines()
         if line.startswith(_SPEC_RESULT_PREFIX)
     ]
     if len(markers) != 1:
@@ -114,6 +118,8 @@ def _classify_spec_result(
     call_outcomes: list[str] = []
     for phases in reports.values():
         if type(phases) is not dict or set(phases) != {"setup", "call", "teardown"}:
+            return False, None
+        if any(type(outcome) is not str for outcome in phases.values()):
             return False, None
         if phases["setup"] != "passed" or phases["teardown"] != "passed":
             return False, None

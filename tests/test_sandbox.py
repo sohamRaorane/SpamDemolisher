@@ -886,6 +886,8 @@ def test_large_output_is_bounded_to_head_and_tail(
 
     assert result.exit_code == 0
     assert result.timed_out is False
+    assert result.stdout_truncated is True
+    assert result.stderr_truncated is True
     assert len(result.stdout) < sandbox_module.MAX_OUTPUT_BYTES + 200
     assert len(result.stderr) < sandbox_module.MAX_OUTPUT_BYTES + 200
     assert result.stdout.startswith("HEAD-MARKER\n")

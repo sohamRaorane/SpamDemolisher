@@ -213,3 +213,9 @@ T-007 - Deliver the check command and Markdown report.
 - Astra found that matching terminal text could be spoofed and exit-0 skips were still treated as completed failures. The CLI now collects per-property setup/call/teardown outcomes through a generated pytest plugin. It requires exactly the two expected properties, complete phases, and consistent process exit status; skips, xfails, teardown failures, missing tests, and unknown exits produce INCOMPLETE with unknown spec status.
 - Docker reproduced both properties passing and the skip case exiting 0 with one pass/one skip; the classifier accepts only the former. README demo reports WARN, spec passed, score 0.0%, and one survivor. Full suite 203 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
 - T-007 remains `passes: false` pending Astra's independent re-review. Next: commit, re-review, then merge T-007 and start T-008 on a separate branch.
+
+### 2026-12-18 21:05 - T-007 - bounded and malformed evidence fixes verified - parent a04ed5f
+
+- Astra found bounded capture could elide skip evidence and malformed JSON phase values could raise. The plugin marker now uses the dedicated stderr stream; SandboxResult reports truncation for both streams, and the classifier rejects any truncated evidence. JSON phase values must be exact strings before outcome checks.
+- Added regressions for truncated output, malformed arrays/lists, marker text in ordinary stdout, and live skip/xfail. Docker demo remains WARN with both spec properties passed and one mutation survivor. Full suite 208 passed, 1 skipped; Ruff, format, mypy, compileall and diff checks passed.
+- T-007 remains `passes: false` pending Astra re-review. Commit and request a fresh review.

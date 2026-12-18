@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "is_eligible",
+  "criterion": "Eligibility is true starting at age 18.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "age",
+    "minimum": 0,
+    "maximum": 100
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "age",
+    "threshold": 18
+  }
+}

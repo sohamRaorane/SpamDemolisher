@@ -17,7 +17,8 @@ from .sandbox import (
 )
 
 _PYTEST = ("python", "-m", "pytest", "-q", "pr_tests.py")
-_FAILED_ASSERTION = re.compile(r"\bFAILED\s+\S+::\S+|\bAssertionError\b")
+_FAILED_TEST = re.compile(r"\bFAILED\s+\S+::\S+")
+_ASSERTION_ERROR = re.compile(r"\bAssertionError\b")
 _PASSED_SUMMARY = re.compile(r"\b[1-9]\d* passed\b")
 
 
@@ -126,7 +127,7 @@ def evaluate_mutants(
                 )
             elif result.exit_code == 0:
                 outcomes.append(_outcome(mutant, "survived", result.duration_seconds))
-            elif _FAILED_ASSERTION.search(result.stdout + result.stderr):
+            elif _is_assertion_failure(result.stdout + result.stderr):
                 outcomes.append(_outcome(mutant, "killed", result.duration_seconds))
             else:
                 outcomes.append(
@@ -152,3 +153,8 @@ def _outcome(
     return MutantOutcome(
         mutant.mutation_id, mutant.line, mutant.description, status, duration, detail
     )
+
+
+def _is_assertion_failure(output: str) -> bool:
+    """Count only a failed test whose traceback contains AssertionError."""
+    return bool(_FAILED_TEST.search(output) and _ASSERTION_ERROR.search(output))

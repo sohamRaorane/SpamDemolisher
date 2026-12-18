@@ -48,6 +48,7 @@ def generate_mutants(
     ):
         raise ValueError("changed_lines must contain positive one-based integers")
     tree = ast.parse(source)
+    source_lines = source.split("\n")
     line_offsets = _line_offsets(source)
     tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
     mutants: list[Mutant] = []
@@ -60,7 +61,7 @@ def generate_mutants(
                 continue
             left = node.left if op_index == 0 else node.comparators[op_index - 1]
             right = node.comparators[op_index]
-            token = _find_operator_token(tokens, left, right, op_text)
+            token = _find_operator_token(tokens, left, right, op_text, source_lines)
             if token is None:
                 continue
             line, column = token.start
@@ -72,7 +73,7 @@ def generate_mutants(
                 type(operator), ()
             ):
                 mutated = source[:start] + replacement_text + source[end:]
-                mutation_id = f"L{line}:{op_text}-to-{replacement_text}"
+                mutation_id = f"L{line}C{column}:{op_text}-to-{replacement_text}"
                 mutants.append(
                     Mutant(mutation_id, line, op_text, replacement_text, mutated)
                 )
@@ -80,13 +81,25 @@ def generate_mutants(
 
 
 def _find_operator_token(
-    tokens: list[tokenize.TokenInfo], left: ast.expr, right: ast.expr, spelling: str
+    tokens: list[tokenize.TokenInfo],
+    left: ast.expr,
+    right: ast.expr,
+    spelling: str,
+    source_lines: list[str],
 ) -> tokenize.TokenInfo | None:
     """Find the exact comparison token between its adjacent AST operands."""
     if left.end_lineno is None or left.end_col_offset is None:
         return None
-    start = (left.end_lineno, left.end_col_offset)
-    end = (right.lineno, right.col_offset)
+    start = (
+        left.end_lineno,
+        _byte_column_to_character(
+            source_lines[left.end_lineno - 1], left.end_col_offset
+        ),
+    )
+    end = (
+        right.lineno,
+        _byte_column_to_character(source_lines[right.lineno - 1], right.col_offset),
+    )
     for token in tokens:
         if token.type == tokenize.OP and token.string == spelling:
             if start <= token.start and token.end <= end:
@@ -96,9 +109,14 @@ def _find_operator_token(
 
 def _line_offsets(source: str) -> list[int]:
     offsets = [0]
-    for line in source.splitlines(keepends=True):
-        offsets.append(offsets[-1] + len(line))
+    for line in source.split("\n"):
+        offsets.append(offsets[-1] + len(line) + 1)
     return offsets
+
+
+def _byte_column_to_character(line: str, byte_column: int) -> int:
+    """Convert CPython AST UTF-8 byte columns to tokenizer character columns."""
+    return len(line.encode("utf-8")[:byte_column].decode("utf-8"))
 
 
 def _operator_text(operator: ast.cmpop) -> str | None:

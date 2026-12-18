@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-005 - Generate plans from isolated inputs.
+T-006 - Measure the PR suite with changed-line mutations.
 
 ## Handoff log (append only, newest last)
 
@@ -136,3 +136,15 @@ T-005 - Generate plans from isolated inputs.
 - Live Docker acceptance on 27.0.3: labeled weak suite baseline passed and score was 0.0% (boundary mutant survived); suite asserting age 18 passed baseline and scored 100% (mutant killed).
 - Checks: full suite 162 passed, 1 skipped; focused mutation suites 13 passed; Ruff check/format, mypy and compileall passed. Docker integration ran without skip.
 - Next: Astra final review, then feature PR and merge. Python caches remain untracked.
+
+### 2026-12-18 20:42 - T-006 - fixes implemented - parent b83720b
+
+- Addressed Astra's five findings: only assertion failures from test cases count as kills; form-feed does not split source lines; AST UTF-8 byte columns convert to tokenizer character offsets; chained comparison mutation IDs include operator columns; Current focus is T-006.
+- Added regression tests for runtime/setup failures, form-feed, Unicode, and chained comparisons. Focused mutation and live Docker acceptance tests passed (19 passed); full suite passed (168 passed, 1 skipped). Ruff, format, mypy, compileall passed.
+- T-006 remains `passes: false` pending Astra re-review. Next: commit fixes, request Astra re-review, then merge the T-006 PR.
+
+### 2026-12-18 20:30 - T-006 - review changes requested - parent b83720b
+
+- Astra found that non-assertion pytest failures could count as kills, form-feed line semantics could target the wrong source line, Unicode offsets could miss operators, chained comparisons could share IDs, and Current focus remained stale.
+- T-006 acceptance reset to false while fixes are in progress. Fixes are split by file across Luna workers; regressions are being added separately. No PR has been opened.
+- Next: rerun focused and full tests plus live Docker weak/strong score replay, then request Astra re-review.

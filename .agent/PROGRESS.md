@@ -272,3 +272,10 @@ T-008 - Measure usage and cache validated plans.
 - Added Astra-requested regressions proving weak-test detection counts one PR suite once when a case has multiple bugs, and that every bug witness executes before the bug enters detection metrics. Invalid witnesses are excluded and recorded as incomplete.
 - Checks: full suite 274 passed, 9 skipped; focused evaluation/classification/catalog tests passed; Ruff, format, mypy, compileall, and diff checks passed.
 - Docker preflight still fails with the Desktop `_ping` HTTP 500, so no golden case was executed. Keep T-009 `passes: false`; next obtain Astra re-review, then continue T-010 on its own feature branch while waiting for Docker.
+
+### 2026-12-18 22:31 - T-009 - final test coverage re-review - parent 0e54d3a
+
+- Strengthened the witness regression to use distinct bug implementations, run the invalid witness first, and assert which implementation was mounted for each witness. This prevents repeatedly checking the same implementation or stopping at the first invalid witness from passing the test.
+- Checks: full suite 274 passed, 9 skipped; Ruff check/format, mypy, compileall, and `git diff --check` passed. `python -m evals.run` still exits 1 at Docker preflight: the Desktop engine `_ping` returns HTTP 500, so 0/20 cases ran and T-009 remains `passes: false`.
+- Next: commit the test and progress update, request Astra's independent re-review, and continue with T-010 while Docker acceptance remains blocked.
+- Caveat: generated `__pycache__` and `src/specoracle.egg-info` remain untracked and excluded from commits.

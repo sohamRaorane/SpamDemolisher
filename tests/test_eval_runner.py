@@ -226,31 +226,40 @@ def test_run_case_checks_each_witness_and_excludes_invalid_bug(
     source_case = eval_runner._CASES / "adult_eligibility"
     case_dir = tmp_path / "adult_eligibility"
     shutil.copytree(source_case, case_dir)
+    second_bug = case_dir / "buggy_impl_high_threshold.py"
+    second_bug.write_text(
+        "def is_age_eligible(age: int) -> bool:\n    return age >= 19\n",
+        encoding="utf-8",
+    )
     manifest_path = case_dir / "case.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["bugs"] = [
         {
-            "implementation": "buggy_impl_off_by_one.py",
-            "label": "known boundary bug",
+            "implementation": second_bug.name,
+            "label": "invalid high threshold witness",
             "witness": manifest["threshold"],
         },
         {
             "implementation": "buggy_impl_off_by_one.py",
-            "label": "invalid duplicate label",
+            "label": "known boundary bug",
             "witness": manifest["threshold"],
         },
     ]
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     witness_values = iter(
         (
-            '{"buggy": false, "reference": true}',
             '{"buggy": true, "reference": true}',
+            '{"buggy": false, "reference": true}',
         )
     )
     witness_runs = []
+    mounted_implementations = []
 
     def fake_sandbox(command, **kwargs):
         witness_runs.append(command)
+        mounted_implementations.append(
+            kwargs["files"]["buggy_impl.py"].read_text(encoding="utf-8")
+        )
         return SandboxResult(
             0,
             False,
@@ -283,12 +292,14 @@ def test_run_case_checks_each_witness_and_excludes_invalid_bug(
     result = eval_runner._run_case(case_dir, "unused-image", 1.0)
 
     assert len(witness_runs) == 2
+    assert ">= 19" in mounted_implementations[0]
+    assert "> 18" in mounted_implementations[1]
     assert len(spec_runs) == 2  # Reference and the verified bug only.
-    assert result.bugs[0] == BugResult(True, True, True, None)
-    assert result.bugs[1].completed is False
-    assert result.bugs[1].detected is None
+    assert result.bugs[0].completed is False
+    assert result.bugs[0].detected is None
+    assert result.bugs[1] == BugResult(True, True, True, None)
     assert any(
-        "invalid duplicate label witness" in reason
+        "invalid high threshold witness" in reason
         for reason in result.incomplete_reasons
     )
     assert "Bug detection rate | 1/1 completed buggy implementations" in render_report(

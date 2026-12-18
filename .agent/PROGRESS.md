@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-003 — Build the isolated execution environment.
+T-004 - Compile and replay structured test plans.
 
 ## Handoff log (append only, newest last)
 
@@ -36,3 +36,46 @@ T-003 — Build the isolated execution environment.
 - Pushed `8859f99` to `origin/main` after Astra review.
 - Next, implement the Docker sandbox and timeout acceptance for T-003.
 - Caveat: Astra's review environment did not have Docker, so sandbox verification remains for T-003.
+
+### 2026-12-18 14:50 - T-003 - in progress - parent 4a13067
+
+- Continued on `feature/m3-sandbox-hardening`; left Python cache directories untracked. Added fixed Docker `none` logging, finite timeout validation, cancellable pipe draining, bounded process cleanup, safer reader startup, staged path control/prefix validation, and symlinked-root support while rejecting symlink children.
+- Added regression coverage for non-finite API/CLI timeouts, logging args, path controls and conflicts, symlinked roots, retained pipe writers, reader startup failure, reaping failure, delayed container creation cleanup, unexpected reader errors, high file descriptors, and bounded `docker rm` handling.
+- Checks: focused sandbox suite passed (53 passed, 1 skipped); full suite and remaining static checks are next. Docker is available again (27.0.3), and `python:3.12-slim` is present locally.
+- Astra re-review is pending after addressing the second review's findings. T-003 remains `passes: false` until review and full acceptance are complete.
+- Next: run full pytest with Docker, Ruff, format, mypy, compileall, address Astra findings, then update task status and commit after review. Push the feature branch and open its PR after acceptance.
+- Caveat: local `main` and remote refs were not changed; cache folders remain untracked.
+
+### 2026-12-18 14:52 - T-003 - in progress - parent 4a13067
+
+- Re-ran full acceptance with Docker Desktop 27.0.3 and the pinned image available: `python -m pytest -q` passed (69 passed, 1 skipped). Live integration covered the offline network, infinite-loop timeout/container removal, and good/buggy fixture executions.
+- Focused sandbox suite passed (53 passed, 1 platform-dependent symlink skip). Ruff check, Ruff format check, mypy, compileall, and `git diff --check` passed.
+- Fixed all findings from Astra's first two reviews, including bounded Docker cleanup without captured pipes, protection around all post-launch setup, and POSIX polling for high-numbered descriptors. Astra's final read-only review is pending.
+- T-003 remains `passes: false` until Astra approves. Next: address any final review findings, then update task status, commit, push the feature branch, and open its PR. Continue with T-004 afterward within the active work session.
+- Caveat: cache folders remain untracked; local `main` and remote refs remain unchanged.
+
+### 2026-12-18 14:58 - T-003 - in progress - parent 4a13067
+
+- Addressed Astra's Windows alias findings: reject trailing dots/spaces, invalid Windows filename characters, and reserved device names; detect case-insensitive aliases; reserve staging destinations before copying to catch NTFS 8.3 collisions. Pipe probes now use `WinDLL(..., use_last_error=True)`, treat broken pipes as EOF, and surface other errors without blocking reads.
+- Added an NTFS short-name regression test; it passed on this host. Focused sandbox tests now pass (64 passed, 1 skipped). Full suite and static checks are being rerun after these final changes.
+- Astra's next read-only review is pending. Do not mark T-003 complete until review passes; live Docker integration had passed before this final Windows-only staging adjustment.
+
+### 2026-12-18 15:10 - T-003 - in progress - parent 4a13067
+
+- Fixed Astra's final cleanup findings: if temporary capture files cannot be created, Docker removal falls back to five bounded `DEVNULL` attempts; truncated capture output forces another removal attempt so a late `No such container` message cannot produce false success.
+- Added regressions for zero-exit absent-container output, absent-container text after the capture limit, and temporary-file creation failure. Full suite passed (84 passed, 1 skipped); focused sandbox passed (68 passed, 1 skipped); Ruff, format, mypy, and compileall passed. Live Docker tests passed.
+- Astra final re-review is required for the latest cleanup changes. T-003 remains `passes: false` pending approval.
+- The two-hour keep-awake helper is running as hidden PowerShell process 24204 and logs its start under the user temp directory; it will clear the system sleep request and delete its script after two hours.
+
+### 2026-12-18 15:13 - T-003 - done - commit c40bf23 (parent 4a13067)
+
+- Committed the reviewed sandbox hardening as `c40bf23` (`fix(m3): harden sandbox staging and cleanup`) and pushed `feature/m3-sandbox-hardening`.
+- Opened PR https://github.com/sohamRaorane/SpamDemolisher/pull/1 against `main`.
+- Next: start T-004 when the user approves adding Hypothesis; then continue the lowest-priority incomplete task while the two-hour session remains active.
+
+### 2026-12-18 15:11 - T-003 - done - parent 4a13067
+
+- Astra independently approved T-003 after the cleanup, Docker race, proxy, path, and Windows alias findings were fixed. Updated T-003 acceptance to passing.
+- Final checks: full `python -m pytest -q` passed (84 passed, 1 skipped); focused sandbox passed (68 passed, 1 skipped); Ruff, format, mypy, compileall passed. Docker 27.0.3 live integration covered disabled network, timeout removal, fixture behavior, and synthetic proxy credentials.
+- Next: commit and open the M3 feature PR; start T-004 after dependency authorization. Hypothesis is not installed and no dependency manifest exists, so T-004 is paused pending the user's answer to the AGENTS.md dependency approval question.
+- Caveat: Python cache directories remain untracked. No changes to local or remote `main`.

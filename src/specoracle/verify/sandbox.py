@@ -1,0 +1,783 @@
+"""Run untrusted Python inside a locked-down Docker container.
+
+The Docker CLI is driven through ``subprocess`` so the project needs no
+SDK dependency. A fresh staging directory is populated with copies of
+the requested source and test files and mounted read-only at ``/work``.
+The container gets no network, no capabilities, a read-only root, a
+non-root user, resource caps and temporary writable space. Nothing else
+from the host is mounted, in particular not the Docker socket or any
+credential file.
+
+A host-enforced wall-clock timeout kills the Docker CLI, then
+force-removes the container by name after the CLI has exited, so a
+delayed container creation cannot leak. The staging directory is
+deleted last. Captured output is kept in bounded head and tail
+excerpts so a noisy run cannot exhaust host memory.
+"""
+
+from __future__ import annotations
+
+import os
+import math
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO
+
+DEFAULT_IMAGE = "python:3.12-slim"
+CONTAINER_USER = "65534:65534"
+MAX_OUTPUT_BYTES = 64 * 1024
+
+_IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
+_CONTAINER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_TMPFS_SIZE_RE = re.compile(r"^([1-9][0-9]*)([kKmMgG])$")
+_WINDOWS_RESERVED_NAMES = {
+    "AUX",
+    "CON",
+    "CONIN$",
+    "CONOUT$",
+    "NUL",
+    "PRN",
+}
+_WINDOWS_DEVICE_SUFFIX_RE = re.compile(r"^(?:COM|LPT)(?:[1-9]|[¹²³])$")
+_WINDOWS_INVALID_COMPONENT_RE = re.compile(r'[<>"*?|]')
+_CLEARED_PROXY_VARIABLES = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "FTP_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "ftp_proxy",
+    "no_proxy",
+    "all_proxy",
+)
+_MIN_TMPFS_SIZE_BYTES = 1024 * 1024
+_MAX_TMPFS_SIZE_BYTES = 1024 * 1024 * 1024
+_STREAM_CHUNK_SIZE = 8192
+_CLEANUP_ATTEMPTS = 5
+_CLEANUP_RETRY_SECONDS = 0.1
+_PROCESS_WAIT_SECONDS = 10.0
+_STREAM_JOIN_SECONDS = 5.0
+_STREAM_POLL_SECONDS = 0.05
+
+
+class SandboxError(RuntimeError):
+    """Raised when a sandbox request is invalid or Docker cannot run it."""
+
+
+def _validate_tmpfs_size(value: str) -> str:
+    """Accept integer sizes from 1 MiB through 1 GiB."""
+    match = _TMPFS_SIZE_RE.fullmatch(value)
+    if match is None:
+        raise SandboxError("tmpfs_size must be an integer followed by k, m, or g")
+    amount = int(match.group(1))
+    unit = match.group(2).lower()
+    size_bytes = amount * (1024 ** ("kmg".index(unit) + 1))
+    if not _MIN_TMPFS_SIZE_BYTES <= size_bytes <= _MAX_TMPFS_SIZE_BYTES:
+        raise SandboxError("tmpfs_size must be between 1m and 1g")
+    return value
+
+
+@dataclass(frozen=True)
+class SandboxLimits:
+    """Host and container resource limits for one sandbox run."""
+
+    timeout_seconds: float = 30.0
+    cpus: float = 0.5
+    memory: str = "256m"
+    pids: int = 64
+    tmpfs_size: str = "64m"
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
+            raise SandboxError("timeout_seconds must be finite and positive")
+        if self.cpus <= 0:
+            raise SandboxError("cpus must be positive")
+        if not self.memory.strip():
+            raise SandboxError("memory limit must not be empty")
+        _validate_tmpfs_size(self.tmpfs_size)
+        if self.pids < 1:
+            raise SandboxError("pids limit must be at least 1")
+
+
+@dataclass(frozen=True)
+class SandboxResult:
+    """Observed outcome of one sandbox invocation."""
+
+    exit_code: int | None
+    timed_out: bool
+    stdout: str
+    stderr: str
+    duration_seconds: float
+    container_name: str
+    cleanup_error: str | None = None
+
+
+def _new_container_name() -> str:
+    return f"specoracle-sandbox-{secrets.token_hex(8)}"
+
+
+def _validate_staged_path(raw: str) -> Path:
+    """Return a safe relative destination path, or raise."""
+    if not raw or raw in (".", ".."):
+        raise SandboxError(f"invalid staged path: {raw!r}")
+    if any(ord(char) < 32 or ord(char) == 127 for char in raw):
+        raise SandboxError(f"staged path contains control characters: {raw!r}")
+    if raw.startswith("/") or "\\" in raw or ":" in raw:
+        raise SandboxError(f"staged path must be a relative POSIX path: {raw!r}")
+    parts = raw.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise SandboxError(f"invalid staged path: {raw!r}")
+    for part in parts:
+        if part.endswith((".", " ")) or _WINDOWS_INVALID_COMPONENT_RE.search(part):
+            raise SandboxError(f"invalid staged path component: {part!r}")
+        device_name = part.split(".", 1)[0].rstrip(" .").upper()
+        if (
+            device_name in _WINDOWS_RESERVED_NAMES
+            or _WINDOWS_DEVICE_SUFFIX_RE.fullmatch(device_name)
+        ):
+            raise SandboxError(f"reserved Windows device name in staged path: {part!r}")
+    return Path(*parts)
+
+
+def _resolve_staged_source(
+    source: Path, source_root: Path, trusted_root: Path | None = None
+) -> Path:
+    """Return a regular file under *source_root*, rejecting symlinks."""
+    source_path = Path(source)
+    if source_path.is_symlink():
+        raise SandboxError(f"staged source must not be a symlink: {source_path}")
+    lexical_root = Path(os.path.abspath(source_root))
+    source_abs = Path(os.path.abspath(source_path))
+    try:
+        relative = source_abs.relative_to(lexical_root)
+    except ValueError as exc:
+        raise SandboxError(
+            f"staged source is outside the trusted source root: {source_path}"
+        ) from exc
+    if not relative.parts:
+        raise SandboxError(f"staged source is not a readable file: {source_path}")
+    current = lexical_root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise SandboxError(
+                f"staged source path must not contain symlinks: {source_path}"
+            )
+    try:
+        resolved = source_abs.resolve(strict=True)
+    except OSError as exc:
+        raise SandboxError(
+            f"staged source is not a readable file: {source_path}"
+        ) from exc
+    resolved_root = trusted_root or lexical_root.resolve(strict=True)
+    if not resolved.is_relative_to(resolved_root):
+        raise SandboxError(
+            f"staged source escapes the trusted source root: {source_path}"
+        )
+    if not resolved.is_file():
+        raise SandboxError(f"staged source is not a readable file: {source_path}")
+    return resolved
+
+
+def _stage_files(
+    stage_root: Path,
+    files: Mapping[str, Path],
+    source_root: Path | None,
+) -> None:
+    """Copy *files* into *stage_root* with container-readable permissions."""
+    os.chmod(stage_root, 0o755)
+    if not files:
+        return
+    if source_root is None:
+        raise SandboxError("a trusted source_root is required to stage files")
+    try:
+        trusted_root = Path(source_root).resolve(strict=True)
+    except OSError as exc:
+        raise SandboxError(
+            f"trusted source root is not accessible: {source_root}"
+        ) from exc
+    if not trusted_root.is_dir():
+        raise SandboxError(f"trusted source root is not a directory: {source_root}")
+
+    targets: list[Path] = []
+    target_keys: list[tuple[str, ...]] = []
+    for raw_target in files:
+        target = _validate_staged_path(raw_target)
+        target_key = tuple(part.casefold() for part in target.parts)
+        if target_key in target_keys:
+            raise SandboxError(f"duplicate staged path: {raw_target!r}")
+        if any(
+            target_key[: len(prior)] == prior or prior[: len(target_key)] == target_key
+            for prior in target_keys
+        ):
+            raise SandboxError(
+                f"staged paths have a file/directory conflict: {raw_target!r}"
+            )
+        targets.append(target)
+        target_keys.append(target_key)
+
+    resolved_sources = [
+        (target, _resolve_staged_source(Path(source), Path(source_root), trusted_root))
+        for target, source in zip(targets, files.values(), strict=True)
+    ]
+    created_directories: dict[tuple[str, ...], tuple[str, ...]] = {}
+    for target, _ in resolved_sources:
+        for part_count in range(1, len(target.parts)):
+            directory_parts = target.parts[:part_count]
+            directory_key = tuple(part.casefold() for part in directory_parts)
+            if directory_key in created_directories:
+                if created_directories[directory_key] != directory_parts:
+                    raise SandboxError(
+                        "staged paths use inconsistent directory spelling: "
+                        f"{target.as_posix()!r}"
+                    )
+                continue
+            directory = stage_root.joinpath(*directory_parts)
+            try:
+                directory.mkdir()
+            except FileExistsError as exc:
+                raise SandboxError(
+                    f"staged path aliases an existing directory: {target.as_posix()!r}"
+                ) from exc
+            os.chmod(directory, 0o755)
+            created_directories[directory_key] = directory_parts
+
+        destination = stage_root / target
+        try:
+            with destination.open("xb"):
+                pass
+        except (FileExistsError, IsADirectoryError) as exc:
+            raise SandboxError(
+                f"staged path aliases an existing destination: {target.as_posix()!r}"
+            ) from exc
+
+    for target, source_path in resolved_sources:
+        destination = stage_root / target
+        shutil.copyfile(source_path, destination)
+        os.chmod(destination, 0o644)
+
+
+def build_docker_command(
+    *,
+    image: str,
+    command: Sequence[str],
+    stage_dir: Path,
+    container_name: str,
+    limits: SandboxLimits,
+    docker_executable: str = "docker",
+) -> tuple[str, ...]:
+    """Build the exact ``docker run`` argument vector.
+
+    Only *stage_dir* is mounted, and only read-only. All environment
+    values and mount targets are fixed constants so host credentials are
+    never forwarded.
+    """
+    tmpfs_size = _validate_tmpfs_size(limits.tmpfs_size)
+    if not _IMAGE_RE.match(image):
+        raise SandboxError(f"invalid container image: {image!r}")
+    if not command or any(
+        not isinstance(part, str) or "\x00" in part for part in command
+    ):
+        raise SandboxError("container command must be a non-empty sequence of strings")
+    if not _CONTAINER_NAME_RE.match(container_name):
+        raise SandboxError(f"invalid container name: {container_name!r}")
+    if not docker_executable or "\x00" in docker_executable:
+        raise SandboxError("docker executable must be a non-empty string")
+    stage_path = str(stage_dir)
+    if any(char in stage_path for char in (",", "\n", "\r")):
+        raise SandboxError("staging path contains characters unsupported by --mount")
+
+    tmpfs_options = f"rw,noexec,nosuid,nodev,size={tmpfs_size}"
+    return (
+        docker_executable,
+        "run",
+        "--rm",
+        "--name",
+        container_name,
+        "--log-driver",
+        "none",
+        "--network",
+        "none",
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--user",
+        CONTAINER_USER,
+        "--cpus",
+        f"{limits.cpus:g}",
+        "--memory",
+        limits.memory,
+        "--memory-swap",
+        limits.memory,
+        "--pids-limit",
+        str(limits.pids),
+        "--tmpfs",
+        f"/tmp:{tmpfs_options}",
+        "--tmpfs",
+        f"/var/tmp:{tmpfs_options}",
+        "--mount",
+        f"type=bind,source={stage_path},target=/work,readonly",
+        "--workdir",
+        "/work",
+        "--env",
+        "HOME=/tmp",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "--env",
+        "TMPDIR=/tmp",
+        "--env",
+        "PYTHONUNBUFFERED=1",
+        *(item for name in _CLEARED_PROXY_VARIABLES for item in ("--env", f"{name}=")),
+        image,
+        *command,
+    )
+
+
+class _BoundedCapture:
+    """Keep only bounded head and tail excerpts of one output stream."""
+
+    def __init__(self, max_bytes: int = MAX_OUTPUT_BYTES) -> None:
+        self._head = bytearray()
+        self._tail = bytearray()
+        self._head_limit = max_bytes // 2
+        self._tail_limit = max_bytes - self._head_limit
+        self._total = 0
+        self.error: str | None = None
+
+    def feed(self, chunk: bytes) -> None:
+        if not chunk:
+            return
+        self._total += len(chunk)
+        head_room = self._head_limit - len(self._head)
+        if head_room > 0:
+            self._head.extend(chunk[:head_room])
+            chunk = chunk[head_room:]
+        if chunk:
+            self._tail.extend(chunk)
+            overflow = len(self._tail) - self._tail_limit
+            if overflow > 0:
+                del self._tail[:overflow]
+
+    def text(self) -> str:
+        omitted = self._total - len(self._head) - len(self._tail)
+        if omitted > 0:
+            marker = f"\n... [{omitted} bytes omitted] ...\n".encode()
+            data = bytes(self._head) + marker + bytes(self._tail)
+        else:
+            data = bytes(self._head) + bytes(self._tail)
+        return data.decode("utf-8", errors="replace")
+
+
+def _stream_readable(stream: IO[bytes]) -> bool:
+    """Check for pipe data without blocking on an inherited writer."""
+    descriptor = stream.fileno()
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+
+        available = ctypes.c_ulong()
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        peek_named_pipe = kernel32.PeekNamedPipe
+        peek_named_pipe.argtypes = (
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_ulong),
+            ctypes.c_void_p,
+        )
+        peek_named_pipe.restype = ctypes.c_int
+        readable = peek_named_pipe(
+            ctypes.c_void_p(msvcrt.get_osfhandle(descriptor)),
+            None,
+            0,
+            None,
+            ctypes.byref(available),
+            None,
+        )
+        if not readable:
+            error_code = ctypes.get_last_error()
+            if error_code == 109:
+                raise EOFError
+            raise OSError(error_code, ctypes.FormatError(error_code))
+        return available.value > 0
+    import select
+
+    poller = getattr(select, "poll")()
+    poll_events = getattr(select, "POLLIN")
+    poll_events |= getattr(select, "POLLHUP") | getattr(select, "POLLERR")
+    poller.register(descriptor, poll_events)
+    return bool(poller.poll(0))
+
+
+def _drain_stream(
+    stream: IO[bytes], capture: _BoundedCapture, cancel: threading.Event
+) -> None:
+    try:
+        descriptor = stream.fileno()
+        while not cancel.is_set():
+            if not _stream_readable(stream):
+                cancel.wait(_STREAM_POLL_SECONDS)
+                continue
+            chunk = os.read(descriptor, _STREAM_CHUNK_SIZE)
+            if not chunk:
+                break
+            capture.feed(chunk)
+    except EOFError:
+        pass
+    except (AttributeError, OSError, ValueError) as exc:
+        # Small in-memory stream doubles used by unit tests have no descriptor.
+        if not hasattr(stream, "fileno"):
+            try:
+                while not cancel.is_set():
+                    chunk = stream.read(_STREAM_CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    capture.feed(chunk)
+            except (OSError, ValueError):
+                pass
+        elif not cancel.is_set():
+            capture.error = str(exc)
+    finally:
+        try:
+            stream.close()
+        except OSError:
+            pass
+
+
+def _stop_process(process: subprocess.Popen[bytes]) -> str | None:
+    try:
+        process.kill()
+    except ProcessLookupError:
+        kill_error = None
+    except OSError as exc:
+        kill_error = f"failed to kill docker process: {exc}"
+    else:
+        kill_error = None
+    try:
+        process.wait(timeout=_PROCESS_WAIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return "docker process did not exit after kill"
+    except OSError as exc:
+        return f"failed to reap docker process: {exc}"
+    return kill_error
+
+
+def _finish_streams(
+    threads: Sequence[threading.Thread], cancel: threading.Event
+) -> bool:
+    for thread in threads:
+        if getattr(thread, "ident", None) is not None:
+            thread.join(timeout=_STREAM_JOIN_SECONDS)
+    still_running = any(
+        thread.is_alive()
+        for thread in threads
+        if getattr(thread, "ident", None) is not None
+    )
+    if still_running:
+        cancel.set()
+        for thread in threads:
+            if getattr(thread, "ident", None) is not None:
+                thread.join(timeout=_STREAM_JOIN_SECONDS)
+    return any(
+        thread.is_alive()
+        for thread in threads
+        if getattr(thread, "ident", None) is not None
+    )
+
+
+def _close_streams(streams: Sequence[IO[bytes]]) -> None:
+    for stream in streams:
+        try:
+            stream.close()
+        except OSError:
+            pass
+
+
+def _force_remove_without_output(
+    docker_executable: str, container_name: str
+) -> str | None:
+    """Retry removal without capture files when temporary storage is unavailable."""
+    error: str | None = None
+    for attempt in range(_CLEANUP_ATTEMPTS):
+        try:
+            process = subprocess.Popen(
+                [docker_executable, "rm", "-f", container_name],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            error = str(exc)
+        else:
+            try:
+                return_code = process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process_error = _stop_process(process)
+                if process_error:
+                    return process_error
+                error = "docker rm did not exit within 10 seconds"
+            except OSError as exc:
+                process_error = _stop_process(process)
+                return process_error or f"failed waiting for docker rm: {exc}"
+            else:
+                error = None if return_code == 0 else f"docker rm exited {return_code}"
+        if attempt + 1 < _CLEANUP_ATTEMPTS:
+            time.sleep(_CLEANUP_RETRY_SECONDS)
+    return error
+
+
+def _force_remove(docker_executable: str, container_name: str) -> str | None:
+    """Force-remove a container, retrying delayed creation after CLI exit."""
+    stdout_file: IO[bytes] | None = None
+    stderr_file: IO[bytes] | None = None
+    try:
+        stdout_file = tempfile.TemporaryFile()
+        stderr_file = tempfile.TemporaryFile()
+    except OSError:
+        _close_streams(
+            tuple(stream for stream in (stdout_file, stderr_file) if stream is not None)
+        )
+        return _force_remove_without_output(docker_executable, container_name)
+
+    if stdout_file is None or stderr_file is None:
+        _close_streams(
+            tuple(stream for stream in (stdout_file, stderr_file) if stream is not None)
+        )
+        return _force_remove_without_output(docker_executable, container_name)
+
+    error: str | None = None
+    try:
+        for attempt in range(_CLEANUP_ATTEMPTS):
+            stdout_file.seek(0)
+            stdout_file.truncate(0)
+            stderr_file.seek(0)
+            stderr_file.truncate(0)
+            try:
+                process = subprocess.Popen(
+                    [docker_executable, "rm", "-f", container_name],
+                    stdin=subprocess.DEVNULL,
+                    stdout=stdout_file,
+                    stderr=stderr_file,
+                )
+            except OSError as exc:
+                error = str(exc)
+            else:
+                try:
+                    return_code = process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process_error = _stop_process(process)
+                    if process_error:
+                        return process_error
+                    error = "docker rm did not exit within 10 seconds"
+                except OSError as exc:
+                    process_error = _stop_process(process)
+                    return process_error or f"failed waiting for docker rm: {exc}"
+                else:
+                    stdout_file.seek(0)
+                    stdout_bytes = stdout_file.read(MAX_OUTPUT_BYTES + 1)
+                    stderr_file.seek(0)
+                    stderr_bytes = stderr_file.read(MAX_OUTPUT_BYTES + 1)
+                    if (
+                        len(stdout_bytes) > MAX_OUTPUT_BYTES
+                        or len(stderr_bytes) > MAX_OUTPUT_BYTES
+                    ):
+                        error = "docker rm output exceeded the capture limit"
+                    else:
+                        output = (
+                            stdout_bytes.decode("utf-8", errors="replace")
+                            + "\n"
+                            + stderr_bytes.decode("utf-8", errors="replace")
+                        )
+                        if "No such container" in output:
+                            error = None
+                            if attempt + 1 < _CLEANUP_ATTEMPTS:
+                                time.sleep(_CLEANUP_RETRY_SECONDS)
+                                continue
+                            return None
+                        if return_code == 0:
+                            return None
+                        error = output.strip() or f"docker rm exited {return_code}"
+            if attempt + 1 < _CLEANUP_ATTEMPTS:
+                time.sleep(_CLEANUP_RETRY_SECONDS)
+        return error
+    except OSError:
+        return _force_remove_without_output(docker_executable, container_name)
+    finally:
+        _close_streams((stdout_file, stderr_file))
+
+
+def _execute(
+    argv: tuple[str, ...],
+    timeout_seconds: float,
+    container_name: str,
+    docker_executable: str,
+) -> SandboxResult:
+    started = time.monotonic()
+    stdout_capture = _BoundedCapture()
+    stderr_capture = _BoundedCapture()
+    cancel_readers = threading.Event()
+    streams: list[IO[bytes]] = []
+    threads: list[threading.Thread] = []
+    timed_out = False
+    cleanup_error: str | None = None
+    try:
+        process = subprocess.Popen(
+            argv,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        raise SandboxError(
+            f"failed to launch docker executable {docker_executable!r}: {exc}"
+        ) from exc
+
+    try:
+        stdout_stream = process.stdout
+        stderr_stream = process.stderr
+        if stdout_stream is not None:
+            streams.append(stdout_stream)
+        if stderr_stream is not None:
+            streams.append(stderr_stream)
+        if stdout_stream is None or stderr_stream is None:
+            raise SandboxError("failed to capture docker executable output")
+        threads.extend(
+            (
+                threading.Thread(
+                    target=_drain_stream,
+                    args=(stdout_stream, stdout_capture, cancel_readers),
+                    daemon=True,
+                ),
+                threading.Thread(
+                    target=_drain_stream,
+                    args=(stderr_stream, stderr_capture, cancel_readers),
+                    daemon=True,
+                ),
+            )
+        )
+        for thread in threads:
+            thread.start()
+    except BaseException as exc:
+        errors = [
+            error
+            for error in (
+                _stop_process(process),
+                _force_remove(docker_executable, container_name),
+            )
+            if error
+        ]
+        cancel_readers.set()
+        if _finish_streams(threads, cancel_readers):
+            errors.append("output reader threads did not stop")
+        _close_streams(streams)
+        if not isinstance(exc, Exception):
+            raise
+        if isinstance(exc, SandboxError):
+            if errors:
+                raise SandboxError(
+                    f"{exc}; cleanup failed: {'; '.join(errors)}"
+                ) from exc
+            raise
+        message = "failed to start docker output reader"
+        if errors:
+            message = f"{message}; cleanup failed: {'; '.join(errors)}"
+        raise SandboxError(message) from exc
+    try:
+        try:
+            process.wait(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            errors = [
+                error
+                for error in (
+                    _stop_process(process),
+                    _force_remove(docker_executable, container_name),
+                )
+                if error
+            ]
+            if errors:
+                cleanup_error = "; ".join(errors)
+        if _finish_streams(threads, cancel_readers):
+            cleanup_error = "; ".join(
+                error
+                for error in (cleanup_error, "output reader threads did not stop")
+                if error
+            )
+        reader_errors = [
+            capture.error
+            for capture in (stdout_capture, stderr_capture)
+            if capture.error
+        ]
+        if reader_errors:
+            cleanup_error = "; ".join(
+                error for error in (cleanup_error, *reader_errors) if error
+            )
+        _close_streams(streams)
+    except BaseException:
+        _stop_process(process)
+        _force_remove(docker_executable, container_name)
+        cancel_readers.set()
+        _finish_streams(threads, cancel_readers)
+        _close_streams(streams)
+        raise
+
+    duration = time.monotonic() - started
+    return SandboxResult(
+        exit_code=None if timed_out else process.returncode,
+        timed_out=timed_out,
+        stdout=stdout_capture.text(),
+        stderr=stderr_capture.text(),
+        duration_seconds=duration,
+        container_name=container_name,
+        cleanup_error=cleanup_error,
+    )
+
+
+def run_sandbox(
+    command: Sequence[str],
+    *,
+    files: Mapping[str, Path] | None = None,
+    source_root: Path | None = None,
+    image: str = DEFAULT_IMAGE,
+    limits: SandboxLimits = SandboxLimits(),
+    docker_executable: str = "docker",
+) -> SandboxResult:
+    """Stage *files* and run *command* inside a restricted container.
+
+    ``files`` maps container-relative paths (for example ``impl.py``) to
+    host files under *source_root*. Symlinks and paths outside that
+    trusted root are rejected. The staged copies are the only host data
+    visible to the container.
+    """
+    if not command or any(
+        not isinstance(part, str) or "\x00" in part for part in command
+    ):
+        raise SandboxError("command must be a non-empty sequence of strings")
+
+    stage_root = Path(tempfile.mkdtemp(prefix="specoracle-stage-")).resolve()
+    try:
+        _stage_files(stage_root, files or {}, source_root)
+        container_name = _new_container_name()
+        argv = build_docker_command(
+            image=image,
+            command=command,
+            stage_dir=stage_root,
+            container_name=container_name,
+            limits=limits,
+            docker_executable=docker_executable,
+        )
+        return _execute(argv, limits.timeout_seconds, container_name, docker_executable)
+    finally:
+        shutil.rmtree(stage_root, ignore_errors=True)

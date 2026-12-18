@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "unlocks_level",
+  "criterion": "A player unlocks the level at 120 points or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "points",
+    "minimum": 20,
+    "maximum": 220
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "points",
+    "threshold": 120
+  }
+}

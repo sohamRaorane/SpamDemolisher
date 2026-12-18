@@ -250,3 +250,11 @@ T-008 - Measure usage and cache validated plans.
 - Final checks: `python -m pytest -q` passed (254 passed, 9 skipped); focused generation/cache/provider/report tests passed (74); Ruff, format, mypy, compileall, and `git diff --check` passed. Provider calls remain mocked; no live API key was used. Docker demo had previously returned HTTP 500 and remains unavailable for that optional live check.
 - `.agent/tasks.json` records T-008 as passing. Next: commit and push the feature branch, open and merge the T-008 PR, then begin T-009 on a separate feature branch.
 - Caveat: generated `__pycache__` and `src/specoracle.egg-info` remain untracked and are excluded from commits.
+
+### 2026-12-18 22:10 - T-009 - implementation pending Docker acceptance - parent 121aa06
+
+- Started `feature/t9-golden-evaluation` from the merged T-008 `origin/main`. Astra recommended deterministic offline replay and explicitly limiting the interpretation of the first supported-plan dataset.
+- Added 20 hand-labeled inclusive-integer boundary folders, `python -m evals.run`, six-metric Markdown output, denominator/incomplete reporting, Docker preflight, a saved evaluation artifact, and shared spec-result classification outside the CLI module.
+- Checks: full suite 258 passed, 9 skipped; golden catalog/report tests and extraction baseline passed; Ruff, format, mypy, compileall, and diff checks passed. The actual eval command exited 1 before starting cases: Docker CLI returned exit 125 because the Docker Desktop `_ping` API returned HTTP 500. Artifact records 0/20 attempted and every metric as N/A; T-009 remains `passes: false`.
+- Next: request Astra review of the committed runner and catalog, retry full Docker evaluation when the engine responds, then continue T-010 on a separate feature branch. T-011 still requires explicit CI/publishing approval. T-012 depends on measured evaluation artifacts.
+- Caveat: the initial catalog is intentionally narrow: all plans exercise inclusive integer thresholds and the labeled bugs are strict-boundary off-by-one variants. It does not establish general ticket understanding or live-model cost/quality.

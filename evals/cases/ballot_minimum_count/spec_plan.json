@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "has_minimum_votes",
+  "criterion": "A ballot meets the minimum at 10 votes or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "votes",
+    "minimum": -90,
+    "maximum": 110
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "votes",
+    "threshold": 10
+  }
+}

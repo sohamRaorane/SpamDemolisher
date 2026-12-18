@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "is_age_eligible",
+  "criterion": "A customer is age-eligible at 18 years or older and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "age",
+    "minimum": -82,
+    "maximum": 118
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "age",
+    "threshold": 18
+  }
+}

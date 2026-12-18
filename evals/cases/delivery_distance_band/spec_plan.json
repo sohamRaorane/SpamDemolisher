@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "is_long_distance",
+  "criterion": "A route is long-distance at 100 distance units or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "distance",
+    "minimum": 0,
+    "maximum": 200
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "distance",
+    "threshold": 100
+  }
+}

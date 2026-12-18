@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "completed_course",
+  "criterion": "A learner completes the course at 75 percent or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "percent",
+    "minimum": -25,
+    "maximum": 175
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "percent",
+    "threshold": 75
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "needs_restock",
+  "criterion": "Inventory reaches the restock mark at 15 units or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "units",
+    "minimum": -85,
+    "maximum": 115
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "units",
+    "threshold": 15
+  }
+}

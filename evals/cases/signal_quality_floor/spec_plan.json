@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "has_usable_signal",
+  "criterion": "A signal is usable at quality 40 or higher and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "quality",
+    "minimum": -60,
+    "maximum": 140
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "quality",
+    "threshold": 40
+  }
+}

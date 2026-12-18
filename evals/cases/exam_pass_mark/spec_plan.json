@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "meets_exam_cutoff",
+  "criterion": "An exam attempt passes at 50 points or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "score",
+    "minimum": -50,
+    "maximum": 150
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "score",
+    "threshold": 50
+  }
+}

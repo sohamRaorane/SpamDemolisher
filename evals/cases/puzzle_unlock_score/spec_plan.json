@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "unlocks_puzzle",
+  "criterion": "A puzzle unlocks at score 90 or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "score",
+    "minimum": -10,
+    "maximum": 190
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "score",
+    "threshold": 90
+  }
+}

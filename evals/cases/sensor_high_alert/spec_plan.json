@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "is_high_alert",
+  "criterion": "A sensor reading is high at 60 units or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "reading",
+    "minimum": -40,
+    "maximum": 160
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "reading",
+    "threshold": 60
+  }
+}

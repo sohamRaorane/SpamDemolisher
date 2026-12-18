@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "meets_weight_class",
+  "criterion": "A shipment enters this class at 25 weight units or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "weight",
+    "minimum": -75,
+    "maximum": 125
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "weight",
+    "threshold": 25
+  }
+}

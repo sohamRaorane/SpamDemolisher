@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "requires_review",
+  "criterion": "An item meets the review floor at rating 4 or higher and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "rating",
+    "minimum": -96,
+    "maximum": 104
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "rating",
+    "threshold": 4
+  }
+}

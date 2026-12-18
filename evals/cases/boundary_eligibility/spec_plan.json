@@ -1,7 +1,7 @@
 {
   "version": 1,
   "target": "is_eligible",
-  "criterion": "Eligibility is true starting at age 18.",
+  "criterion": "Anyone aged 18 or older is eligible and must return `True`.",
   "input": {
     "kind": "integer_range",
     "argument": "age",

@@ -54,6 +54,14 @@ def test_fixed_plan_validates_and_compiles_to_deterministic_hypothesis_source() 
     assert "Eligibility is true" not in source
 
 
+def test_fixture_plan_criterion_is_an_exact_ticket_substring() -> None:
+    case_dir = PLAN_PATH.parent
+    plan = StructuredTestPlan.from_json(PLAN_PATH.read_text(encoding="utf-8"))
+    ticket = (case_dir / "ticket.md").read_text(encoding="utf-8")
+
+    assert plan.criterion in ticket
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [

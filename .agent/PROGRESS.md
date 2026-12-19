@@ -291,6 +291,12 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Renamed the synthetic `>=17` fixture and its label from “high threshold” to “low threshold,” as requested in Astra's final review. The fixture remains distinct from the known `>18` bug and agrees with the reference at witness age 18.
 - Focused evaluation tests passed (14). No Docker acceptance change; T-009 remains pending the 20-case sandbox run.
 
+### 2026-12-18 23:32 - T-011 - isolated feature branch ready - parent 121aa06
+
+- The workflow restricts `pull_request_target` to `main`, uses trusted base code, fetches the base and authenticated PR head ref with a read-only token, verifies both SHAs, runs staged PR files only inside Docker, validates and HTML-escapes the report before job-summary publication, and propagates the CLI exit.
+- Astra's final review found no blocker; the uppercase-SHA mismatch was fixed. YAML, Bash, embedded Python, exact-header behavior, HTML escaping, and diff checks passed. The full suite at the reviewed commit passed (294 passed, 9 skipped), and later workflow-only edits passed dedicated checks.
+- At that time, Docker returned HTTP 500, so T-011 remained pending a real demo PR run. The follow-up PR run is now blocked before jobs by the public-repository Actions event policy; user approved allowing `pull_request_target` for only `.github/workflows/specoracle-demo.yml`, but the connected GitHub tools cannot change that repository setting.
+
 
 ### 2026-12-19 23:23 - T-009 - 20-case Docker evaluation completed - parent 68b8a08
 

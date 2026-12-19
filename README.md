@@ -151,6 +151,8 @@ The Markdown report at `artifacts/t7-demo.md` records the evaluated revision, sp
 
 The report also shows elapsed check time and generation usage. This offline demo labels the checked-in plan as a replay, with zero provider calls, no model token usage and `$0.00` generation spend. A measured generation run reports input/output tokens, latency and cache status; cost is shown only when a token rate is configured.
 
+After the GitHub Actions workflow is merged to `main`, it runs for pull requests targeting `main` that change the boundary demo implementation. The workflow runs the trusted base-branch CLI and image, reads the requested PR commit through Git objects, and executes staged PR files only in Docker. The report appears in the Actions run summary after its revision header is verified. Manual dispatch accepts base and head commit SHAs from this repository. The workflow has read-only contents permission and does not post PR comments.
+
 Suggested verdict levels (tune with your eval data):
 - **Fail:** reproducible spec-test failure with a counterexample.
 - **Warn:** mutation kill score below a threshold, or many surviving mutants.
@@ -222,7 +224,7 @@ The command requires 20–30 case folders and runs each checked-in plan against 
 | M6 | Eval harness | One command runs all golden cases and prints the metrics table |
 | M7 | Baselines | The three baselines from section 9 are implemented and compared |
 | M8 | Cost and caching | Per-run cost shown; repeat run hits cache and costs near zero |
-| M9 | GitHub Action | Runs on a demo PR and posts the report |
+| M9 | GitHub Action | Runs on a demo PR and publishes the report in the Actions summary |
 | M10 | Write-up | Blog or README results section with real numbers and failure analysis |
 
 ## 12. What you need to learn (in order)

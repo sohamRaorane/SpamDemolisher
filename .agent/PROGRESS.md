@@ -315,6 +315,12 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 
 ### 2026-12-19 23:40 - T-010 - Docker PR baseline completed; model evidence missing
 
+- Ran `python -m evals.compare --recordings evals/recordings/t10.json` with Docker available. PR-suite results completed for 20/20 cases: 0/20 buggy variants detected and 0/20 false positives. Model review and visible-generation remain `N/A` because genuine independent-context records are absent; the report lists both missing groups. T-010 remains `passes: false`.
+- T-009's reviewed denominator fix and T-011's merged workflow were integrated from updated `main` on this T-010 feature branch. T-009 remains passing; T-011 awaits the user-approved repository event-policy setting and a successful demo run.
+- Next: obtain genuine independent T-010 responses or keep those baselines explicitly incomplete; then finish T-012 documentation without claiming missing metrics.
+
+### 2026-12-19 23:40 - T-010 - Docker PR baseline completed; model evidence missing
+
 - Ran `python -m evals.compare --recordings evals/recordings/t10.json` with Docker available. The PR-suite baseline completed 20/20 with 0/20 bug detections and 0/20 false positives. Model review and visible-generation remain `N/A` because genuine independent-context records are absent; the report lists both missing groups. T-010 remains `passes: false`.
 - T-009's reviewed denominator fix and T-011's merged workflow were integrated from updated `main` on this T-010 feature branch. T-009 remains passing; T-011 still awaits the user-approved repository event-policy setting and a successful demo run.
 - Next: obtain genuine independent T-010 responses or keep the evaluation explicitly incomplete; then finish T-012 documentation without claiming missing metrics.

@@ -290,3 +290,10 @@ T-008 - Measure usage and cache validated plans.
 
 - Renamed the synthetic `>=17` fixture and its label from “high threshold” to “low threshold,” as requested in Astra's final review. The fixture remains distinct from the known `>18` bug and agrees with the reference at witness age 18.
 - Focused evaluation tests passed (14). No Docker acceptance change; T-009 remains pending the 20-case sandbox run.
+
+
+### 2026-12-19 23:23 - T-009 - 20-case Docker evaluation completed - parent 68b8a08
+
+- Docker recovered at 27.0.3. `python -m evals.run` completed all 20 cases: bug detection 20/20 (100%), false positives 0/20 (0%), mutation kills 0/20 resolved mutants (0%), weak-test detection 20/20 (100%), replay cost $0/0 tokens, average latency 21.752s; 0/20 incomplete.
+- Full verification: `python -m pytest -q` passed 279 tests, 4 skipped; Ruff, format, mypy, compileall and `git diff --check` passed. The run used committed deterministic plans; it does not measure live model performance.
+- `.agent/tasks.json` keeps T-009 `passes: false` pending independent acceptance review. Next: Astra review the refreshed artifact and evaluation implementation, then update results documentation and continue T-010.

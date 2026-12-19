@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "reaches_attendance_tier",
+  "criterion": "An event reaches this attendance tier at 250 attendees or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "attendees",
+    "minimum": 150,
+    "maximum": 350
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "attendees",
+    "threshold": 250
+  }
+}

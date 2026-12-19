@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "meets_credit_tier",
+  "criterion": "A fictional account reaches this tier at 700 credit units or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "credit_units",
+    "minimum": 600,
+    "maximum": 800
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "credit_units",
+    "threshold": 700
+  }
+}

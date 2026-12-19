@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "requires_archive",
+  "criterion": "A record reaches the archive mark at 365 days or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "days",
+    "minimum": 265,
+    "maximum": 465
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "days",
+    "threshold": 365
+  }
+}

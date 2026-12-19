@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "reaches_charge_target",
+  "criterion": "A battery reaches its target at 80 charge units or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "charge",
+    "minimum": -20,
+    "maximum": 180
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "charge",
+    "threshold": 80
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "reaches_member_tier",
+  "criterion": "A member reaches this tier at 30 visits or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "visits",
+    "minimum": -70,
+    "maximum": 130
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "visits",
+    "threshold": 30
+  }
+}

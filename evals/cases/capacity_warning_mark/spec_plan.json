@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "is_over_warning_mark",
+  "criterion": "A system reaches the warning mark at load 65 or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "load",
+    "minimum": -35,
+    "maximum": 165
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "load",
+    "threshold": 65
+  }
+}

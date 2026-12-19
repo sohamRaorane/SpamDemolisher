@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "has_priority",
+  "criterion": "A job has priority at level 7 or higher and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "priority",
+    "minimum": -93,
+    "maximum": 107
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "priority",
+    "threshold": 7
+  }
+}

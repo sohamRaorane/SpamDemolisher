@@ -186,6 +186,16 @@ Start with 20 to 30 cases, grow over time. Hand-label every bug.
 2. Ask an LLM "review this PR against the ticket" (an LLM-as-judge baseline). Compare its catch rate and consistency with your executed-test approach.
 3. Spec-test generation *with* the implementation visible, to show that isolation matters.
 
+### Run the checked-in golden set
+
+Build the sandbox image shown in section 8 if it is not already present, then run the deterministic, offline replay from the repository root:
+
+```powershell
+python -m evals.run
+```
+
+The command requires 20–30 case folders and runs each checked-in plan against its reference and labeled buggy implementation in the restricted sandbox. It also verifies that each weak PR suite passes its labeled bug and evaluates comparison mutants against the reference's declared full source-line scope. It writes `artifacts/golden-evaluation.md`, prints all six metrics with numerators and denominators, and lists incomplete runs. Replay reports zero model calls, tokens, and spend; it does not measure live generation cost. The initial dataset covers integer inclusive thresholds and strict-boundary off-by-one defects, so its rates do not represent general ticket interpretation.
+
 **Experiments worth running:**
 - Prompt variants, with and without few-shot examples.
 - Small vs large model, with cost vs detection tradeoff.

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "is_large_batch",
+  "criterion": "A batch is large at 32 items or more and must return `True`.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "items",
+    "minimum": -68,
+    "maximum": 132
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "items",
+    "threshold": 32
+  }
+}

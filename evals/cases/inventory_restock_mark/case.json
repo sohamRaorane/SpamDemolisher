@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "case_id": "inventory_restock_mark",
+  "target": "needs_restock",
+  "argument": "units",
+  "threshold": 15,
+  "ticket": "ticket.md",
+  "plan": "spec_plan.json",
+  "good_implementation": "good_impl.py",
+  "pr_tests": "pr_tests.py",
+  "bugs": [
+    {
+      "implementation": "buggy_impl_off_by_one.py",
+      "label": "strict-boundary off-by-one",
+      "witness": 15
+    }
+  ]
+}

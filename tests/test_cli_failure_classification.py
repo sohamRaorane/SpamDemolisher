@@ -19,6 +19,12 @@ from src.specoracle.verify.sandbox import (
     SandboxResult,
     run_sandbox,
 )
+from src.specoracle.verify.spec_runner import (
+    _PYTEST_PLUGIN_SOURCE,
+    _SPEC_RESULT_PREFIX,
+    _classify_spec_result,
+    _spec_completed,
+)
 from src.specoracle.verify.fixture import BOUNDARY_CASE_DIR
 
 
@@ -33,7 +39,7 @@ def test_spec_command_execution_errors_are_incomplete(exit_code: int) -> None:
         container_name="specoracle-test",
     )
 
-    assert cli._spec_completed(result) is False
+    assert _spec_completed(result) is False
 
 
 def test_assertion_failure_is_a_completed_spec_result() -> None:
@@ -46,7 +52,7 @@ def test_assertion_failure_is_a_completed_spec_result() -> None:
         container_name="specoracle-test",
     )
 
-    assert cli._spec_completed(result) is True
+    assert _spec_completed(result) is True
 
 
 def test_successful_spec_command_is_a_completed_result() -> None:
@@ -59,7 +65,7 @@ def test_successful_spec_command_is_a_completed_result() -> None:
         container_name="specoracle-test",
     )
 
-    assert cli._spec_completed(result) is True
+    assert _spec_completed(result) is True
 
 
 _EXPECTED_TESTS = (
@@ -87,7 +93,7 @@ def _report_data(
 
 
 def _reports(*, second_call: str = "passed", second_teardown: str = "passed") -> str:
-    return cli._SPEC_RESULT_PREFIX + json.dumps(
+    return _SPEC_RESULT_PREFIX + json.dumps(
         _report_data(second_call=second_call, second_teardown=second_teardown),
         sort_keys=True,
     )
@@ -136,7 +142,7 @@ def _reports(*, second_call: str = "passed", second_teardown: str = "passed") ->
         (
             0,
             "",
-            cli._SPEC_RESULT_PREFIX + '{"large":' + "9" * 5000 + "}",
+            _SPEC_RESULT_PREFIX + '{"large":' + "9" * 5000 + "}",
             False,
             False,
             (False, None),
@@ -152,7 +158,7 @@ def _reports(*, second_call: str = "passed", second_teardown: str = "passed") ->
         (
             0,
             "",
-            cli._SPEC_RESULT_PREFIX + "[]",
+            _SPEC_RESULT_PREFIX + "[]",
             False,
             False,
             (False, None),
@@ -160,7 +166,7 @@ def _reports(*, second_call: str = "passed", second_teardown: str = "passed") ->
         (
             0,
             "",
-            cli._SPEC_RESULT_PREFIX
+            _SPEC_RESULT_PREFIX
             + json.dumps(_report_data()).replace('"call": "passed"', '"call": []', 1),
             False,
             False,
@@ -190,12 +196,12 @@ def test_spec_classification_requires_complete_property_reports(
         stderr_truncated=stderr_truncated,
     )
 
-    assert cli._classify_spec_result(result, _EXPECTED_TESTS) == expected
+    assert _classify_spec_result(result, _EXPECTED_TESTS) == expected
 
 
 def test_pytest_plugin_rejects_duplicate_phase_reports() -> None:
     namespace: dict[str, object] = {}
-    exec(cli._PYTEST_PLUGIN_SOURCE, namespace)
+    exec(_PYTEST_PLUGIN_SOURCE, namespace)
     log_report = namespace["pytest_runtest_logreport"]
     assert callable(log_report)
     report = SimpleNamespace(
@@ -272,7 +278,7 @@ def test_skipped_or_xfailed_generated_property_is_not_accepted_as_pass(
         compile_hypothesis_tests(plan, approved_interface=interface), encoding="utf-8"
     )
     pytest_plugin = tmp_path / "specoracle_pytest_plugin.py"
-    pytest_plugin.write_text(cli._PYTEST_PLUGIN_SOURCE, encoding="utf-8")
+    pytest_plugin.write_text(_PYTEST_PLUGIN_SOURCE, encoding="utf-8")
     try:
         result = run_sandbox(
             [
@@ -299,7 +305,7 @@ def test_skipped_or_xfailed_generated_property_is_not_accepted_as_pass(
 
     output = result.stdout + result.stderr
     assert result.exit_code == 0, output
-    complete, passed = cli._classify_spec_result(result, _EXPECTED_TESTS)
+    complete, passed = _classify_spec_result(result, _EXPECTED_TESTS)
     assert complete is False
     assert passed is None
 

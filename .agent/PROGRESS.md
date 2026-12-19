@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-011 - Integrate the approved GitHub Actions demo workflow.
+T-010 - Compare PR tests, model review, and implementation-visible test generation.
 
 ## Handoff log (append only, newest last)
 
@@ -251,10 +251,64 @@ T-011 - Integrate the approved GitHub Actions demo workflow.
 - `.agent/tasks.json` records T-008 as passing. Next: commit and push the feature branch, open and merge the T-008 PR, then begin T-009 on a separate feature branch.
 - Caveat: generated `__pycache__` and `src/specoracle.egg-info` remain untracked and are excluded from commits.
 
+### 2026-12-18 22:10 - T-009 - implementation pending Docker acceptance - parent 121aa06
 
-### 2026-12-18 23:32 ? T-011 ? isolated feature branch ready ? parent 121aa06
+- Started `feature/t9-golden-evaluation` from the merged T-008 `origin/main`. Astra recommended deterministic offline replay and explicitly limiting the interpretation of the first supported-plan dataset.
+- Added 20 hand-labeled inclusive-integer boundary folders, `python -m evals.run`, six-metric Markdown output, denominator/incomplete reporting, Docker preflight, a saved evaluation artifact, and shared spec-result classification outside the CLI module.
+- Checks: full suite 258 passed, 9 skipped; golden catalog/report tests and extraction baseline passed; Ruff, format, mypy, compileall, and diff checks passed. The actual eval command exited 1 before starting cases: Docker CLI returned exit 125 because the Docker Desktop `_ping` API returned HTTP 500. Artifact records 0/20 attempted and every metric as N/A; T-009 remains `passes: false`.
+- Next: request Astra review of the committed runner and catalog, retry full Docker evaluation when the engine responds, then continue T-010 on a separate feature branch. T-011 still requires explicit CI/publishing approval. T-012 depends on measured evaluation artifacts.
+- Caveat: the initial catalog is intentionally narrow: all plans exercise inclusive integer thresholds and the labeled bugs are strict-boundary off-by-one variants. It does not establish general ticket understanding or live-model cost/quality.
 
-- This branch contains only T-011 workflow/docs and does not bundle incomplete T-009/T-010/T-012 changes.
+### 2026-12-18 22:22 - T-009 - Astra findings fixed, Docker acceptance blocked - parent 78c5f44
+
+- Astra found metric denominator errors, an unchecked Docker preflight marker/dependencies, unverified witness metadata, and weak suites accepting partial passes. The runner now requires pytest/Hypothesis imports and its exact marker, verifies each reference/bug pair at the witness inside Docker, requires all weak-suite tests to pass, counts each complete mutation-backed PR suite once, and keeps completed bug evidence even if unrelated checks are incomplete.
+- Added focused tests for preflight markers, witness classification, complete weak suites, mutation denominator exclusion, and manifest safety; a separate Luna task added AST-only checks for all 20 fixtures.
+- Checks: full suite 272 passed, 9 skipped; Ruff check/format, mypy, compileall, and diff checks passed. Golden command still stops before case execution because Docker Desktop `_ping` returns HTTP 500 (exit 125); T-009 remains `passes: false`.
+- Next: commit fixes and ask Astra for re-review; retry T-009's complete Docker run when the engine is available. T-010 design is ready; start its separate branch after T-009 review.
+- Caveat: benchmark scope remains inclusive integer thresholds and strict-boundary off-by-one bugs only.
+
+### 2026-12-18 22:26 - T-009 - review coverage complete, acceptance still blocked - parent 62437a2
+
+- Added Astra-requested regressions proving weak-test detection counts one PR suite once when a case has multiple bugs, and that every bug witness executes before the bug enters detection metrics. Invalid witnesses are excluded and recorded as incomplete.
+- Checks: full suite 274 passed, 9 skipped; focused evaluation/classification/catalog tests passed; Ruff, format, mypy, compileall, and diff checks passed.
+- Docker preflight still fails with the Desktop `_ping` HTTP 500, so no golden case was executed. Keep T-009 `passes: false`; next obtain Astra re-review, then continue T-010 on its own feature branch while waiting for Docker.
+
+### 2026-12-18 22:31 - T-009 - final test coverage re-review - parent 0e54d3a
+
+- Strengthened the witness regression to use distinct bug implementations, run the invalid witness first, and assert which implementation was mounted for each witness. This prevents repeatedly checking the same implementation or stopping at the first invalid witness from passing the test.
+- Checks: full suite 274 passed, 9 skipped; Ruff check/format, mypy, compileall, and `git diff --check` passed. `python -m evals.run` still exits 1 at Docker preflight: the Desktop engine `_ping` returns HTTP 500, so 0/20 cases ran and T-009 remains `passes: false`.
+- Next: commit the test and progress update, request Astra's independent re-review, and continue with T-010 while Docker acceptance remains blocked.
+- Caveat: generated `__pycache__` and `src/specoracle.egg-info` remain untracked and excluded from commits.
+
+### 2026-12-18 22:35 - T-009 - Astra test-fixture correction - parent 64578a2
+
+- Astra identified that the invalid witness mock contradicted the first mounted implementation at age 18. Changed that distinct implementation to `age >= 17`, which agrees with the reference at age 18, and updated the mount assertion.
+- Focused checks: `python -m pytest -q tests/test_eval_runner.py` passed (14). T-009 remains `passes: false`; the Docker `_ping` API returned HTTP 500 during the 20-case run, leaving 0/20 cases attempted.
+- Next: rerun the full suite and checks, request Astra re-review, then continue T-010 on its feature branch.
+
+### 2026-12-18 22:42 - T-009 - witness fixture naming cleanup - parent 5c13d58
+
+- Renamed the synthetic `>=17` fixture and its label from “high threshold” to “low threshold,” as requested in Astra's final review. The fixture remains distinct from the known `>18` bug and agrees with the reference at witness age 18.
+- Focused evaluation tests passed (14). No Docker acceptance change; T-009 remains pending the 20-case sandbox run.
+
+### 2026-12-18 23:32 - T-011 - isolated feature branch ready - parent 121aa06
+
 - The workflow restricts `pull_request_target` to `main`, uses trusted base code, fetches the base and authenticated PR head ref with a read-only token, verifies both SHAs, runs staged PR files only inside Docker, validates and HTML-escapes the report before job-summary publication, and propagates the CLI exit.
-- Astra's final review of the workflow found no blocker; the lone low-severity uppercase-SHA mismatch was fixed and locally verified. YAML, Bash syntax, embedded Python, exact-header behavior, HTML escaping, and `git diff --check` passed. Full repository checks at 95edacf passed: 294 tests, 9 skipped; Ruff, format, mypy and compileall passed. Later workflow-only edits passed the dedicated YAML, Bash, Python and summary-safety checks.
-- Docker Desktop `docker info` currently returns HTTP 500. T-011 acceptance remains false until a demo PR runs and its summary identifies the checked head. T-009/T-010 external evidence remains separately incomplete. Next: commit the isolated diff, open the reviewed PR, merge the workflow, then run a separate demo PR to validate the job summary.
+- Astra's final review found no blocker; the uppercase-SHA mismatch was fixed. YAML, Bash, embedded Python, exact-header behavior, HTML escaping, and diff checks passed. The full suite at the reviewed commit passed (294 passed, 9 skipped), and later workflow-only edits passed dedicated checks.
+- At that time, Docker returned HTTP 500, so T-011 remained pending a real demo PR run. The follow-up PR run is now blocked before jobs by the public-repository Actions event policy; user approved allowing `pull_request_target` for only `.github/workflows/specoracle-demo.yml`, but the connected GitHub tools cannot change that repository setting.
+
+
+### 2026-12-19 23:23 - T-009 - 20-case Docker evaluation completed - parent 68b8a08
+
+- Docker recovered at 27.0.3. `python -m evals.run` completed all 20 cases: bug detection 20/20 (100%), false positives 0/20 (0%), mutation kills 0/20 resolved mutants (0%), weak-test detection 20/20 (100%), replay cost $0/0 tokens, average latency 21.752s; 0/20 incomplete.
+- Full verification: `python -m pytest -q` passed 279 tests, 4 skipped; Ruff, format, mypy, compileall and `git diff --check` passed. The run used committed deterministic plans; it does not measure live model performance.
+- `.agent/tasks.json` keeps T-009 `passes: false` pending independent acceptance review. Next: Astra review the refreshed artifact and evaluation implementation, then update results documentation and continue T-010.
+
+### 2026-12-19 23:34 - T-009 - resolved-outcome denominator fix - parent 4278493
+
+- Astra's final review found that an incomplete mutation run discarded already-resolved kills and survivals from the metric. Updated aggregation to count resolved statuses independently while retaining the incomplete warning and requiring complete mutation evidence for weak-suite scoring.
+- Added a mixed kill/timeout regression. The Docker golden evaluation completed 20/20 with bug detection 100%, false positives 0%, mutation kill score 0%, weak-test detection 100%, replay cost $0/0 tokens, average latency 11.055s, and no incomplete cases.
+- Checks: `python -m pytest -q` (283 passed, 1 skipped), focused evaluation tests (15 passed), Ruff, format, mypy, compileall, and `git diff --check` passed.
+- Astra re-review found no blockers and supports acceptance. The reviewed report and implementation now preserve resolved outcomes from incomplete mutation runs without promoting incomplete cases or weak-suite results to complete.
+- T-009 acceptance is complete for this narrow dataset. Next: finish T-010 comparison evidence. Its PR-test baseline is completed; model review and visible-generation baselines remain incomplete until genuine recordings are available.
+- Caveat: the golden set still covers only inclusive integer threshold plans and strict-boundary off-by-one bugs; it does not estimate live-model quality.

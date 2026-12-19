@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "case_id": "exam_pass_mark",
+  "target": "meets_exam_cutoff",
+  "argument": "score",
+  "threshold": 50,
+  "ticket": "ticket.md",
+  "plan": "spec_plan.json",
+  "good_implementation": "good_impl.py",
+  "pr_tests": "pr_tests.py",
+  "bugs": [
+    {
+      "implementation": "buggy_impl_off_by_one.py",
+      "label": "strict-boundary off-by-one",
+      "witness": 50
+    }
+  ]
+}

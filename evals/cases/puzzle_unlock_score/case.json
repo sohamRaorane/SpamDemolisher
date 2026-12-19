@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "case_id": "puzzle_unlock_score",
+  "target": "unlocks_puzzle",
+  "argument": "score",
+  "threshold": 90,
+  "ticket": "ticket.md",
+  "plan": "spec_plan.json",
+  "good_implementation": "good_impl.py",
+  "pr_tests": "pr_tests.py",
+  "bugs": [
+    {
+      "implementation": "buggy_impl_off_by_one.py",
+      "label": "strict-boundary off-by-one",
+      "witness": 90
+    }
+  ]
+}

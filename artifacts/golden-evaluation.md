@@ -14,7 +14,7 @@ Plans are checked-in deterministic replays; no model generation was run. This fi
 | Mutation kill score | 0/20 resolved mutants | 0/20 (0.0%) |
 | Weak-test detection | 20/20 completed weak suites with survivors | 20/20 (100.0%) |
 | Cost per case | 0 tokens, $0.00 / 20 replayed cases | $0.00, 0 tokens per case |
-| Latency per case | 435.032s / 20 attempted cases | 21.752s average |
+| Latency per case | 221.109s / 20 attempted cases | 11.055s average |
 
 Unresolved mutation outcomes are excluded from the kill-score denominator and cause the case to be listed as incomplete.
 

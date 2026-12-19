@@ -196,6 +196,36 @@ def test_completed_bug_detection_is_not_removed_by_mutation_incompleteness() -> 
     )
 
 
+def test_mutation_score_counts_resolved_outcomes_from_incomplete_report() -> None:
+    mutation = MutationReport(
+        baseline=SandboxResult(0, False, "2 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(
+            MutantOutcome("M1", 1, "edit", "killed", 0.1),
+            MutantOutcome("M2", 2, "edit", "timeout", 1.0),
+        ),
+        unrun=0,
+        score=None,
+    )
+    result = CaseResult(
+        "case-mixed-mutation",
+        1.2,
+        True,
+        False,
+        (),
+        mutation,
+        ("mutation evaluation incomplete",),
+    )
+
+    report = render_report([result])
+
+    assert "Mutation kill score | 1/1 resolved mutants | 1/1 (100.0%)" in report
+    assert "`case-mixed-mutation`: mutation evaluation incomplete" in report
+    assert (
+        "Weak-test detection | 0/0 completed weak suites with survivors | N/A" in report
+    )
+
+
 def test_weak_detection_counts_each_pr_suite_once_for_multiple_bugs() -> None:
     mutation = MutationReport(
         baseline=SandboxResult(0, False, "2 passed", "", 0.1, "baseline"),

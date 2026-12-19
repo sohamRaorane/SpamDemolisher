@@ -2,7 +2,7 @@
 
 ## Current focus
 
-T-008 - Measure usage and cache validated plans.
+T-010 - Compare PR tests, model review, and implementation-visible test generation.
 
 ## Handoff log (append only, newest last)
 
@@ -297,3 +297,12 @@ T-008 - Measure usage and cache validated plans.
 - Docker recovered at 27.0.3. `python -m evals.run` completed all 20 cases: bug detection 20/20 (100%), false positives 0/20 (0%), mutation kills 0/20 resolved mutants (0%), weak-test detection 20/20 (100%), replay cost $0/0 tokens, average latency 21.752s; 0/20 incomplete.
 - Full verification: `python -m pytest -q` passed 279 tests, 4 skipped; Ruff, format, mypy, compileall and `git diff --check` passed. The run used committed deterministic plans; it does not measure live model performance.
 - `.agent/tasks.json` keeps T-009 `passes: false` pending independent acceptance review. Next: Astra review the refreshed artifact and evaluation implementation, then update results documentation and continue T-010.
+
+### 2026-12-19 23:34 - T-009 - resolved-outcome denominator fix - parent 4278493
+
+- Astra's final review found that an incomplete mutation run discarded already-resolved kills and survivals from the metric. Updated aggregation to count resolved statuses independently while retaining the incomplete warning and requiring complete mutation evidence for weak-suite scoring.
+- Added a mixed kill/timeout regression. The Docker golden evaluation completed 20/20 with bug detection 100%, false positives 0%, mutation kill score 0%, weak-test detection 100%, replay cost $0/0 tokens, average latency 11.055s, and no incomplete cases.
+- Checks: `python -m pytest -q` (283 passed, 1 skipped), focused evaluation tests (15 passed), Ruff, format, mypy, compileall, and `git diff --check` passed.
+- Astra re-review found no blockers and supports acceptance. The reviewed report and implementation now preserve resolved outcomes from incomplete mutation runs without promoting incomplete cases or weak-suite results to complete.
+- T-009 acceptance is complete for this narrow dataset. Next: finish T-010 comparison evidence. Its PR-test baseline is completed; model review and visible-generation baselines remain incomplete until genuine recordings are available.
+- Caveat: the golden set still covers only inclusive integer threshold plans and strict-boundary off-by-one bugs; it does not estimate live-model quality.

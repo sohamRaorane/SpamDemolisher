@@ -286,34 +286,35 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Focused checks: `python -m pytest -q tests/test_eval_runner.py` passed (14). T-009 remains `passes: false`; the Docker `_ping` API returned HTTP 500 during the 20-case run, leaving 0/20 cases attempted.
 - Next: rerun the full suite and checks, request Astra re-review, then continue T-010 on its feature branch.
 
-### 2026-12-18 22:43 - T-010 - implementation started - parent 68b8a08
-
-- Created `feature/t10-baseline-comparison` from the current T-009 branch. Astra's design calls for provenance-checked independent model-review and implementation-visible generation records, Docker replay on the same 20 cases, and per-baseline detection, false-positive, consistency, coverage and incomplete counts.
-- Plan: define strict versioned recordings and prompt fingerprints; execute visible-source plans against references and bugs in restricted Docker; aggregate PR-test, review and generated-test results without treating missing evidence as success; add tests for malformed, duplicate, stale and incomplete records.
-- T-009 remains incomplete because Docker `_ping` returned HTTP 500 and no case ran. Do not mark T-009 as passing or report benchmark rates until Docker evidence exists.
-### 2026-12-18 22:45 - T-009 - witness fixture naming cleanup - parent 5c13d58
+### 2026-12-18 22:42 - T-009 - witness fixture naming cleanup - parent 5c13d58
 
 - Renamed the synthetic `>=17` fixture and its label from “high threshold” to “low threshold,” as requested in Astra's final review. The fixture remains distinct from the known `>18` bug and agrees with the reference at witness age 18.
 - Focused evaluation tests passed (14). No Docker acceptance change; T-009 remains pending the 20-case sandbox run.
 
-### 2026-12-18 22:51 - T-010 - evaluator implemented; measurements blocked - parent 2c3c5f5
+### 2026-12-18 23:32 - T-011 - isolated feature branch ready - parent 121aa06
 
-- Added `python -m evals.compare`, exact-prompt export, strict provenance/fingerprint validation, a PR-suite baseline that counts only assertion failures, model-review aggregation, and Docker replay of implementation-visible plans on reference/bug variants. Added the recording format and README instructions. The generated report is `artifacts/baseline-comparison.md`.
-- Checks: full suite 285 passed, 9 skipped; 11 focused T-010 tests passed; Ruff check/format, mypy, compileall and diff checks passed. The comparison exits 1 with `N/A`: Docker `_ping` returns HTTP 500 and genuine T-010 recordings have not been collected.
-- Keep T-010 `passes: false` until the three baseline results are recorded and the Docker replay completes. Next: request Astra's independent review, then collect genuine independent-context model responses using the exported prompts.
+- The workflow restricts `pull_request_target` to `main`, uses trusted base code, fetches the base and authenticated PR head ref with a read-only token, verifies both SHAs, runs staged PR files only inside Docker, validates and HTML-escapes the report before job-summary publication, and propagates the CLI exit.
+- Astra's final review found no blocker; the uppercase-SHA mismatch was fixed. YAML, Bash, embedded Python, exact-header behavior, HTML escaping, and diff checks passed. The full suite at the reviewed commit passed (294 passed, 9 skipped), and later workflow-only edits passed dedicated checks.
+- At that time, Docker returned HTTP 500, so T-011 remained pending a real demo PR run. The follow-up PR run is now blocked before jobs by the public-repository Actions event policy; user approved allowing `pull_request_target` for only `.github/workflows/specoracle-demo.yml`, but the connected GitHub tools cannot change that repository setting.
 
-### 2026-12-18 23:01 - T-010 - Astra findings fixed; acceptance still blocked - parent cc8f8fb
 
-- Reworked visible-generation execution to classify assertion failures separately from runtime/setup/teardown errors. Preserve completed reference false-positive groups even when bug executions fail or time out. Canonicalize percent-encoded thread paths before checking uniqueness. Repeated-baseline metrics now require three complete attempts, use majority outcomes, and report unanimity separately.
-- Checks: full suite 290 passed, 9 skipped; 16 focused T-010 tests passed; Ruff check/format, mypy, compileall and diff checks passed. The last completed comparison reports Docker HTTP 500 and missing T-010 recordings; a subsequent retry stalled and was stopped.
-- T-009 and T-010 remain `passes: false`. Next: commit the fixes, request Astra re-review, then collect authentic records and rerun Docker when available.
+### 2026-12-19 23:23 - T-009 - 20-case Docker evaluation completed - parent 68b8a08
 
-### 2026-12-18 23:04 - T-010 - canonical URL dot segments rejected - parent f935e2b
+- Docker recovered at 27.0.3. `python -m evals.run` completed all 20 cases: bug detection 20/20 (100%), false positives 0/20 (0%), mutation kills 0/20 resolved mutants (0%), weak-test detection 20/20 (100%), replay cost $0/0 tokens, average latency 21.752s; 0/20 incomplete.
+- Full verification: `python -m pytest -q` passed 279 tests, 4 skipped; Ruff, format, mypy, compileall and `git diff --check` passed. The run used committed deterministic plans; it does not measure live model performance.
+- `.agent/tasks.json` keeps T-009 `passes: false` pending independent acceptance review. Next: Astra review the refreshed artifact and evaluation implementation, then update results documentation and continue T-010.
 
-- Astra found that dot-segment paths can resolve to the same T3 thread despite different raw URLs. The validator now rejects literal, percent-encoded and nested-encoded `.`/`..` path segments; regression cases cover equivalent paths.
-- Focused T-010 tests passed (20). Docker and genuine model recordings are still unavailable, so keep T-010 `passes: false`.
+### 2026-12-19 23:34 - T-009 - resolved-outcome denominator fix - parent 4278493
 
-### 2026-12-18 23:05 - T-010 - final local verification - parent e45aa37
+- Astra's final review found that an incomplete mutation run discarded already-resolved kills and survivals from the metric. Updated aggregation to count resolved statuses independently while retaining the incomplete warning and requiring complete mutation evidence for weak-suite scoring.
+- Added a mixed kill/timeout regression. The Docker golden evaluation completed 20/20 with bug detection 100%, false positives 0%, mutation kill score 0%, weak-test detection 100%, replay cost $0/0 tokens, average latency 11.055s, and no incomplete cases.
+- Checks: `python -m pytest -q` (283 passed, 1 skipped), focused evaluation tests (15 passed), Ruff, format, mypy, compileall, and `git diff --check` passed.
+- Astra re-review found no blockers and supports acceptance. The reviewed report and implementation now preserve resolved outcomes from incomplete mutation runs without promoting incomplete cases or weak-suite results to complete.
+- T-009 acceptance is complete for this narrow dataset. Next: finish T-010 comparison evidence. Its PR-test baseline is completed; model review and visible-generation baselines remain incomplete until genuine recordings are available.
+- Caveat: the golden set still covers only inclusive integer threshold plans and strict-boundary off-by-one bugs; it does not estimate live-model quality.
 
-- Full suite: 294 passed, 9 skipped. Ruff check/format, mypy, compileall, and diff checks passed. The latest Astra review found the dot-segment URL alias; it is rejected with regression coverage.
-- T-010 code is locally verified, but benchmark acceptance remains false until Docker replay and genuine response recordings produce completed denominators. No push or merge yet.
+### 2026-12-19 23:40 - T-010 - Docker PR baseline completed; model evidence missing
+
+- Ran `python -m evals.compare --recordings evals/recordings/t10.json` with Docker available. The PR-suite baseline completed 20/20 with 0/20 bug detections and 0/20 false positives. Model review and visible-generation remain `N/A` because genuine independent-context records are absent; the report lists both missing groups. T-010 remains `passes: false`.
+- T-009's reviewed denominator fix and T-011's merged workflow were integrated from updated `main` on this T-010 feature branch. T-009 remains passing; T-011 still awaits the user-approved repository event-policy setting and a successful demo run.
+- Next: obtain genuine independent T-010 responses or keep the evaluation explicitly incomplete; then finish T-012 documentation without claiming missing metrics.

@@ -498,9 +498,7 @@ def render_report(results: list[CaseResult]) -> str:
     references = [result for result in results if result.reference_completed]
     false_positives = sum(result.false_positive is True for result in references)
     mutation_reports = [
-        result.mutation
-        for result in results
-        if _mutation_complete(result.mutation) and result.mutation is not None
+        result.mutation for result in results if result.mutation is not None
     ]
     killed = sum(report.killed for report in mutation_reports)
     resolved = sum(report.killed + report.survived for report in mutation_reports)

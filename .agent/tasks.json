@@ -46,7 +46,7 @@
   {
     "id": "T-009", "priority": 9, "title": "Run the golden evaluation set",
     "acceptance": ["Run 20–30 hand-labeled cases with one command before tuning prompts.", "Print all six README metrics, denominators and incomplete runs."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-010", "priority": 10, "title": "Compare all three evaluation baselines",

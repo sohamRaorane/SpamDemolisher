@@ -1418,7 +1418,9 @@ def main(argv: list[str] | None = None) -> int:
                 image=requested_image,
                 stage_states=(
                     ("property", "pending"),
+                    ("property", "incomplete"),
                     ("mutation", "pending"),
+                    ("mutation", "incomplete"),
                     ("witness", "not_applicable"),
                 ),
             )

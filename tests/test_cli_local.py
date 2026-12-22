@@ -1392,6 +1392,10 @@ def test_unresolved_image_identity_marks_run_incomplete(
     assert exit_code == 1
     assert "**Status:** INCOMPLETE" in report
     assert "no sandbox stage was run" in report
+    assert "`property`: `pending`" in report
+    assert "`property`: `incomplete`" in report
+    assert "`mutation`: `pending`" in report
+    assert "`mutation`: `incomplete`" in report
     assert exec_calls == []
 
 

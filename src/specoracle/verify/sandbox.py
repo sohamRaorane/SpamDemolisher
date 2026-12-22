@@ -125,6 +125,45 @@ class SandboxResult:
     stderr_truncated: bool = False
 
 
+def _resolve_docker_executable(executable: str) -> str:
+    if executable != "docker" or shutil.which(executable) is not None:
+        return executable
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        candidate = (
+            Path(local_app_data)
+            / "Programs"
+            / "DockerDesktop"
+            / "resources"
+            / "bin"
+            / "docker.exe"
+        )
+        if candidate.is_file():
+            return str(candidate)
+    return executable
+
+
+def _resolve_image_id(image: str, docker_executable: str = "docker") -> str | None:
+    """Resolve an installed image reference to the immutable local image ID."""
+    if image.startswith("sha256:") and len(image) == 71:
+        return image
+    executable = _resolve_docker_executable(docker_executable)
+    try:
+        result = subprocess.run(
+            [executable, "image", "inspect", "--format", "{{.Id}}", image],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    value = result.stdout.strip()
+    if result.returncode != 0 or re.fullmatch(r"sha256:[0-9a-f]{64}", value) is None:
+        return None
+    return value
+
+
 def _new_container_name() -> str:
     return f"specoracle-sandbox-{secrets.token_hex(8)}"
 
@@ -770,6 +809,7 @@ def run_sandbox(
     trusted root are rejected. The staged copies are the only host data
     visible to the container.
     """
+    docker_executable = _resolve_docker_executable(docker_executable)
     if not command or any(
         not isinstance(part, str) or "\x00" in part for part in command
     ):

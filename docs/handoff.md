@@ -90,4 +90,11 @@ python -m specoracle.cli check --base fdfc55f398125a4c9468882cc09e74c36a432dff -
 
 - Closed two review findings without changing the cache file schema: plan cache directories are namespaced by the resolved checkout path, and Ollama verifies the installed model digest again after inference before returning a response.
 - Verification: `python -m pytest -q tests/test_cli_local.py tests/test_ollama_provider.py` exited 0 (92 passed, 1 skipped); full `python -m pytest -q` with Docker Desktop on PATH exited 0 (475 passed, 2 skipped). Ruff check, mypy, compileall and `git diff --check` exited 0. The first focused run before the formatting pass found two test layout failures; both were corrected and the focused suite then passed.
-- Remaining Phase 2 audit items: an end-to-end Docker cache-hit replay with a timeout after prior successful evidence, immutable Docker image ID provenance, and coordinator pending/running state recording. Existing mocked tests cover preservation of completed evidence after budget exhaustion, but those three review points are not claimed complete here. Image provenance changes may affect the report contract, so get approval before changing its schema or public API.
+
+## Phase 2 audit closeout (2026-12-23)
+
+- Added a real Docker CLI cache-hit replay. It runs a cache miss and then a cache hit against the same checkout and confirms the cached plan still executes through property, mutation and witness stages.
+- Added a real Docker timeout integration: generated property tests pass, the PR-test mutation baseline times out, the report remains incomplete/nonzero, the passing property evidence is retained, and the timed-out container is removed.
+- The CLI now resolves the requested image to its local immutable Docker image ID once per run, uses that ID for every sandbox, and records both the requested image reference and resolved ID in Markdown. Docker Desktop's local executable path is also found when `docker` is not in PATH.
+- The coordinator records pending, running, complete and incomplete transitions (or not_applicable for the witness) in the report. The user approved both report additions.
+- Verification: full `python -m pytest -q` with Docker Desktop available exited 0 (477 passed, 2 skipped). Focused coordinator/CLI/report/sandbox tests exited 0 (134 passed, 2 skipped); the two new real-Docker acceptance tests exited 0 (2 passed). Repo-wide Ruff check, touched-file format check, mypy, compileall and `git diff --check` exited 0.

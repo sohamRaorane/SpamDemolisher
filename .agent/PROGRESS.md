@@ -390,3 +390,10 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Ollama now resolves the installed model identity again after inference and rejects the response if the tag digest changed while the request was running. Added a transport regression.
 - Focused verification: `python -m pytest -q tests/test_cli_local.py tests/test_ollama_provider.py` exited 0 (92 passed, 1 skipped). Full suite with Docker Desktop on PATH: `python -m pytest -q` exited 0 (475 passed, 2 skipped). Static checks passed; see `docs/handoff.md` for command details.
 - Remaining audit follow-ups: Docker end-to-end cache-hit/timeout evidence, immutable image ID provenance, and pending/running coordinator-state records. No acceptance claim is made for those items.
+
+### 2026-12-23 - Phase 2 audit closeout
+
+- Added Docker-backed coverage for an end-to-end plan cache hit followed by sandbox execution, and for a mutation baseline timeout after the generated property check passed. The timeout test verifies the completed evidence remains available, the review is incomplete/nonzero, and Docker removed the timed-out container.
+- The CLI pins each check to the resolved local Docker image ID and reports both the user's image reference and immutable ID. `run_sandbox` finds Docker Desktop's installed executable when it is not on PATH.
+- Verification coordinator reports pending/running/complete/incomplete stage transitions, with witness marked not_applicable when absent. User approved the additive Markdown report fields.
+- Full suite with Docker Desktop available: `python -m pytest -q` exited 0 (477 passed, 2 skipped). Focused coordinator/CLI/report/sandbox suite exited 0 (134 passed, 2 skipped). New Docker acceptance tests exited 0 (2 passed). Ruff check, touched-file format, mypy, compileall and diff check exited 0.

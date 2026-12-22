@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1837,6 +1838,65 @@ def test_local_live_cache_hit_skips_inference_and_still_executes(
     assert "specoracle-hypothesis-compiler-v1" in second_text
     assert "- Plan digest: `sha256:" in second_text
     assert "- Generated test digest: `sha256:" in second_text
+
+
+def test_local_live_cache_hit_replays_with_real_docker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.skip("Docker CLI is unavailable")
+    image_name = "specoracle-boundary-eligibility:latest"
+    try:
+        engine = subprocess.run(
+            [docker, "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        image = subprocess.run(
+            [docker, "image", "inspect", image_name],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pytest.skip("Docker engine or test image is unavailable")
+    if engine.returncode or image.returncode:
+        pytest.skip("Docker engine or test image is unavailable")
+
+    repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path, head_impl=_CORRECTED_IMPL
+    )
+    state = _cached_provider(monkeypatch)
+    cache_dir = tmp_path / "plan-cache"
+    monkeypatch.chdir(repo)
+
+    reports = (tmp_path / "docker-first.md", tmp_path / "docker-second.md")
+    exits = []
+    for report_path in reports:
+        command = _local_live_command(
+            repo=repo,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            ticket_path=ticket_path,
+            plan_path=plan_path,
+            report_path=report_path,
+            cache_dir=cache_dir,
+        )
+        command.extend(["--image", image_name])
+        exits.append(cli.main(command))
+
+    assert exits == [0, 0]
+    assert state["calls"] == 1
+    first = reports[0].read_text(encoding="utf-8")
+    second = reports[1].read_text(encoding="utf-8")
+    assert "Cache: miss" in first
+    assert "Cache: hit" in second
+    assert "**Status:** WARN" in second
+    assert "- Docker image ID: `sha256:" in second
+    assert "`property`: `complete`" in second
+    assert "`mutation`: `complete`" in second
 
 
 def test_plan_cache_directory_is_namespaced_by_checkout(tmp_path: Path) -> None:

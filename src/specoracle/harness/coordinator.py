@@ -26,6 +26,21 @@ _Evidence = TypeVar("_Evidence", covariant=True)
 _MUTATION_INCOMPLETE = "mutation baseline or mutation run is incomplete"
 
 
+def _preflight_stage_states(has_witness: bool) -> tuple[tuple[str, str], ...]:
+    states = [
+        ("property", "pending"),
+        ("property", "incomplete"),
+        ("mutation", "pending"),
+        ("mutation", "incomplete"),
+    ]
+    states.extend(
+        (("witness", "pending"), ("witness", "incomplete"))
+        if has_witness
+        else (("witness", "not_applicable"),)
+    )
+    return tuple(states)
+
+
 @dataclass(frozen=True)
 class StageResult(Generic[_Evidence]):
     evidence: _Evidence | None
@@ -38,6 +53,7 @@ class VerificationResult:
     property_check: StageResult[bool]
     mutation: StageResult[MutationReport]
     witness: StageResult[BoundaryWitnessResult] | None
+    stage_states: tuple[tuple[str, str], ...] = ()
 
     @property
     def checks_complete(self) -> bool:
@@ -283,6 +299,10 @@ def run_verification(
             StageResult(None, False, ("boundary witness execution failed",))
             if accepted_local_interface is not None and type(plan) is StructuredTestPlan
             else None,
+            _preflight_stage_states(
+                accepted_local_interface is not None
+                and type(plan) is StructuredTestPlan
+            ),
         )
     if staged is not None and type(staged) is not StagedSources:
         raise ValueError("staged must be StagedSources or None")
@@ -300,6 +320,10 @@ def run_verification(
             StageResult(None, False, ("boundary witness execution failed",))
             if accepted_local_interface is not None and type(plan) is StructuredTestPlan
             else None,
+            _preflight_stage_states(
+                accepted_local_interface is not None
+                and type(plan) is StructuredTestPlan
+            ),
         )
 
     def budgeted_runner(mutant: bool) -> SandboxRunner:
@@ -328,10 +352,22 @@ def run_verification(
 
         return run
 
+    stage_states: list[tuple[str, str]] = [("property", "pending")]
+    if accepted_local_interface is not None and type(plan) is StructuredTestPlan:
+        stage_states.append(("witness", "pending"))
+    else:
+        stage_states.append(("witness", "not_applicable"))
+    stage_states.append(("mutation", "pending"))
+
     runner = budgeted_runner(False)
+    stage_states.append(("property", "running"))
     property_result = _property_check(
         source, generated, expected, image, limits, runner, staged_sources
     )
+    stage_states.append(
+        ("property", "complete" if property_result.complete else "incomplete")
+    )
+    stage_states.append(("mutation", "running"))
     mutation_result = _mutation_check(
         source,
         test_source,
@@ -343,8 +379,12 @@ def run_verification(
         budgeted_runner(True) if budget is not None else None,
         staged_sources,
     )
+    stage_states.append(
+        ("mutation", "complete" if mutation_result.complete else "incomplete")
+    )
     witness_result = None
     if accepted_local_interface is not None and type(plan) is StructuredTestPlan:
+        stage_states.append(("witness", "running"))
         witness_result = _witness_check(
             source,
             plan,
@@ -355,4 +395,9 @@ def run_verification(
             run_boundary_witness,
             staged_sources,
         )
-    return VerificationResult(property_result, mutation_result, witness_result)
+        stage_states.append(
+            ("witness", "complete" if witness_result.complete else "incomplete")
+        )
+    return VerificationResult(
+        property_result, mutation_result, witness_result, tuple(stage_states)
+    )

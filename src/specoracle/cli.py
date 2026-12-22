@@ -50,7 +50,12 @@ from .requirements import (
 )
 from .verify.boundary_witness import BoundaryWitnessResult, run_boundary_witness
 from .verify.mutation_runner import MutationReport, evaluate_mutants
-from .verify.sandbox import DEFAULT_IMAGE, SandboxError, run_sandbox
+from .verify.sandbox import (
+    DEFAULT_IMAGE,
+    SandboxError,
+    _resolve_image_id,
+    run_sandbox,
+)
 from .verify.staging import (
     StagedSources,
     flat_sources,
@@ -991,6 +996,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             checks_complete=verification.checks_complete,
             implementation=implementation.name,
             spec_passed=verification.property_check.evidence,
+            stage_states=verification.stage_states,
             generation_mode="replay",
             elapsed_seconds=time.monotonic() - started,
         )
@@ -1146,6 +1152,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             plan_digest=_sha256_text(accepted_plan_json),
             generated_digest=_sha256_text(primary_compiled.source),
             requirement_evidence=requirement_evidence,
+            stage_states=verification.stage_states,
         )
         return result, exit_code
 
@@ -1344,6 +1351,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         plan_digest=_sha256_text(accepted_plan_json),
         generated_digest=_sha256_text(primary_compiled.source),
         requirement_evidence=requirement_evidence,
+        stage_states=verification.stage_states,
     )
     return result, exit_code
 
@@ -1396,7 +1404,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         mode = _resolve_mode(args)
+        requested_image = args.image
+        image_id = _resolve_image_id(requested_image)
+        if image_id is not None:
+            args.image = image_id
         result, exit_code = _run_check(args)
+        result = replace(result, image=requested_image, image_id=image_id)
         report = render_markdown(result)
         if mode == "legacy":
             report_path = Path(args.report).resolve()

@@ -39,6 +39,8 @@ class CheckResult:
     extra_boundary_witnesses: Sequence[BoundaryWitnessResult] = ()
     compiler: str | None = None
     image: str | None = None
+    image_id: str | None = None
+    stage_states: Sequence[tuple[str, str]] = ()
     plan_digest: str | None = None
     generated_digest: str | None = None
     requirement_evidence: RequirementEvidence | None = None
@@ -172,11 +174,23 @@ def render_markdown(result: CheckResult) -> str:
     for label, value in (
         ("compiler", result.compiler),
         ("image", result.image),
+        ("image_id", result.image_id),
         ("plan_digest", result.plan_digest),
         ("generated_digest", result.generated_digest),
     ):
         if value is not None and type(value) is not str:
             raise TypeError(f"{label} must be a string or None")
+
+    allowed_stages = {"property", "mutation", "witness"}
+    allowed_states = {"pending", "running", "complete", "incomplete", "not_applicable"}
+    for transition in result.stage_states:
+        if (
+            type(transition) is not tuple
+            or len(transition) != 2
+            or transition[0] not in allowed_stages
+            or transition[1] not in allowed_states
+        ):
+            raise ValueError("stage_states must contain valid stage transitions")
 
     boundary_witness = result.boundary_witness
     if (
@@ -315,6 +329,8 @@ def render_markdown(result: CheckResult) -> str:
             result.attempt_count,
             result.compiler,
             result.image,
+            result.image_id,
+            bool(result.stage_states),
             result.plan_digest,
             result.generated_digest,
         )
@@ -339,6 +355,13 @@ def render_markdown(result: CheckResult) -> str:
             lines.append(f"- Compiler: `{_safe_inline(result.compiler)}`")
         if result.image is not None:
             lines.append(f"- Image: `{_safe_inline(result.image)}`")
+        if result.image_id is not None:
+            lines.append(f"- Docker image ID: `{_safe_inline(result.image_id)}`")
+        if result.stage_states:
+            lines.append("- Coordinator stages:")
+            lines.extend(
+                f"  - `{stage}`: `{state}`" for stage, state in result.stage_states
+            )
         if result.plan_digest is not None:
             lines.append(f"- Plan digest: `{_safe_inline(result.plan_digest)}`")
         if result.generated_digest is not None:

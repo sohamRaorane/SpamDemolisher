@@ -1,8 +1,12 @@
 import json
+import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
 from src.specoracle.extract import PublicFunction
+from src.specoracle.generate.compiler import compile_plan_tests
 from src.specoracle.generate.plan import IntegerRange, StructuredTestPlan, TrueAtOrAbove
 from src.specoracle.harness.coordinator import run_verification
 from src.specoracle.harness.limits import ReviewBudget
@@ -15,7 +19,11 @@ from src.specoracle.verify.boundary_witness import (
     run_boundary_witness,
 )
 from src.specoracle.verify.mutation_runner import MutationReport, evaluate_mutants
-from src.specoracle.verify.sandbox import SandboxError, SandboxResult
+from src.specoracle.verify.sandbox import (
+    SandboxError,
+    SandboxResult,
+    run_sandbox,
+)
 from src.specoracle.verify.spec_runner import _SPEC_RESULT_PREFIX
 
 _PLAN = StructuredTestPlan(
@@ -213,6 +221,70 @@ def test_review_budget_exhaustion_preserves_completed_property_evidence():
     assert result.checks_complete is False
     assert result.exit_code == 1
     assert budget.sandbox_starts == 1
+
+
+def test_docker_timeout_after_valid_property_preserves_evidence(tmp_path: Path):
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.skip("Docker CLI is unavailable")
+    image = "specoracle-boundary-eligibility:latest"
+    try:
+        engine = subprocess.run(
+            [docker, "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        available_image = subprocess.run(
+            [docker, "image", "inspect", image],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pytest.skip("Docker engine or test image is unavailable")
+    if engine.returncode or available_image.returncode:
+        pytest.skip("Docker engine or test image is unavailable")
+
+    source = "def qualifies(total: int) -> bool:\n    return total >= 50\n"
+    compiled = compile_plan_tests(_PLAN, approved_interface=_INTERFACE)
+    tests = "import time\n\ndef test_timeout_after_property():\n    time.sleep(10)\n"
+    result = run_verification(
+        source=source,
+        test_source=tests,
+        generated=compiled.source,
+        plan=_PLAN,
+        changed_lines={2},
+        image=image,
+        timeout=10.0,
+        run_sandbox=run_sandbox,
+        evaluate_mutants=evaluate_mutants,
+        run_boundary_witness=run_boundary_witness,
+        expected_tests=compiled.expected_tests,
+    )
+
+    assert result.property_check.complete is True
+    assert result.property_check.evidence is True
+    assert result.mutation.complete is False
+    assert result.mutation.evidence is not None
+    assert result.mutation.evidence.baseline is not None
+    assert result.mutation.evidence.baseline.timed_out is True
+    assert result.checks_complete is False
+    assert result.exit_code == 1
+    assert ("property", "complete") in result.stage_states
+    assert ("mutation", "incomplete") in result.stage_states
+    removed = subprocess.run(
+        [
+            docker,
+            "container",
+            "inspect",
+            result.mutation.evidence.baseline.container_name,
+        ],
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert removed.returncode != 0
 
 
 @pytest.mark.parametrize("expected", [(), ("",), ("a", "a")])

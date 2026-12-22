@@ -188,8 +188,8 @@ def test_sends_only_loopback_requests_without_proxies_or_redirects(monkeypatch):
     assert response.model == f"qwen3:4b@sha256:{_SAMPLE_DIGEST}"
     assert response.latency_seconds >= 0
 
-    assert len(seen) == 2
-    tags_req, chat_req = seen
+    assert len(seen) == 3
+    tags_req, chat_req, confirmation_req = seen
     assert tags_req["url"] == "http://127.0.0.1:11434/api/tags"
     assert tags_req["method"] == "GET"
     assert tags_req["timeout"] == 15.0
@@ -213,6 +213,8 @@ def test_sends_only_loopback_requests_without_proxies_or_redirects(monkeypatch):
         "think": False,
         "options": {"temperature": 0, "num_predict": 1024, "num_ctx": 8192},
     }
+    assert confirmation_req["url"] == "http://127.0.0.1:11434/api/tags"
+    assert confirmation_req["method"] == "GET"
     assert "tools" not in chat_req["body"]
 
     (handlers,) = handlers_seen
@@ -353,6 +355,38 @@ def test_invalid_usage_counts_become_none(monkeypatch, prompt_eval_count, eval_c
     assert response.output_tokens is None
 
 
+def test_model_identity_change_during_inference_is_rejected(monkeypatch):
+    changed_tags = json.dumps(
+        {
+            "models": [
+                {
+                    "name": "qwen3:4b",
+                    "model": "qwen3:4b",
+                    "digest": "b" * 64,
+                }
+            ]
+        }
+    ).encode("utf-8")
+
+    class Opener:
+        def __init__(self):
+            self.tag_reads = 0
+
+        def open(self, request, timeout):
+            if request.full_url.endswith("/api/tags"):
+                self.tag_reads += 1
+                body = _TAGS_BODY if self.tag_reads == 1 else changed_tags
+            else:
+                body = _valid_chat_body()
+            return _Response(body)
+
+    opener = Opener()
+    monkeypatch.setattr(ollama_module.urllib.request, "build_opener", lambda *_: opener)
+
+    with pytest.raises(ProviderError, match="identity changed"):
+        OllamaProvider().complete_metered("s", "u")
+
+
 def test_unavailable_service_fails_safely(monkeypatch):
     class Opener:
         def open(self, request, timeout):
@@ -472,7 +506,7 @@ def test_generator_preserves_request_messages_and_handles_unsupported(monkeypatc
     assert outcome.disposition == "unsupported"
     assert outcome.plan is None
     assert outcome.attempt_count == 1
-    assert len(seen) == 2
+    assert len(seen) == 3
     chat_body = seen[1]["body"]
     assert isinstance(chat_body, dict)
     assert chat_body["messages"] == [
@@ -501,7 +535,7 @@ def test_schema_guidance_is_general_and_system_only(monkeypatch):
     expected_system, expected_user = build_request(ticket, interface)
     OllamaProvider().complete_metered(expected_system, expected_user)
 
-    assert len(seen) == 2
+    assert len(seen) == 3
     chat_body = seen[1]["body"]
     assert isinstance(chat_body, dict)
     messages = chat_body["messages"]

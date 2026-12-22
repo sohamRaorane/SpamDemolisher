@@ -383,3 +383,10 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Replayed `python -m evals.compare --recordings evals/recordings/t10-2026-12-21-v2.json` from the integrated local review pipeline with Docker Desktop 29.10.2. Exit 0; all three baselines completed 20/20. Bug detections: PR tests 0/20, direct review 20/20, visible generation 20/20. False positives: 0/20 for all three. Model consistency: 40/40 unanimous groups for each model method.
 - T-011 manual acceptance was verified against Actions run 50843580629: completed/success, workflow_dispatch, exact checked head `fdfc55f398125a4c9468882cc09e74c36a432dff`, successful summary-publishing step. Automatic event triggering remains a repository event-policy check.
 - T-010, T-011 and T-012 now meet their task acceptance criteria; their existing task flags were set to true by the user's closeout instruction. The current comparison and evidence artifacts were refreshed and linked from README, roadmap and analysis.
+
+### 2026-12-22 - Review follow-up
+
+- Namespaced local plan-cache entries by evaluated checkout path to prevent two repositories sharing the same reviewer cache directory from reusing each other's plans. Added a regression assertion.
+- Ollama now resolves the installed model identity again after inference and rejects the response if the tag digest changed while the request was running. Added a transport regression.
+- Focused verification: `python -m pytest -q tests/test_cli_local.py tests/test_ollama_provider.py` exited 0 (92 passed, 1 skipped). Full suite with Docker Desktop on PATH: `python -m pytest -q` exited 0 (475 passed, 2 skipped). Static checks passed; see `docs/handoff.md` for command details.
+- Remaining audit follow-ups: Docker end-to-end cache-hit/timeout evidence, immutable image ID provenance, and pending/running coordinator-state records. No acceptance claim is made for those items.

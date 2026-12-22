@@ -1839,6 +1839,20 @@ def test_local_live_cache_hit_skips_inference_and_still_executes(
     assert "- Generated test digest: `sha256:" in second_text
 
 
+def test_plan_cache_directory_is_namespaced_by_checkout(tmp_path: Path) -> None:
+    from src.specoracle.cli import _repository_cache_directory
+
+    first_repo = tmp_path / "checkout-a"
+    second_repo = tmp_path / "checkout-b"
+    first_repo.mkdir()
+    second_repo.mkdir()
+    shared = tmp_path / "shared-cache"
+
+    assert _repository_cache_directory(
+        first_repo, shared
+    ) != _repository_cache_directory(second_repo, shared)
+
+
 def test_local_live_cache_invalidated_when_ticket_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1908,7 +1922,8 @@ def test_local_live_revalidates_poisoned_cache_entry(
         )
         == 0
     )
-    entries = list(cache_dir.glob("*.json"))
+    repo_cache_dir = cli._repository_cache_directory(repo, cache_dir)
+    entries = list(repo_cache_dir.glob("*.json"))
     assert len(entries) == 1
     entries[0].write_text(
         entries[0]

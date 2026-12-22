@@ -424,6 +424,13 @@ def _validate_cache_directory(*, repo: Path, raw_path: str, base_dir: Path) -> P
     return lexical
 
 
+def _repository_cache_directory(repo: Path, directory: Path) -> Path:
+    """Namespace a shared reviewer cache by the evaluated checkout identity."""
+    identity = str(repo.resolve(strict=True)).casefold().encode("utf-8")
+    namespace = hashlib.sha256(identity).hexdigest()
+    return directory / namespace
+
+
 def _sha256_text(value: str) -> str:
     return f"sha256:{hashlib.sha256(value.encode('utf-8')).hexdigest()}"
 
@@ -1155,7 +1162,12 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     plan_cache_dir = getattr(args, "plan_cache_dir", None)
     if plan_cache_dir is not None:
         cache = PlanCache(
-            _validate_cache_directory(repo=repo, raw_path=plan_cache_dir, base_dir=cwd)
+            _repository_cache_directory(
+                repo,
+                _validate_cache_directory(
+                    repo=repo, raw_path=plan_cache_dir, base_dir=cwd
+                ),
+            )
         )
         resolve_identity = getattr(provider, "resolve_identity", None)
         if callable(resolve_identity):

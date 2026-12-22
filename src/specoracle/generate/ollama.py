@@ -355,6 +355,17 @@ class OllamaProvider:
         if type(content) is not str or not content.strip():
             raise ProviderError("provider response contained no completed text")
 
+        identity_timeout = self.timeout_seconds - (time.monotonic() - started)
+        if identity_timeout <= 0:
+            raise ProviderError("local model request timed out before identity check")
+        if self.budget is not None:
+            identity_timeout = self.budget.remaining_timeout(identity_timeout)
+        _, confirmed_identity = _resolve_installed_model(
+            opener, self.model, identity_timeout
+        )
+        if confirmed_identity != resolved_identity:
+            raise ProviderError("local model identity changed during inference")
+
         return ProviderResponse(
             text=content,
             input_tokens=_token_count(result, "prompt_eval_count"),

@@ -1358,7 +1358,7 @@ def test_unresolved_image_identity_marks_run_incomplete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(tmp_path)
-    _mock_execution(monkeypatch, spec_passed=True)
+    exec_calls = _mock_execution(monkeypatch, spec_passed=True)
     monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: None)
     monkeypatch.chdir(repo)
     report_path = tmp_path / "unpinned-image.md"
@@ -1391,7 +1391,8 @@ def test_unresolved_image_identity_marks_run_incomplete(
     report = report_path.read_text(encoding="utf-8")
     assert exit_code == 1
     assert "**Status:** INCOMPLETE" in report
-    assert "not pinned to an immutable image ID" in report
+    assert "no sandbox stage was run" in report
+    assert exec_calls == []
 
 
 def test_local_live_confirmed_mismatch_uses_accepted_plan_and_keeps_header(

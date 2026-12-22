@@ -1406,22 +1406,26 @@ def main(argv: list[str] | None = None) -> int:
         mode = _resolve_mode(args)
         requested_image = args.image
         image_id = _resolve_image_id(requested_image)
-        if image_id is not None:
-            args.image = image_id
-        result, exit_code = _run_check(args)
         if image_id is None:
-            result = replace(
-                result,
-                image=requested_image,
-                image_id=None,
-                checks_complete=False,
+            result = CheckResult(
+                head=args.head,
+                ticket="Ticket was not evaluated because Docker image identity could not be resolved.",
+                mutation=None,
                 limitations=(
-                    *result.limitations,
-                    "Docker image identity could not be resolved; the run was not pinned to an immutable image ID",
+                    "Docker image identity could not be resolved; no sandbox stage was run",
+                ),
+                checks_complete=False,
+                image=requested_image,
+                stage_states=(
+                    ("property", "pending"),
+                    ("mutation", "pending"),
+                    ("witness", "not_applicable"),
                 ),
             )
             exit_code = 1
         else:
+            args.image = image_id
+            result, exit_code = _run_check(args)
             result = replace(result, image=requested_image, image_id=image_id)
         report = render_markdown(result)
         if mode == "legacy":

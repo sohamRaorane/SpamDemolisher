@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import re
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..harness.limits import BudgetExhausted
 from .mutation import Mutant, generate_mutants
 from .sandbox import (
     DEFAULT_IMAGE,
@@ -16,6 +18,7 @@ from .sandbox import (
     SandboxResult,
     run_sandbox,
 )
+from .staging import StagedSources
 
 _PYTEST = (
     "python",
@@ -68,6 +71,7 @@ class MutantOutcome:
     status: str
     duration_seconds: float | None
     detail: str | None = None
+    target: str | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,7 @@ class MutationReport:
     outcomes: tuple[MutantOutcome, ...]
     unrun: int
     score: float | None
+    incomplete_reason: str | None = None
 
     @property
     def killed(self) -> int:
@@ -102,12 +107,16 @@ def evaluate_mutants(
     *,
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
+    sandbox_runner: Callable[..., SandboxResult] | None = None,
+    mutant_runner: Callable[..., SandboxResult] | None = None,
+    staged: StagedSources | None = None,
 ) -> MutationReport:
     """Require a green baseline, then classify each changed-line mutant.
 
-    Each invocation receives a fresh sandbox and only ``impl.py`` and
-    ``pr_tests.py``. Assertion failures kill mutants; setup and infrastructure
-    failures are errors, and wall-clock expiry is reported as a timeout.
+    Each invocation receives a fresh sandbox containing the target module,
+    any staged package files, and ``pr_tests.py``. Assertion failures kill
+    mutants; setup and infrastructure failures are errors, and wall-clock
+    expiry is reported as a timeout.
     """
     implementation = Path(implementation).resolve(strict=True)
     tests = Path(tests).resolve(strict=True)
@@ -116,24 +125,51 @@ def evaluate_mutants(
     original_source = implementation.read_text(encoding="utf-8")
     test_source = tests.read_text(encoding="utf-8")
     mutants = generate_mutants(original_source, changed_lines)
+    run_baseline = sandbox_runner if sandbox_runner is not None else run_sandbox
+    run_mutant = mutant_runner if mutant_runner is not None else run_baseline
     with tempfile.TemporaryDirectory(prefix="specoracle-mutation-") as temporary:
         root = Path(temporary)
-        impl_path = root / "impl.py"
         tests_path = root / "pr_tests.py"
         plugin_path = root / "specoracle_mutation_plugin.py"
-        impl_path.write_text(original_source, encoding="utf-8")
         tests_path.write_text(test_source, encoding="utf-8")
         plugin_path.write_text(_CLASSIFIER_PLUGIN, encoding="utf-8")
-        files = {
-            "impl.py": impl_path,
-            "pr_tests.py": tests_path,
-            "specoracle_mutation_plugin.py": plugin_path,
-        }
+        if staged is None:
+            target_path = "impl.py"
+            impl_path = root / target_path
+            impl_path.write_text(original_source, encoding="utf-8")
+            files = {
+                target_path: impl_path,
+                "pr_tests.py": tests_path,
+                "specoracle_mutation_plugin.py": plugin_path,
+            }
+        else:
+            if type(staged) is not StagedSources:
+                raise ValueError("staged must be StagedSources or None")
+            target_path = staged.target_path
+            reserved = {"pr_tests.py", "specoracle_mutation_plugin.py"}
+            collisions = sorted(reserved & {path for path, _ in staged.files})
+            if collisions:
+                raise ValueError(
+                    "staged source collides with reserved file: "
+                    + ", ".join(collisions)
+                )
+            files = {
+                "pr_tests.py": tests_path,
+                "specoracle_mutation_plugin.py": plugin_path,
+            }
+            for relative_path, content in staged.files:
+                destination = root.joinpath(*relative_path.split("/"))
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if relative_path == target_path:
+                    content = original_source
+                destination.write_text(content, encoding="utf-8")
+                files[relative_path] = destination
+            impl_path = root.joinpath(*target_path.split("/"))
         try:
-            baseline = run_sandbox(
+            baseline = run_baseline(
                 _PYTEST, files=files, source_root=root, image=image, limits=limits
             )
-        except SandboxError as exc:
+        except (SandboxError, BudgetExhausted) as exc:
             return MutationReport(None, str(exc), (), len(mutants), None)
         if baseline.timed_out or baseline.cleanup_error:
             detail = (
@@ -156,12 +192,16 @@ def evaluate_mutants(
             )
 
         outcomes: list[MutantOutcome] = []
+        incomplete_reason = None
         for mutant in mutants:
             impl_path.write_text(mutant.source, encoding="utf-8")
             try:
-                result = run_sandbox(
+                result = run_mutant(
                     _PYTEST, files=files, source_root=root, image=image, limits=limits
                 )
+            except BudgetExhausted as exc:
+                incomplete_reason = str(exc)
+                break
             except SandboxError as exc:
                 outcomes.append(_outcome(mutant, "error", None, str(exc)))
                 continue
@@ -232,7 +272,14 @@ def evaluate_mutants(
         if resolved
         else None
     )
-    return MutationReport(baseline, None, tuple(outcomes), 0, score)
+    return MutationReport(
+        baseline,
+        None,
+        tuple(outcomes),
+        len(mutants) - len(outcomes),
+        score,
+        incomplete_reason,
+    )
 
 
 def _outcome(

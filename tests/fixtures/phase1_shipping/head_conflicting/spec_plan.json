@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "qualifies",
+  "criterion": "shipping is free at 51 or more and paid below 51",
+  "input": {
+    "kind": "integer_range",
+    "argument": "total",
+    "minimum": 0,
+    "maximum": 1000
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "total",
+    "threshold": 51
+  }
+}

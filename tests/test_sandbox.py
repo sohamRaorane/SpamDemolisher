@@ -222,7 +222,11 @@ def test_staged_paths_must_stay_relative(
     def fail_popen(*args: object, **kwargs: object) -> None:
         raise AssertionError("Popen must not be called for invalid staged paths")
 
+    def fail_mkdtemp(*args: object, **kwargs: object) -> str:
+        raise AssertionError("invalid paths must be rejected before host writes")
+
     monkeypatch.setattr(sandbox_module.subprocess, "Popen", fail_popen)
+    monkeypatch.setattr(sandbox_module.tempfile, "mkdtemp", fail_mkdtemp)
     with pytest.raises(SandboxError, match="staged path|invalid staged path"):
         run_sandbox(
             ["python", "-V"],

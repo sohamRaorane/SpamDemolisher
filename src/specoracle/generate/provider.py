@@ -17,6 +17,10 @@ class ProviderError(RuntimeError):
     """A safe-to-display provider failure."""
 
 
+class ContextBudgetExceeded(ProviderError):
+    """The full prompt exceeds the local estimated context budget."""
+
+
 @dataclass(frozen=True)
 class ProviderResponse:
     text: str

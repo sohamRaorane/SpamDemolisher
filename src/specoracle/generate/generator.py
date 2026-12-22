@@ -9,11 +9,12 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from ..extract import PublicFunction
+from ..harness.limits import BudgetExhausted
 from .cache import PlanCache, cache_key
 from .compiler import compile_hypothesis_tests
 from .cost import TokenPricing, UsageMetrics, estimate_cost
 from .plan import PlanValidationError, StructuredTestPlan, _unique_object
-from .provider import ProviderResponse
+from .provider import ContextBudgetExceeded, ProviderResponse
 from .request import build_request
 
 _RETRY_FEEDBACK = "Return exactly one valid supported plan matching the ticket and approved interface."
@@ -33,6 +34,7 @@ class GenerationOutcome:
     usage: UsageMetrics = field(
         default_factory=lambda: UsageMetrics(None, None, None, 0.0)
     )
+    resolved_model: str | None = None
 
 
 def _validate_response(
@@ -77,6 +79,7 @@ def generate_plan(
     pricing: TokenPricing | None = None,
     provider_name: str | None = None,
     model: str | None = None,
+    model_revision: str | None = None,
     prompt_version: str = _PROMPT_VERSION,
     schema_version: str = _SCHEMA_VERSION,
 ) -> GenerationOutcome:
@@ -92,6 +95,7 @@ def generate_plan(
     for value, label in (
         (provider_name, "provider_name"),
         (model, "model"),
+        (model_revision, "model_revision"),
         (prompt_version, "prompt_version"),
         (schema_version, "schema_version"),
     ):
@@ -119,6 +123,7 @@ def generate_plan(
                 "request": {"system": system_prompt, "user": user_json},
                 "provider": identity,
                 "model": model_name,
+                "model_revision": model_revision,
                 "provider_settings": provider_settings,
                 "settings": {
                     "max_attempts": max_attempts,
@@ -144,6 +149,7 @@ def generate_plan(
                     0,
                     (),
                     usage=UsageMetrics(0, 0, Decimal("0"), elapsed, True),
+                    resolved_model=model_revision,
                 )
 
     responses: list[str] = []
@@ -152,6 +158,7 @@ def generate_plan(
     input_tokens_known = True
     output_tokens_known = True
     provider_calls = 0
+    resolved_model: str | None = None
 
     def outcome(
         disposition: str,
@@ -176,6 +183,7 @@ def generate_plan(
             tuple(responses),
             diagnostic,
             usage,
+            resolved_model=resolved_model,
         )
 
     for attempt in range(1, max_attempts + 1):
@@ -187,6 +195,12 @@ def generate_plan(
                 if callable(metered_call)
                 else provider(system_prompt, user_json)
             )
+        except ContextBudgetExceeded as exc:
+            provider_calls -= 1
+            return outcome("context_overflow", None, attempt - 1, str(exc))
+        except BudgetExhausted as exc:
+            provider_calls -= 1
+            return outcome("budget_exhausted", None, attempt - 1, str(exc))
         except Exception:
             input_tokens_known = False
             output_tokens_known = False
@@ -194,6 +208,8 @@ def generate_plan(
 
         if type(response_value) is ProviderResponse:
             response = response_value.text
+            if type(response_value.model) is str and response_value.model.strip():
+                resolved_model = response_value.model.strip()
             if (
                 type(response_value.input_tokens) is int
                 and response_value.input_tokens >= 0

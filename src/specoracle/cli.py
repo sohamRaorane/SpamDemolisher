@@ -3,26 +3,68 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
-from .extract import ExtractError, extract_changes, parse_public_functions
-from .generate.compiler import compile_hypothesis_tests
-from .generate.plan import PlanValidationError, StructuredTestPlan
+from .extract import (
+    ExtractError,
+    PublicFunction,
+    extract_changes,
+    parse_public_functions,
+)
+from .generate.cache import PlanCache
+from .generate.compiler import COMPILER_IDENTITY, CompiledTests, compile_plan_tests
+from .generate.generator import generate_plan
+from .generate.ollama import OllamaProvider
+from .generate.plan import (
+    ExactExamplesPlan,
+    ExceptionPlan,
+    IntervalPlan,
+    MultipleArgumentsPlan,
+    PlanValidationError,
+    StructuredTestPlan,
+    TestPlan,
+    parse_plan_json,
+)
+from .generate.provider import ProviderError
+from .harness.coordinator import StageResult, VerificationResult, run_verification
+from .harness.limits import ReviewBudget
 from .report import CheckResult, render_markdown
+from .requirements import (
+    ChangedCallable,
+    RequirementCoverage,
+    RequirementEvidence,
+    assess_requirement_coverage,
+    build_requirement_coverage,
+    parse_requirement_clauses,
+    parse_requirement_map,
+)
+from .verify.boundary_witness import BoundaryWitnessResult, run_boundary_witness
 from .verify.mutation_runner import MutationReport, evaluate_mutants
-from .verify.sandbox import DEFAULT_IMAGE, SandboxError, SandboxLimits, run_sandbox
-from .verify.spec_runner import (
-    _PYTEST_PLUGIN_SOURCE,
-    _classify_spec_result,
+from .verify.sandbox import DEFAULT_IMAGE, SandboxError, run_sandbox
+from .verify.staging import (
+    StagedSources,
+    flat_sources,
+    module_index,
+    validate_package_sources,
+    validate_standalone_source,
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_CASE = _ROOT / "evals" / "cases" / "boundary_eligibility"
+_MAX_TICKET_CHARS = 12_000
+_MAX_TICKET_BYTES = _MAX_TICKET_CHARS * 4
+_MAX_PLAN_CHARS = 65_536
+_MAX_PLAN_BYTES = _MAX_PLAN_CHARS * 4
 
 
 def _head_blob(repo: Path, head: str, relative_path: str) -> str:
@@ -36,6 +78,97 @@ def _head_blob(repo: Path, head: str, relative_path: str) -> str:
     if result.returncode != 0:
         raise ValueError(f"head snapshot does not contain {relative_path}")
     return result.stdout.decode("utf-8", errors="strict")
+
+
+def _head_has_path(repo: Path, head: str, relative_path: str) -> bool:
+    result = subprocess.run(
+        ["git", "cat-file", "-e", f"{head}:{relative_path}"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    return result.returncode == 0
+
+
+def _head_tree_paths(repo: Path, head: str, root: str) -> tuple[str, ...]:
+    result = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", head, "--", root],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise ValueError(f"could not list committed package tree: {root}")
+    return tuple(
+        line
+        for line in result.stdout.decode("utf-8", errors="strict").splitlines()
+        if line
+    )
+
+
+def _package_root_for(repo: Path, head: str, relative_path: str) -> str | None:
+    directory = relative_path.split("/")[:-1]
+    if not directory:
+        return None
+    root: str | None = None
+    index = len(directory)
+    while index > 0:
+        prefix = "/".join(directory[:index])
+        if _head_has_path(repo, head, f"{prefix}/__init__.py"):
+            root = prefix
+            index -= 1
+        else:
+            break
+    return root
+
+
+def _build_staged_sources(
+    repo: Path, head: str, relative_path: str, source: str
+) -> StagedSources:
+    package_root = _package_root_for(repo, head, relative_path)
+    if package_root is None:
+        validate_standalone_source(source)
+        return flat_sources(source)
+    parent = package_root.rpartition("/")[0]
+    files: dict[str, str] = {}
+    for path in _head_tree_paths(repo, head, package_root):
+        if not path.endswith(".py"):
+            continue
+        key = path[len(parent) + 1 :] if parent else path
+        files[key] = _head_blob(repo, head, path)
+    target_key = relative_path[len(parent) + 1 :] if parent else relative_path
+    if target_key not in files:
+        raise ValueError(
+            f"package layout does not contain the implementation: {relative_path}"
+        )
+    if files[target_key] != source:
+        raise ValueError("package staging source does not match the head snapshot")
+    reserved = {
+        "test_spec.py",
+        "pr_tests.py",
+        "specoracle_pytest_plugin.py",
+        "specoracle_mutation_plugin.py",
+        "witness_harness.py",
+    }
+    collisions = sorted(reserved & set(files))
+    if collisions:
+        raise ValueError(
+            "staged package collides with generated harness file: "
+            + ", ".join(collisions)
+        )
+    validate_package_sources(files)
+    modules = module_index(files)
+    module = next((name for name, path in modules.items() if path == target_key), None)
+    if module is None:
+        raise ValueError("package layout does not identify the target module")
+    return StagedSources(
+        module=module,
+        target_path=target_key,
+        files=tuple(sorted(files.items())),
+        layout="package",
+    )
 
 
 def _repository_input(repo: Path, case_dir: Path, filename: str) -> tuple[Path, str]:
@@ -61,28 +194,842 @@ def _resolve_commit(repo: Path, ref: str) -> str:
     return result.stdout.decode("ascii", errors="strict").strip()
 
 
+def _resolve_git_root(cwd: Path) -> Path:
+    """Resolve the actual Git working tree top-level directory."""
+    result = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=cwd,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise ValueError("local mode must be run inside a Git working tree")
+    raw_root = result.stdout.decode("utf-8", errors="strict").strip()
+    if not raw_root:
+        raise ValueError("could not determine Git working tree root")
+    return Path(raw_root).resolve(strict=True)
+
+
+def _reviewer_path_pair(raw_path: str, *, base_dir: Path) -> tuple[Path, Path]:
+    """Return normalized lexical and resolved paths for a reviewer input."""
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        candidate = base_dir / candidate
+    lexical = Path(os.path.abspath(candidate))
+    resolved = candidate.resolve(strict=True)
+    return lexical, resolved
+
+
+def _is_path_redirect(path: Path) -> bool:
+    """Detect symbolic links and Windows reparse points without following them."""
+    try:
+        entry = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return stat.S_ISLNK(entry.st_mode) or bool(
+        getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _has_checkout_redirect(candidate: Path, roots: tuple[Path, Path]) -> bool:
+    # Inspect raw prefixes before abspath can collapse a link followed by "..".
+    for component in (*reversed(candidate.parents), candidate):
+        lexical = Path(os.path.abspath(component))
+        if any(lexical.is_relative_to(root) for root in roots) and _is_path_redirect(
+            component
+        ):
+            return True
+    return False
+
+
+def _read_reviewer_file(
+    repo: Path,
+    raw_path: str,
+    *,
+    max_bytes: int,
+    max_chars: int,
+    label: str,
+    base_dir: Path | None = None,
+) -> str:
+    """Read a regular UTF-8 reviewer file outside the checkout."""
+    if type(raw_path) is not str or not raw_path.strip():
+        raise ValueError(f"{label} path must be non-empty")
+    repo_lexical = Path(os.path.abspath(repo))
+    repo_real = repo.resolve(strict=True)
+    anchor = Path(os.path.abspath(base_dir if base_dir is not None else repo))
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        candidate = anchor / candidate
+    lexical = Path(os.path.abspath(candidate))
+    if lexical.is_relative_to(repo_lexical) or lexical.is_relative_to(repo_real):
+        raise ValueError(f"{label} must be outside the evaluated checkout")
+    if _has_checkout_redirect(candidate, (repo_lexical, repo_real)):
+        raise ValueError(f"{label} must not traverse a checkout-controlled link")
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError(f"{label} does not exist: {raw_path}") from exc
+    if resolved.is_relative_to(repo_real) or resolved.is_relative_to(repo_lexical):
+        raise ValueError(f"{label} must be outside the evaluated checkout")
+    try:
+        file_stat = resolved.stat()
+    except OSError as exc:
+        raise ValueError(f"{label} cannot be inspected: {raw_path}") from exc
+    if not stat.S_ISREG(file_stat.st_mode):
+        raise ValueError(f"{label} must be a regular file")
+    with resolved.open("rb") as handle:
+        raw = handle.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError(f"{label} exceeds size limit")
+    text = raw.decode("utf-8", errors="strict")
+    if len(text) > max_chars:
+        raise ValueError(f"{label} exceeds character limit")
+    if not text.strip():
+        raise ValueError(f"{label} must be non-empty")
+    return text
+
+
+def _validate_local_report_path(
+    *,
+    repo: Path,
+    raw_report: str,
+    base_dir: Path,
+    protected_paths: Sequence[tuple[Path, Path]],
+) -> Path:
+    """Validate local-mode report destination without following leaf symlinks."""
+    if type(raw_report) is not str or not raw_report.strip():
+        raise ValueError("report path must be non-empty")
+    repo_lexical = Path(os.path.abspath(repo))
+    repo_real = repo.resolve(strict=True)
+
+    candidate = Path(raw_report)
+    if not candidate.is_absolute():
+        candidate = base_dir / candidate
+    lexical = Path(os.path.abspath(candidate))
+
+    if _is_path_redirect(lexical):
+        raise ValueError("report path must not be a symlink or junction")
+
+    if _has_checkout_redirect(candidate, (repo_lexical, repo_real)):
+        raise ValueError(
+            "report path must not traverse a symlink or junction inside the evaluated checkout"
+        )
+
+    if os.path.lexists(lexical):
+        try:
+            entry_stat = os.lstat(lexical)
+        except OSError as exc:
+            raise ValueError(f"report path cannot be inspected: {raw_report}") from exc
+        if not stat.S_ISREG(entry_stat.st_mode):
+            raise ValueError("report path must be a regular file")
+
+    parent_resolved = lexical.parent.resolve(strict=False)
+    resolved = parent_resolved / lexical.name
+
+    for protected_lexical, protected_resolved in protected_paths:
+        if lexical == protected_lexical or resolved == protected_resolved:
+            raise ValueError("report path must not alias a trusted reviewer input file")
+        for existing in (lexical, resolved):
+            if os.path.lexists(existing) and os.path.lexists(protected_resolved):
+                try:
+                    if os.path.samefile(existing, protected_resolved):
+                        raise ValueError(
+                            "report path must not alias a trusted reviewer input file"
+                        )
+                except OSError as exc:
+                    raise ValueError(
+                        f"report path cannot be compared to reviewer input: {raw_report}"
+                    ) from exc
+
+    return resolved
+
+
+def _write_local_report_atomic(
+    *,
+    repo: Path,
+    raw_report: str,
+    content: str,
+    base_dir: Path,
+    protected_paths: Sequence[tuple[Path, Path]],
+) -> Path:
+    """Write a local-mode report via temp file and atomic replace after checks."""
+    target = _validate_local_report_path(
+        repo=repo,
+        raw_report=raw_report,
+        base_dir=base_dir,
+        protected_paths=protected_paths,
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Re-validate after creating parent directories (not a formal TOCTOU proof).
+    target = _validate_local_report_path(
+        repo=repo,
+        raw_report=raw_report,
+        base_dir=base_dir,
+        protected_paths=protected_paths,
+    )
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=".specoracle-report-",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = handle.name
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    return target
+
+
+def _validate_cache_directory(*, repo: Path, raw_path: str, base_dir: Path) -> Path:
+    """Return a reviewer-owned plan cache directory outside the checkout."""
+    if type(raw_path) is not str or not raw_path.strip():
+        raise ValueError("plan cache directory must be non-empty")
+    repo_lexical = Path(os.path.abspath(repo))
+    repo_real = repo.resolve(strict=True)
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        candidate = base_dir / candidate
+    lexical = Path(os.path.abspath(candidate))
+    if lexical.is_relative_to(repo_lexical) or lexical.is_relative_to(repo_real):
+        raise ValueError("plan cache directory must be outside the evaluated checkout")
+    if _has_checkout_redirect(candidate, (repo_lexical, repo_real)):
+        raise ValueError(
+            "plan cache directory must not traverse a checkout-controlled link"
+        )
+    if lexical.exists():
+        try:
+            resolved = lexical.resolve(strict=True)
+        except OSError as exc:
+            raise ValueError("plan cache directory cannot be inspected") from exc
+        if resolved.is_relative_to(repo_real) or resolved.is_relative_to(repo_lexical):
+            raise ValueError(
+                "plan cache directory must be outside the evaluated checkout"
+            )
+        if not resolved.is_dir():
+            raise ValueError("plan cache path must be a directory")
+        return resolved
+    return lexical
+
+
+def _sha256_text(value: str) -> str:
+    return f"sha256:{hashlib.sha256(value.encode('utf-8')).hexdigest()}"
+
+
+def _plan_to_json(plan: TestPlan) -> str:
+    """Serialize a validated v1 or v2 plan in canonical JSON."""
+    if type(plan) is StructuredTestPlan:
+        data: dict[str, object] = {
+            "version": 1,
+            "target": plan.target,
+            "criterion": plan.criterion,
+            "input": {
+                "kind": "integer_range",
+                "argument": plan.input_strategy.argument,
+                "minimum": plan.input_strategy.minimum,
+                "maximum": plan.input_strategy.maximum,
+            },
+            "assertion": {
+                "kind": "true_at_or_above",
+                "argument": plan.assertion.argument,
+                "threshold": plan.assertion.threshold,
+            },
+        }
+    elif type(plan) is ExactExamplesPlan:
+        data = {
+            "version": 2,
+            "target": plan.target,
+            "criterion": plan.criterion,
+            "family": "exact_examples",
+            "argument": plan.argument,
+            "examples": [
+                {"value": item.value, "expected": item.expected}
+                for item in plan.examples
+            ],
+        }
+    elif type(plan) is ExceptionPlan:
+        data = {
+            "version": 2,
+            "target": plan.target,
+            "criterion": plan.criterion,
+            "family": "expected_exceptions",
+            "argument": plan.argument,
+            "cases": [
+                (
+                    {"value": item.value, "expected": item.expected}
+                    if item.raises is None
+                    else {"value": item.value, "raises": item.raises}
+                )
+                for item in plan.cases
+            ],
+        }
+    elif type(plan) is IntervalPlan:
+        data = {
+            "version": 2,
+            "target": plan.target,
+            "criterion": plan.criterion,
+            "family": "intervals",
+            "argument": plan.argument,
+            "minimum": plan.minimum,
+            "maximum": plan.maximum,
+            "true_minimum": plan.true_minimum,
+            "true_maximum": plan.true_maximum,
+        }
+    else:
+        if type(plan) is not MultipleArgumentsPlan:
+            raise PlanValidationError(
+                "an exactly validated structured plan is required"
+            )
+        data = {
+            "version": 2,
+            "target": plan.target,
+            "criterion": plan.criterion,
+            "family": "multiple_arguments",
+            "arguments": [
+                {
+                    "argument": item.argument,
+                    "minimum": item.minimum,
+                    "maximum": item.maximum,
+                }
+                for item in plan.arguments
+            ],
+            "assertion": {
+                "kind": "true_when_all_at_or_above",
+                "thresholds": {
+                    item.argument: threshold
+                    for item, threshold in zip(
+                        plan.arguments, plan.thresholds, strict=True
+                    )
+                },
+            },
+        }
+    return json.dumps(data, indent=2, ensure_ascii=True)
+
+
+def _validate_candidate_against_approved(
+    candidate: TestPlan,
+    approved: TestPlan,
+) -> str | None:
+    """Confirm candidate target, family, argument, assertion, and bounds."""
+    if type(candidate) is not type(approved):
+        return "candidate plan family does not match approved plan"
+    if type(approved) is not StructuredTestPlan:
+        if candidate != approved:
+            return "candidate plan does not match approved plan"
+        return None
+    assert type(candidate) is StructuredTestPlan
+    if candidate.target != approved.target:
+        return "candidate target does not match approved plan"
+    if candidate.input_strategy.argument != approved.input_strategy.argument:
+        return "candidate argument does not match approved plan"
+    if candidate.assertion != approved.assertion:
+        return "candidate assertion does not match approved plan"
+    if (
+        candidate.input_strategy.minimum < approved.input_strategy.minimum
+        or candidate.input_strategy.maximum > approved.input_strategy.maximum
+    ):
+        return "candidate sampling bounds exceed approved plan bounds"
+    return None
+
+
+def _verify_one_target(
+    *,
+    repo: Path,
+    head: str,
+    relative_path: str,
+    source: str,
+    interface: PublicFunction,
+    changed_lines: set[int],
+    test_source: str,
+    plan: TestPlan,
+    image: str,
+    timeout: float,
+    budget: ReviewBudget,
+    accepted_local_interface: object | None,
+) -> tuple[CompiledTests, VerificationResult]:
+    staged = _build_staged_sources(repo, head, relative_path, source)
+    compiled = compile_plan_tests(
+        plan, approved_interface=interface, module_name=staged.module
+    )
+    verification = run_verification(
+        source=source,
+        test_source=test_source,
+        generated=compiled.source,
+        plan=plan,
+        changed_lines=changed_lines,
+        image=image,
+        timeout=timeout,
+        run_sandbox=run_sandbox,
+        evaluate_mutants=evaluate_mutants,
+        run_boundary_witness=run_boundary_witness,
+        accepted_local_interface=accepted_local_interface,  # type: ignore[arg-type]
+        budget=budget,
+        expected_tests=compiled.expected_tests,
+        staged=staged,
+    )
+    return compiled, verification
+
+
+def _linked_execution_targets(
+    coverage: RequirementCoverage, plan: TestPlan, primary_identifier: str
+) -> tuple[ChangedCallable, ...]:
+    targets: list[ChangedCallable] = []
+    seen = {primary_identifier}
+    for clause in coverage.clause_coverages:
+        for item in clause.linked:
+            if item.identifier in seen:
+                continue
+            if item.qualified_name != plan.target:
+                continue
+            seen.add(item.identifier)
+            targets.append(item)
+    return tuple(targets)
+
+
+def _resolve_linked_target(
+    repo: Path, head: str, extraction: object, target: ChangedCallable
+) -> tuple[str, PublicFunction, set[int]]:
+    source = _head_blob(repo, head, target.path)
+    changed_lines_map = getattr(extraction, "changed_lines", {})
+    changed_lines = set(changed_lines_map.get(target.path, ()))
+    if not changed_lines:
+        raise ValueError(
+            f"head diff contains no changed lines for linked callable {target.identifier}"
+        )
+    matching = [
+        item
+        for item in parse_public_functions(source, target.path)
+        if item.name == target.qualified_name
+    ]
+    if len(matching) != 1:
+        raise ValueError(
+            "linked callable is absent or ambiguous in the head snapshot: "
+            f"{target.identifier}"
+        )
+    return source, matching[0], changed_lines
+
+
+def _combine_verifications(
+    executions: list[tuple[str, VerificationResult]],
+) -> tuple[VerificationResult, tuple[BoundaryWitnessResult, ...]]:
+    if len(executions) == 1:
+        return executions[0][1], ()
+    property_complete = all(
+        verification.property_check.complete for _, verification in executions
+    )
+    values = [verification.property_check.evidence for _, verification in executions]
+    if all(value is True for value in values):
+        property_evidence: bool | None = True
+    elif any(value is False for value in values):
+        property_evidence = False
+    else:
+        property_evidence = None
+    property_limitations = tuple(
+        f"{identifier}: {detail}"
+        for identifier, verification in executions
+        for detail in verification.property_check.limitations
+    )
+    property_stage = StageResult[bool](
+        property_evidence, property_complete, property_limitations
+    )
+
+    mutation_complete = True
+    mutation_limitations: list[str] = []
+    merged_outcomes = []
+    baseline = None
+    baseline_errors: list[str] = []
+    reports: list[MutationReport] = []
+    unrun = 0
+    reasons: list[str] = []
+    for identifier, verification in executions:
+        if not verification.mutation.complete:
+            mutation_complete = False
+        mutation_limitations.extend(
+            f"{identifier}: {detail}" for detail in verification.mutation.limitations
+        )
+        report = verification.mutation.evidence
+        if type(report) is not MutationReport:
+            continue
+        reports.append(report)
+        if baseline is None and report.baseline is not None:
+            baseline = report.baseline
+        if report.baseline_error:
+            baseline_errors.append(f"{identifier}: {report.baseline_error}")
+        for outcome in report.outcomes:
+            merged_outcomes.append(
+                outcome
+                if outcome.target is not None
+                else replace(outcome, target=identifier)
+            )
+        unrun += report.unrun
+        if report.incomplete_reason:
+            reasons.append(f"{identifier}: {report.incomplete_reason}")
+    if reports:
+        baseline_missing = any(report.baseline is None for report in reports)
+        baseline_error = "; ".join(baseline_errors)
+        if baseline_missing:
+            baseline_error = (
+                f"{baseline_error}; missing baseline for one or more targets"
+                if baseline_error
+                else "missing baseline for one or more targets"
+            )
+        killed = sum(item.status == "killed" for item in merged_outcomes)
+        survived = sum(item.status == "survived" for item in merged_outcomes)
+        resolved = killed + survived
+        if resolved:
+            score: float | None = killed / resolved
+        else:
+            scores = [report.score for report in reports]
+            score = 1.0 if scores and all(value == 1.0 for value in scores) else None
+        merged_report = MutationReport(
+            baseline,
+            baseline_error or None,
+            tuple(merged_outcomes),
+            unrun,
+            score,
+            "; ".join(reasons) or None,
+        )
+    else:
+        merged_report = None
+    mutation_stage = StageResult[MutationReport](
+        merged_report, mutation_complete, tuple(mutation_limitations)
+    )
+
+    witness_entries = [
+        (identifier, verification.witness)
+        for identifier, verification in executions
+        if verification.witness is not None
+    ]
+    if not witness_entries:
+        witness_stage = None
+        extra_witnesses: tuple[BoundaryWitnessResult, ...] = ()
+    else:
+        witness_complete = all(stage.complete for _, stage in witness_entries)
+        witness_limitations = tuple(
+            f"{identifier}: {detail}"
+            for identifier, stage in witness_entries
+            for detail in stage.limitations
+        )
+        first_evidence = next(
+            (
+                stage.evidence
+                for _, stage in witness_entries
+                if stage.evidence is not None
+            ),
+            None,
+        )
+        witness_stage = StageResult[BoundaryWitnessResult](
+            first_evidence, witness_complete, witness_limitations
+        )
+        extra_witnesses = tuple(
+            stage.evidence
+            for _, stage in witness_entries[1:]
+            if stage.evidence is not None
+        )
+    return (
+        VerificationResult(property_stage, mutation_stage, witness_stage),
+        extra_witnesses,
+    )
+
+
+def _execution_outcomes(
+    executions: list[tuple[str, VerificationResult]],
+) -> dict[str, str]:
+    outcomes: dict[str, str] = {}
+    for identifier, verification in executions:
+        if not verification.checks_complete:
+            outcomes[identifier] = "incomplete"
+        elif (
+            verification.exit_code != 0
+            or verification.property_check.evidence is not True
+        ):
+            outcomes[identifier] = "failed"
+        else:
+            outcomes[identifier] = "passed"
+    return outcomes
+
+
+def _requirement_evidence(
+    coverage: RequirementCoverage | None,
+    outcomes: dict[str, str] | None = None,
+    *,
+    primary_identifier: str,
+    criterion: str | None = None,
+) -> RequirementEvidence | None:
+    if coverage is None:
+        return None
+    return assess_requirement_coverage(
+        coverage,
+        executed_outcomes=outcomes
+        if outcomes is not None
+        else {primary_identifier: "incomplete"},
+        evidenced_requirement_ids=(
+            frozenset(
+                clause.clause.requirement_id
+                for clause in coverage.clause_coverages
+                if criterion is not None and criterion in clause.clause.text
+            )
+            if criterion is not None
+            else frozenset()
+        ),
+    )
+
+
+_MAX_EXECUTION_TARGETS = 20
+
+
+def _execute_targets(
+    *,
+    repo: Path,
+    head: str,
+    extraction: object,
+    coverage: RequirementCoverage | None,
+    plan: TestPlan,
+    primary_identifier: str,
+    primary_path: str,
+    primary_source: str,
+    primary_interface: PublicFunction,
+    primary_changed_lines: set[int],
+    test_source: str,
+    image: str,
+    timeout: float,
+    budget: ReviewBudget,
+    accepted_local_interface: object | None,
+) -> list[tuple[str, CompiledTests, VerificationResult]]:
+    targets: list[tuple[ChangedCallable, str, PublicFunction, set[int]]] = []
+    if coverage is not None:
+        for linked in _linked_execution_targets(coverage, plan, primary_identifier):
+            source, interface, changed_lines = _resolve_linked_target(
+                repo, head, extraction, linked
+            )
+            targets.append((linked, source, interface, changed_lines))
+    if len(targets) + 1 > _MAX_EXECUTION_TARGETS:
+        raise ValueError("requirement map links too many execution targets")
+    # Resolve and compile every target before the first sandbox invocation so
+    # malformed late targets cannot leave a partial multi-target review.
+    preflight: list[tuple[str, str, PublicFunction]] = [
+        (primary_path, primary_source, primary_interface)
+    ] + [(target.path, source, interface) for target, source, interface, _ in targets]
+    for relative_path, source, interface in preflight:
+        staged = _build_staged_sources(repo, head, relative_path, source)
+        compile_plan_tests(
+            plan, approved_interface=interface, module_name=staged.module
+        )
+    results: list[tuple[str, CompiledTests, VerificationResult]] = []
+    all_targets = [
+        (
+            primary_identifier,
+            primary_path,
+            primary_source,
+            primary_interface,
+            primary_changed_lines,
+        )
+    ] + [
+        (target.identifier, target.path, source, interface, changed_lines)
+        for target, source, interface, changed_lines in targets
+    ]
+    for identifier, relative_path, source, interface, changed_lines in all_targets:
+        staged = _build_staged_sources(repo, head, relative_path, source)
+        compiled = compile_plan_tests(
+            plan, approved_interface=interface, module_name=staged.module
+        )
+        try:
+            _, verification = _verify_one_target(
+                repo=repo,
+                head=head,
+                relative_path=relative_path,
+                source=source,
+                interface=interface,
+                changed_lines=changed_lines,
+                test_source=test_source,
+                plan=plan,
+                image=image,
+                timeout=timeout,
+                budget=budget,
+                accepted_local_interface=accepted_local_interface,
+            )
+        except (SandboxError, ValueError, OSError, RuntimeError) as exc:
+            reason = f"target execution could not be completed: {type(exc).__name__}"
+            verification = VerificationResult(
+                StageResult[bool](None, False, (reason,)),
+                StageResult[MutationReport](None, False, (reason,)),
+                None,
+            )
+        results.append((identifier, compiled, verification))
+    return results
+
+
+def _resolve_mode(args: argparse.Namespace) -> str:
+    """Validate CLI flag combinations and return legacy, local_live, or local_replay."""
+    local_ticket = getattr(args, "local_ticket", None)
+    approved_plan = getattr(args, "approved_plan", None)
+    replay_approved = bool(getattr(args, "replay_approved_plan", False))
+    local_model = getattr(args, "local_model", None)
+    plan_cache_dir = getattr(args, "plan_cache_dir", None)
+    requirement_map = getattr(args, "requirement_map", None)
+
+    if (
+        local_ticket is None
+        and approved_plan is None
+        and not replay_approved
+        and local_model is None
+        and plan_cache_dir is None
+        and requirement_map is None
+    ):
+        return "legacy"
+
+    if requirement_map is not None and (
+        type(requirement_map) is not str or not requirement_map.strip()
+    ):
+        raise ValueError("--requirement-map must be a non-empty path")
+
+    if plan_cache_dir is not None:
+        if type(plan_cache_dir) is not str or not plan_cache_dir.strip():
+            raise ValueError("--plan-cache-dir must be a non-empty path")
+        if replay_approved:
+            raise ValueError("--plan-cache-dir is only allowed in live local mode")
+
+    if local_model is not None:
+        if type(local_model) is not str or not local_model.strip():
+            raise ValueError("--local-model must be a non-empty string")
+        if replay_approved:
+            raise ValueError("--local-model is only allowed in live local mode")
+        if not local_ticket or not approved_plan:
+            raise ValueError(
+                "--local-model requires --local-ticket and --approved-plan"
+            )
+
+    if not local_ticket or not approved_plan:
+        raise ValueError("local mode requires both --local-ticket and --approved-plan")
+    return "local_replay" if replay_approved else "local_live"
+
+
 def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     started = time.monotonic()
-    repo = Path.cwd().resolve()
+    mode = _resolve_mode(args)
+    budget = None if mode == "legacy" else ReviewBudget()
+    cwd = Path.cwd().resolve()
+    repo = cwd if mode == "legacy" else _resolve_git_root(cwd)
     case_dir = Path(args.case_dir)
     if not case_dir.is_absolute():
-        case_dir = repo / case_dir
+        case_dir = cwd / case_dir
     case_dir = Path(os.path.abspath(case_dir))
 
     implementation, relative_implementation = _repository_input(
         repo, case_dir, args.implementation
     )
-    tests, relative_tests = _repository_input(repo, case_dir, args.tests)
-    _, relative_ticket = _repository_input(repo, case_dir, args.ticket)
-    _, relative_plan = _repository_input(repo, case_dir, args.plan)
+    _, relative_tests = _repository_input(repo, case_dir, args.tests)
 
+    if mode == "legacy":
+        _, relative_ticket = _repository_input(repo, case_dir, args.ticket)
+        _, relative_plan = _repository_input(repo, case_dir, args.plan)
+        head_sha = _resolve_commit(repo, args.head)
+        source = _head_blob(repo, head_sha, relative_implementation)
+        ticket = _head_blob(repo, head_sha, relative_ticket)
+        test_source = _head_blob(repo, head_sha, relative_tests)
+        plan_source = _head_blob(repo, head_sha, relative_plan)
+        extraction = extract_changes(
+            base_ref=args.base, head_ref=head_sha, ticket_text=ticket, repo=repo
+        )
+        changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
+        if not changed_lines:
+            raise ValueError("head diff contains no changed implementation lines")
+        interfaces = parse_public_functions(source, relative_implementation)
+        matching = [item for item in interfaces if item.name == args.target]
+        if len(matching) != 1:
+            raise ValueError(
+                "target interface is absent or ambiguous in the head snapshot"
+            )
+        interface = matching[0]
+        plan = parse_plan_json(plan_source)
+        if plan.criterion not in ticket:
+            raise PlanValidationError("plan criterion is not an exact ticket substring")
+        staged = _build_staged_sources(repo, head_sha, relative_implementation, source)
+        compiled = compile_plan_tests(
+            plan, approved_interface=interface, module_name=staged.module
+        )
+        verification = run_verification(
+            source=source,
+            test_source=test_source,
+            generated=compiled.source,
+            plan=plan,
+            changed_lines=changed_lines,
+            image=args.image,
+            timeout=args.timeout,
+            run_sandbox=run_sandbox,
+            evaluate_mutants=evaluate_mutants,
+            run_boundary_witness=run_boundary_witness,
+            expected_tests=compiled.expected_tests,
+            staged=staged,
+        )
+        result = CheckResult(
+            head=extraction.head_sha or args.head,
+            ticket=ticket,
+            ticket_source="pr-controlled-head-commit",
+            plan_source="pr-controlled-head-commit",
+            mutation=verification.mutation.evidence,
+            limitations=verification.limitations,
+            checks_complete=verification.checks_complete,
+            implementation=implementation.name,
+            spec_passed=verification.property_check.evidence,
+            generation_mode="replay",
+            elapsed_seconds=time.monotonic() - started,
+        )
+        return result, verification.exit_code
+
+    # Local reviewer mode: read source/tests from committed SHAs only, ignore head ticket/plan.
+    assert budget is not None
+    ticket = _read_reviewer_file(
+        repo,
+        args.local_ticket,
+        max_bytes=_MAX_TICKET_BYTES,
+        max_chars=_MAX_TICKET_CHARS,
+        label="local ticket",
+        base_dir=cwd,
+    )
+    approved_plan_source = _read_reviewer_file(
+        repo,
+        args.approved_plan,
+        max_bytes=_MAX_PLAN_BYTES,
+        max_chars=_MAX_PLAN_CHARS,
+        label="approved plan",
+        base_dir=cwd,
+    )
+    requirement_map_source = getattr(args, "requirement_map", None)
+    protected_paths: tuple[tuple[Path, Path], ...] = (
+        _reviewer_path_pair(args.local_ticket, base_dir=cwd),
+        _reviewer_path_pair(args.approved_plan, base_dir=cwd),
+    )
+    if requirement_map_source is not None:
+        protected_paths = (
+            *protected_paths,
+            _reviewer_path_pair(requirement_map_source, base_dir=cwd),
+        )
+    _validate_local_report_path(
+        repo=repo,
+        raw_report=args.report,
+        base_dir=cwd,
+        protected_paths=protected_paths,
+    )
+    ticket_digest = f"sha256:{hashlib.sha256(ticket.encode('utf-8')).hexdigest()}"
+    base_sha = _resolve_commit(repo, args.base)
     head_sha = _resolve_commit(repo, args.head)
     source = _head_blob(repo, head_sha, relative_implementation)
-    ticket = _head_blob(repo, head_sha, relative_ticket)
     test_source = _head_blob(repo, head_sha, relative_tests)
-    plan_source = _head_blob(repo, head_sha, relative_plan)
     extraction = extract_changes(
-        base_ref=args.base, head_ref=head_sha, ticket_text=ticket, repo=repo
+        base_ref=base_sha, head_ref=head_sha, ticket_text=ticket, repo=repo
     )
     changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
     if not changed_lines:
@@ -92,98 +1039,301 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     if len(matching) != 1:
         raise ValueError("target interface is absent or ambiguous in the head snapshot")
     interface = matching[0]
-    plan = StructuredTestPlan.from_json(plan_source)
-    if plan.criterion not in ticket:
-        raise PlanValidationError("plan criterion is not an exact ticket substring")
-    generated = compile_hypothesis_tests(plan, approved_interface=interface)
-
-    limitations: list[str] = []
-    mutation: MutationReport | None = None
-    spec_complete = False
-    spec_passed: bool | None = None
-    with tempfile.TemporaryDirectory(prefix="specoracle-check-") as directory:
-        scratch = Path(directory)
-        implementation_copy = scratch / "impl.py"
-        implementation_copy.write_text(source, encoding="utf-8")
-        tests_copy = scratch / "pr_tests.py"
-        tests_copy.write_text(test_source, encoding="utf-8")
-        spec_test = scratch / "test_spec.py"
-        spec_test.write_text(generated, encoding="utf-8")
-        pytest_plugin = scratch / "specoracle_pytest_plugin.py"
-        pytest_plugin.write_text(_PYTEST_PLUGIN_SOURCE, encoding="utf-8")
-        expected_tests = (
-            f"test_{plan.target}_true_from_boundary",
-            f"test_{plan.target}_false_below_boundary",
+    primary_identifier = f"{relative_implementation}::{interface.name}"
+    approved_plan = parse_plan_json(approved_plan_source)
+    requirement_coverage: RequirementCoverage | None = None
+    if requirement_map_source is not None:
+        requirement_map_text = _read_reviewer_file(
+            repo,
+            requirement_map_source,
+            max_bytes=_MAX_PLAN_BYTES,
+            max_chars=_MAX_PLAN_CHARS,
+            label="requirement map",
+            base_dir=cwd,
         )
-        try:
-            spec_result = run_sandbox(
-                [
-                    "python",
-                    "-m",
-                    "pytest",
-                    "-q",
-                    "-rA",
-                    "-p",
-                    "specoracle_pytest_plugin",
-                    "test_spec.py",
-                ],
-                files={
-                    "impl.py": implementation_copy,
-                    "test_spec.py": spec_test,
-                    "specoracle_pytest_plugin.py": pytest_plugin,
-                },
-                source_root=scratch,
-                image=args.image,
-                limits=SandboxLimits(timeout_seconds=args.timeout),
-            )
-        except SandboxError as exc:
-            limitations.append(f"spec sandbox failed: {exc}")
-        else:
-            spec_complete, spec_passed = _classify_spec_result(
-                spec_result, expected_tests
-            )
-            if not spec_complete:
-                limitations.append(
-                    "specification test outcomes were skipped, missing, or did not complete cleanly"
-                )
-            elif not spec_passed:
-                limitations.append("generated specification tests failed")
-
-        try:
-            mutation = evaluate_mutants(
-                implementation_copy,
-                tests_copy,
-                changed_lines,
-                image=args.image,
-                limits=SandboxLimits(timeout_seconds=args.timeout),
-            )
-        except (OSError, SandboxError, ValueError) as exc:
-            limitations.append(f"mutation evaluation failed: {exc}")
-        if mutation is None or mutation.baseline is None or mutation.baseline_error:
-            limitations.append("mutation baseline or mutation run is incomplete")
-
-    checks_complete = (
-        spec_complete
-        and mutation is not None
-        and mutation.baseline is not None
-        and mutation.baseline_error is None
-        and mutation.unrun == 0
-        and mutation.score is not None
-        and mutation.errors == 0
-        and mutation.timeouts == 0
+        requirement_coverage = build_requirement_coverage(
+            parse_requirement_clauses(ticket),
+            tuple(
+                ChangedCallable.from_public_function(item)
+                for item in extraction.functions
+            ),
+            parse_requirement_map(requirement_map_text),
+        )
+    requirement_evidence = _requirement_evidence(
+        requirement_coverage,
+        primary_identifier=primary_identifier,
+        criterion=approved_plan.criterion,
     )
+    if approved_plan.criterion not in ticket:
+        raise PlanValidationError(
+            "approved plan criterion is not an exact ticket substring"
+        )
+    staged = _build_staged_sources(repo, head_sha, relative_implementation, source)
+    compile_plan_tests(
+        approved_plan, approved_interface=interface, module_name=staged.module
+    )
+
+    if mode == "local_replay":
+        accepted_plan = approved_plan
+        target_results = _execute_targets(
+            repo=repo,
+            head=head_sha,
+            extraction=extraction,
+            coverage=requirement_coverage,
+            plan=accepted_plan,
+            primary_identifier=primary_identifier,
+            primary_path=relative_implementation,
+            primary_source=source,
+            primary_interface=interface,
+            primary_changed_lines=changed_lines,
+            test_source=test_source,
+            image=args.image,
+            timeout=args.timeout,
+            budget=budget,
+            accepted_local_interface=interface,
+        )
+        primary_compiled = target_results[0][1]
+        executions = [
+            (identifier, verification)
+            for identifier, _compiled, verification in target_results
+        ]
+        verification, extra_witnesses = _combine_verifications(executions)
+        outcomes = _execution_outcomes(executions)
+        requirement_evidence = _requirement_evidence(
+            requirement_coverage,
+            outcomes,
+            primary_identifier=primary_identifier,
+            criterion=accepted_plan.criterion,
+        )
+        checks_complete = verification.checks_complete
+        limitations = verification.limitations
+        exit_code = 0 if all(item.exit_code == 0 for _, item in executions) else 1
+        if requirement_evidence is not None and not requirement_evidence.complete:
+            checks_complete = False
+            limitations = limitations + requirement_evidence.limitations
+            exit_code = 1
+        accepted_plan_json = _plan_to_json(accepted_plan)
+        result = CheckResult(
+            head=head_sha,
+            base=base_sha,
+            ticket=ticket,
+            ticket_digest=ticket_digest,
+            ticket_source="local-reviewer-file",
+            plan_source="approved-plan-replay",
+            accepted_plan_json=accepted_plan_json,
+            outcome_reason="replayed",
+            attempt_count=0,
+            mutation=verification.mutation.evidence,
+            limitations=limitations,
+            checks_complete=checks_complete,
+            implementation=implementation.name,
+            spec_passed=verification.property_check.evidence,
+            generation_mode="replay",
+            elapsed_seconds=time.monotonic() - started,
+            boundary_witness=verification.witness.evidence
+            if verification.witness
+            else None,
+            extra_boundary_witnesses=extra_witnesses,
+            compiler=COMPILER_IDENTITY,
+            image=args.image,
+            plan_digest=_sha256_text(accepted_plan_json),
+            generated_digest=_sha256_text(primary_compiled.source),
+            requirement_evidence=requirement_evidence,
+        )
+        return result, exit_code
+
+    # Live local mode: one bounded generation attempt, optional plan reuse, no remote fallback.
+    local_model = getattr(args, "local_model", None)
+    provider = (
+        OllamaProvider(model=local_model)
+        if local_model is not None
+        else OllamaProvider()
+    )
+    provider.budget = budget
+    cache: PlanCache | None = None
+    model_revision: str | None = None
+    plan_cache_dir = getattr(args, "plan_cache_dir", None)
+    if plan_cache_dir is not None:
+        cache = PlanCache(
+            _validate_cache_directory(repo=repo, raw_path=plan_cache_dir, base_dir=cwd)
+        )
+        resolve_identity = getattr(provider, "resolve_identity", None)
+        if callable(resolve_identity):
+            try:
+                model_revision = resolve_identity()
+            except ProviderError:
+                return (
+                    CheckResult(
+                        head=head_sha,
+                        base=base_sha,
+                        ticket=ticket,
+                        ticket_digest=ticket_digest,
+                        ticket_source="local-reviewer-file",
+                        plan_source="local-model",
+                        outcome_reason="provider_error",
+                        mutation=None,
+                        limitations=(
+                            "local model provider unavailable or failed (provider_error)",
+                        ),
+                        checks_complete=False,
+                        implementation=implementation.name,
+                        spec_passed=None,
+                        generation_mode="live",
+                        elapsed_seconds=time.monotonic() - started,
+                        compiler=COMPILER_IDENTITY,
+                        image=args.image,
+                        requirement_evidence=requirement_evidence,
+                    ),
+                    1,
+                )
+    outcome = generate_plan(
+        ticket,
+        interface,
+        provider,
+        max_attempts=1,
+        cache=cache,
+        model=local_model,
+        model_revision=model_revision,
+    )
+    if outcome.disposition != "success" or outcome.plan is None:
+        reason = outcome.disposition
+        if reason == "provider_error":
+            detail = "local model provider unavailable or failed (provider_error)"
+        elif reason == "context_overflow":
+            detail = outcome.diagnostic or "local context size limit exceeded"
+        elif reason == "budget_exhausted":
+            detail = outcome.diagnostic or "local review budget exhausted"
+        elif reason == "unsupported":
+            detail = "local model reported ticket unsupported by plan schema v1 (unsupported)"
+        elif reason == "invalid":
+            detail = "local model response failed plan validation (invalid)"
+        else:
+            detail = f"local model generation incomplete ({reason})"
+        return (
+            CheckResult(
+                head=head_sha,
+                base=base_sha,
+                ticket=ticket,
+                ticket_digest=ticket_digest,
+                ticket_source="local-reviewer-file",
+                plan_source="local-model",
+                outcome_reason=reason,
+                resolved_model=outcome.resolved_model,
+                attempt_count=outcome.attempt_count,
+                mutation=None,
+                limitations=(detail,),
+                checks_complete=False,
+                implementation=implementation.name,
+                spec_passed=None,
+                generation_mode="live",
+                generation_usage=outcome.usage,
+                elapsed_seconds=time.monotonic() - started,
+                compiler=COMPILER_IDENTITY,
+                image=args.image,
+                requirement_evidence=requirement_evidence,
+            ),
+            1,
+        )
+
+    mismatch = _validate_candidate_against_approved(outcome.plan, approved_plan)
+    if mismatch is not None:
+        return (
+            CheckResult(
+                head=head_sha,
+                base=base_sha,
+                ticket=ticket,
+                ticket_digest=ticket_digest,
+                ticket_source="local-reviewer-file",
+                plan_source="local-model",
+                outcome_reason="unconfirmed",
+                resolved_model=outcome.resolved_model,
+                attempt_count=outcome.attempt_count,
+                mutation=None,
+                limitations=(
+                    f"generated plan was unconfirmed: {mismatch} (unconfirmed)",
+                ),
+                checks_complete=False,
+                implementation=implementation.name,
+                spec_passed=None,
+                generation_mode="live",
+                generation_usage=outcome.usage,
+                elapsed_seconds=time.monotonic() - started,
+                compiler=COMPILER_IDENTITY,
+                image=args.image,
+                requirement_evidence=requirement_evidence,
+            ),
+            1,
+        )
+
+    accepted_plan = outcome.plan
+    target_results = _execute_targets(
+        repo=repo,
+        head=head_sha,
+        extraction=extraction,
+        coverage=requirement_coverage,
+        plan=accepted_plan,
+        primary_identifier=primary_identifier,
+        primary_path=relative_implementation,
+        primary_source=source,
+        primary_interface=interface,
+        primary_changed_lines=changed_lines,
+        test_source=test_source,
+        image=args.image,
+        timeout=args.timeout,
+        budget=budget,
+        accepted_local_interface=interface,
+    )
+    primary_compiled = target_results[0][1]
+    executions = [
+        (identifier, verification)
+        for identifier, _compiled, verification in target_results
+    ]
+    verification, extra_witnesses = _combine_verifications(executions)
+    outcomes = _execution_outcomes(executions)
+    requirement_evidence = _requirement_evidence(
+        requirement_coverage,
+        outcomes,
+        primary_identifier=primary_identifier,
+        criterion=accepted_plan.criterion,
+    )
+    checks_complete = verification.checks_complete
+    limitations = verification.limitations
+    exit_code = 0 if all(item.exit_code == 0 for _, item in executions) else 1
+    if requirement_evidence is not None and not requirement_evidence.complete:
+        checks_complete = False
+        limitations = limitations + requirement_evidence.limitations
+        exit_code = 1
+    accepted_plan_json = _plan_to_json(accepted_plan)
     result = CheckResult(
-        head=extraction.head_sha or args.head,
+        head=head_sha,
+        base=base_sha,
         ticket=ticket,
-        mutation=mutation,
-        limitations=tuple(limitations),
+        ticket_digest=ticket_digest,
+        ticket_source="local-reviewer-file",
+        plan_source="local-model-confirmed",
+        accepted_plan_json=accepted_plan_json,
+        outcome_reason="confirmed",
+        resolved_model=outcome.resolved_model,
+        attempt_count=outcome.attempt_count,
+        mutation=verification.mutation.evidence,
+        limitations=limitations,
         checks_complete=checks_complete,
         implementation=implementation.name,
-        spec_passed=spec_passed if spec_complete else None,
-        generation_mode="replay",
+        spec_passed=verification.property_check.evidence,
+        generation_mode="live",
+        generation_usage=outcome.usage,
         elapsed_seconds=time.monotonic() - started,
+        boundary_witness=verification.witness.evidence
+        if verification.witness
+        else None,
+        extra_boundary_witnesses=extra_witnesses,
+        compiler=COMPILER_IDENTITY,
+        image=args.image,
+        plan_digest=_sha256_text(accepted_plan_json),
+        generated_digest=_sha256_text(primary_compiled.source),
+        requirement_evidence=requirement_evidence,
     )
-    return result, 0 if checks_complete and spec_passed else 1
+    return result, exit_code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -200,14 +1350,65 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--target", default="is_eligible")
     check.add_argument("--image", default=DEFAULT_IMAGE)
     check.add_argument("--timeout", type=float, default=30.0)
+    check.add_argument(
+        "--local-ticket",
+        default=None,
+        help="reviewer-owned ticket file outside evaluated checkout",
+    )
+    check.add_argument(
+        "--approved-plan",
+        default=None,
+        help="reviewer-owned approved v1 plan JSON outside evaluated checkout",
+    )
+    check.add_argument(
+        "--replay-approved-plan",
+        action="store_true",
+        help="replay --approved-plan without calling the local model",
+    )
+    check.add_argument(
+        "--local-model",
+        default=None,
+        help="explicit local Ollama model name (live local mode only)",
+    )
+    check.add_argument(
+        "--plan-cache-dir",
+        default=None,
+        help="optional plan cache directory outside the checkout (live local mode only)",
+    )
+    check.add_argument(
+        "--requirement-map",
+        default=None,
+        help="reviewer-owned clause-to-callable mapping JSON outside the checkout",
+    )
     check.add_argument("--report", required=True, help="Markdown report path")
     args = parser.parse_args(argv)
     try:
+        mode = _resolve_mode(args)
         result, exit_code = _run_check(args)
         report = render_markdown(result)
-        report_path = Path(args.report).resolve()
-        report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(report, encoding="utf-8")
+        if mode == "legacy":
+            report_path = Path(args.report).resolve()
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(report, encoding="utf-8")
+        else:
+            cwd = Path.cwd().resolve()
+            repo = _resolve_git_root(cwd)
+            protected: tuple[tuple[Path, Path], ...] = (
+                _reviewer_path_pair(args.local_ticket, base_dir=cwd),
+                _reviewer_path_pair(args.approved_plan, base_dir=cwd),
+            )
+            if getattr(args, "requirement_map", None) is not None:
+                protected = (
+                    *protected,
+                    _reviewer_path_pair(args.requirement_map, base_dir=cwd),
+                )
+            _write_local_report_atomic(
+                repo=repo,
+                raw_report=args.report,
+                content=report,
+                base_dir=cwd,
+                protected_paths=protected,
+            )
     except (
         OSError,
         ValueError,

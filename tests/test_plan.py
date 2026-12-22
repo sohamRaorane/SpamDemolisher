@@ -10,12 +10,21 @@ from pathlib import Path
 
 import pytest
 
-from src.specoracle.generate.compiler import compile_hypothesis_tests
+from src.specoracle.generate.compiler import (
+    compile_hypothesis_tests,
+    compile_plan_tests,
+)
 from src.specoracle.generate.plan import (
+    ExactExamplesPlan,
+    ExceptionPlan,
     IntegerRange,
+    IntervalPlan,
+    MultipleArgumentsPlan,
     PlanValidationError,
     StructuredTestPlan,
     TrueAtOrAbove,
+    parse_plan_json,
+    parse_plan_mapping,
 )
 from src.specoracle.extract import PublicFunction, parse_public_functions
 from src.specoracle.verify import SandboxLimits, run_sandbox
@@ -296,3 +305,220 @@ def test_generated_hypothesis_plan_replays_in_sandbox(tmp_path: Path) -> None:
     assert buggy.timed_out is False
     assert buggy.exit_code != 0, output
     assert "age=18" in output
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_type", "expected_tests", "snippets"),
+    [
+        (
+            {
+                "version": 2,
+                "target": "is_eligible",
+                "criterion": "Eligibility is true at 18",
+                "family": "exact_examples",
+                "argument": "age",
+                "examples": [
+                    {"value": 17, "expected": False},
+                    {"value": 18, "expected": True},
+                ],
+            },
+            ExactExamplesPlan,
+            ("test_is_eligible_example_0", "test_is_eligible_example_1"),
+            (
+                "import pkg.rules as _specoracle_impl",
+                "_specoracle_impl.is_eligible(age=17) is False",
+                "_specoracle_impl.is_eligible(age=18) is True",
+            ),
+        ),
+        (
+            {
+                "version": 2,
+                "target": "is_eligible",
+                "criterion": "Negative ages raise ValueError",
+                "family": "expected_exceptions",
+                "argument": "age",
+                "cases": [
+                    {"value": -1, "raises": "ValueError"},
+                    {"value": 18, "expected": True},
+                ],
+            },
+            ExceptionPlan,
+            ("test_is_eligible_case_0", "test_is_eligible_case_1"),
+            (
+                "import pkg.rules as _specoracle_impl",
+                "except ValueError:",
+                'raise AssertionError("expected ValueError")',
+            ),
+        ),
+        (
+            {
+                "version": 2,
+                "target": "is_eligible",
+                "criterion": "Eligibility is true from 18 through 65",
+                "family": "intervals",
+                "argument": "age",
+                "minimum": 0,
+                "maximum": 100,
+                "true_minimum": 18,
+                "true_maximum": 65,
+            },
+            IntervalPlan,
+            ("test_is_eligible_true_in_interval", "test_is_eligible_false_outside_interval"),
+            (
+                "import pkg.rules as _specoracle_impl",
+                "@given(age=st.one_of(st.integers(min_value=0, max_value=17), "
+                "st.integers(min_value=66, max_value=100)))",
+            ),
+        ),
+    ],
+)
+def test_v2_single_argument_families_round_trip_and_compile(
+    raw: dict[str, object],
+    expected_type: type[object],
+    expected_tests: tuple[str, ...],
+    snippets: tuple[str, ...],
+) -> None:
+    plan = parse_plan_json(json.dumps(raw))
+    assert type(plan) is expected_type
+    assert parse_plan_mapping(raw) == plan
+    compiled = compile_plan_tests(
+        plan,
+        approved_interface=APPROVED_INTERFACE,
+        module_name="pkg.rules",
+    )
+    assert compiled.expected_tests == expected_tests
+    ast.parse(compiled.source)
+    compile(compiled.source, "<generated-v2>", "exec")
+    for snippet in snippets:
+        assert snippet in compiled.source
+
+
+def test_v2_multiple_arguments_compiles_all_threshold_tests() -> None:
+    interface = parse_public_functions(
+        "def qualifies(total: int, items: int) -> bool:\n    pass\n", "impl.py"
+    )[0]
+    raw = {
+        "version": 2,
+        "target": "qualifies",
+        "criterion": "Free shipping requires total and items at thresholds",
+        "family": "multiple_arguments",
+        "arguments": [
+            {"argument": "total", "minimum": 0, "maximum": 100},
+            {"argument": "items", "minimum": 0, "maximum": 10},
+        ],
+        "assertion": {
+            "kind": "true_when_all_at_or_above",
+            "thresholds": {"total": 50, "items": 2},
+        },
+    }
+    plan = parse_plan_mapping(raw)
+    assert type(plan) is MultipleArgumentsPlan
+    compiled = compile_plan_tests(
+        plan,
+        approved_interface=interface,
+        module_name="pkg.rules",
+    )
+    assert compiled.expected_tests == (
+        "test_qualifies_true_when_all_at_or_above",
+        "test_qualifies_false_when_total_below",
+        "test_qualifies_false_when_items_below",
+    )
+    compile(compiled.source, "<generated-v2-multi>", "exec")
+    assert "@given(total=st.integers(min_value=50, max_value=100), " \
+        "items=st.integers(min_value=2, max_value=10))" in compiled.source
+    assert "max_value=49" in compiled.source
+    assert "max_value=1" in compiled.source
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda plan: plan.pop("family"), "missing family"),
+        (lambda plan: plan.update(family="unknown"), "unsupported plan family"),
+        (
+            lambda plan: (
+                plan.clear(),
+                plan.update(
+                    {
+                        "version": 2,
+                        "target": "is_eligible",
+                        "criterion": "Eligibility",
+                        "family": "expected_exceptions",
+                        "argument": "age",
+                        "cases": [{"value": -1, "raises": "os.system"}],
+                    }
+                ),
+            ),
+            "builtin Exception",
+        ),
+        (
+            lambda plan: (
+                plan.clear(),
+                plan.update(
+                    {
+                        "version": 2,
+                        "target": "is_eligible",
+                        "criterion": "Eligibility",
+                        "family": "intervals",
+                        "argument": "age",
+                        "minimum": 18,
+                        "maximum": 65,
+                        "true_minimum": 18,
+                        "true_maximum": 65,
+                    }
+                ),
+            ),
+            "outside the true interval",
+        ),
+        (
+            lambda plan: plan.update(
+                {
+                    "version": 2,
+                    "family": "exact_examples",
+                    "argument": "age",
+                    "examples": [
+                        {"value": 18, "expected": True},
+                        {"value": 18, "expected": False},
+                    ],
+                }
+            ),
+            "distinct",
+        ),
+        (
+            lambda plan: (
+                plan.clear(),
+                plan.update(
+                    {
+                        "version": 2,
+                        "target": "qualifies",
+                        "criterion": "Thresholds",
+                        "family": "multiple_arguments",
+                        "arguments": [
+                            {"argument": "total", "minimum": 50, "maximum": 100},
+                            {"argument": "items", "minimum": 0, "maximum": 10},
+                        ],
+                        "assertion": {
+                            "kind": "true_when_all_at_or_above",
+                            "thresholds": {"total": 50, "items": 2},
+                        },
+                    }
+                ),
+            ),
+            "below the threshold",
+        ),
+    ],
+)
+def test_v2_invalid_plans_are_rejected(
+    mutate: object, message: str
+) -> None:
+    plan: dict[str, object] = {
+        "version": 2,
+        "target": "is_eligible",
+        "criterion": "Eligibility",
+        "family": "exact_examples",
+        "argument": "age",
+        "examples": [{"value": 18, "expected": True}],
+    }
+    mutate(plan)  # type: ignore[operator]
+    with pytest.raises(PlanValidationError, match=message):
+        parse_plan_mapping(plan)

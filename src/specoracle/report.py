@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from .generate.cost import UsageMetrics
+from .requirements import RequirementEvidence
+from .verify.boundary_witness import BoundaryWitnessResult
 from .verify.mutation_runner import MutationReport
 
 
@@ -25,6 +27,81 @@ class CheckResult:
     generation_usage: UsageMetrics | None = None
     generation_mode: str | None = None
     elapsed_seconds: float | None = None
+    base: str | None = None
+    ticket_digest: str | None = None
+    ticket_source: str | None = None
+    plan_source: str | None = None
+    accepted_plan_json: str | None = None
+    resolved_model: str | None = None
+    outcome_reason: str | None = None
+    attempt_count: int | None = None
+    boundary_witness: BoundaryWitnessResult | None = None
+    extra_boundary_witnesses: Sequence[BoundaryWitnessResult] = ()
+    compiler: str | None = None
+    image: str | None = None
+    plan_digest: str | None = None
+    generated_digest: str | None = None
+    requirement_evidence: RequirementEvidence | None = None
+
+
+def _safe_inline(value: str) -> str:
+    """Keep single-line markdown values free of control characters and backticks."""
+    cleaned = "".join(
+        ch if ord(ch) >= 32 and ord(ch) != 127 else " " for ch in value
+    ).strip()
+    return cleaned.replace("`", "'")
+
+
+def _mutation_location(implementation: str | None, item: object) -> str:
+    target = getattr(item, "target", None) or implementation
+    line = getattr(item, "line")
+    return f"{target}:{line}" if target else f"line {line}"
+
+
+def _append_boundary_witness(
+    lines: list[str], witness: BoundaryWitnessResult, heading: str
+) -> None:
+    lines.extend(
+        [
+            "",
+            heading,
+            "",
+            f"- Outcome: `{witness.outcome.value}`",
+            f"- Target: `{_safe_inline(witness.target)}`",
+            f"- Argument: `{_safe_inline(witness.argument)}`",
+            f"- Threshold: {witness.threshold}",
+        ]
+    )
+    if not witness.cases:
+        lines.append("- No in-bounds boundary inputs were observed.")
+    for case in witness.cases:
+        initial = case.initial
+        observed_str = (
+            "unavailable"
+            if initial.observed_bool is None
+            else str(initial.observed_bool)
+        )
+        reproduced = "yes" if case.is_confirmed_mismatch else "no"
+        replay_detail = ""
+        if case.replay is not None:
+            replay_obs_str = (
+                "unavailable"
+                if case.replay.observed_bool is None
+                else str(case.replay.observed_bool)
+            )
+            replay_detail = (
+                f" (replay observed `{replay_obs_str}`, "
+                f"replay status `{case.replay.status.value}`)"
+            )
+        lines.append(
+            f"- `{_safe_inline(initial.argument)}={initial.value}`: "
+            f"expected `{initial.expected_bool}`, "
+            f"observed `{observed_str}`, "
+            f"status `{initial.status.value}`, "
+            f"replay `{case.replay_status.value}`"
+            f"{replay_detail}, "
+            f"mismatch reproduced: {reproduced}"
+        )
 
 
 def render_markdown(result: CheckResult) -> str:
@@ -87,6 +164,43 @@ def render_markdown(result: CheckResult) -> str:
         ):
             raise ValueError("usage latency and cache status are invalid")
 
+    if result.attempt_count is not None and (
+        type(result.attempt_count) is not int or result.attempt_count < 0
+    ):
+        raise ValueError("attempt_count must be a nonnegative integer")
+
+    for label, value in (
+        ("compiler", result.compiler),
+        ("image", result.image),
+        ("plan_digest", result.plan_digest),
+        ("generated_digest", result.generated_digest),
+    ):
+        if value is not None and type(value) is not str:
+            raise TypeError(f"{label} must be a string or None")
+
+    boundary_witness = result.boundary_witness
+    if (
+        boundary_witness is not None
+        and type(boundary_witness) is not BoundaryWitnessResult
+    ):
+        raise TypeError("boundary_witness must be a BoundaryWitnessResult or None")
+    raw_extra_witnesses = result.extra_boundary_witnesses
+    if isinstance(raw_extra_witnesses, (str, bytes)):
+        raise TypeError(
+            "extra_boundary_witnesses must be a sequence of BoundaryWitnessResult"
+        )
+    extra_witnesses = tuple(raw_extra_witnesses)
+    if any(type(item) is not BoundaryWitnessResult for item in extra_witnesses):
+        raise TypeError(
+            "extra_boundary_witnesses must contain BoundaryWitnessResult values"
+        )
+    requirement_evidence = result.requirement_evidence
+    if (
+        requirement_evidence is not None
+        and type(requirement_evidence) is not RequirementEvidence
+    ):
+        raise TypeError("requirement_evidence must be a RequirementEvidence or None")
+
     baseline_ok = (
         mutation is not None
         and mutation.baseline is not None
@@ -103,10 +217,23 @@ def render_markdown(result: CheckResult) -> str:
         or mutation.timeouts > 0
         or mutation.score is None
     )
-    complete = checks_complete and not unresolved and spec_passed is not None
+    all_witnesses = (
+        (boundary_witness,) if boundary_witness is not None else ()
+    ) + extra_witnesses
+    witness_complete = all(item.complete for item in all_witnesses)
+    witness_confirmed_mismatch = any(
+        item.has_confirmed_mismatch for item in all_witnesses
+    )
+    complete = (
+        checks_complete
+        and not unresolved
+        and spec_passed is not None
+        and witness_complete
+        and (requirement_evidence is None or requirement_evidence.complete)
+    )
     if not complete:
         verdict = "INCOMPLETE"
-    elif spec_passed is False:
+    elif spec_passed is False or witness_confirmed_mismatch:
         verdict = "FAIL"
     elif mutation is not None and mutation.survived:
         verdict = "WARN"
@@ -136,9 +263,14 @@ def render_markdown(result: CheckResult) -> str:
     )
     lines.extend(["## Generation usage", ""])
     if usage is None and generation_mode == "replay":
+        replay_mode = (
+            "reviewer-approved plan replay"
+            if result.plan_source == "approved-plan-replay"
+            else "committed-plan replay"
+        )
         lines.extend(
             [
-                "- Mode: committed-plan replay",
+                f"- Mode: {replay_mode}",
                 "- Provider calls: 0",
                 "- Model token usage: none",
                 "- Generation spend: $0.00",
@@ -171,6 +303,60 @@ def render_markdown(result: CheckResult) -> str:
         else f"{result.elapsed_seconds:.3f}s"
     )
     lines.extend([f"- Total elapsed: {elapsed}", ""])
+    if any(
+        value is not None
+        for value in (
+            result.base,
+            result.ticket_digest,
+            result.ticket_source,
+            result.plan_source,
+            result.resolved_model,
+            result.outcome_reason,
+            result.attempt_count,
+            result.compiler,
+            result.image,
+            result.plan_digest,
+            result.generated_digest,
+        )
+    ):
+        lines.extend(["## Provenance", ""])
+        if result.base is not None:
+            lines.append(f"- Base revision: `{_safe_inline(result.base)}`")
+        lines.append(f"- Head revision: `{_safe_inline(head)}`")
+        if result.ticket_source is not None:
+            lines.append(f"- Ticket source: `{_safe_inline(result.ticket_source)}`")
+        if result.ticket_digest is not None:
+            lines.append(f"- Ticket digest: `{_safe_inline(result.ticket_digest)}`")
+        if result.plan_source is not None:
+            lines.append(f"- Plan source: `{_safe_inline(result.plan_source)}`")
+        if result.outcome_reason is not None:
+            lines.append(f"- Plan outcome: `{_safe_inline(result.outcome_reason)}`")
+        if result.resolved_model is not None:
+            lines.append(f"- Resolved model: `{_safe_inline(result.resolved_model)}`")
+        if result.attempt_count is not None:
+            lines.append(f"- Generation attempts: {result.attempt_count}")
+        if result.compiler is not None:
+            lines.append(f"- Compiler: `{_safe_inline(result.compiler)}`")
+        if result.image is not None:
+            lines.append(f"- Image: `{_safe_inline(result.image)}`")
+        if result.plan_digest is not None:
+            lines.append(f"- Plan digest: `{_safe_inline(result.plan_digest)}`")
+        if result.generated_digest is not None:
+            lines.append(
+                f"- Generated test digest: `{_safe_inline(result.generated_digest)}`"
+            )
+        lines.append("")
+    if result.accepted_plan_json is not None:
+        lines.extend(
+            [
+                "## Accepted plan",
+                "",
+                "```json",
+                result.accepted_plan_json.strip(),
+                "```",
+                "",
+            ]
+        )
     if mutation is None:
         lines.append("Mutation evaluation was not run.")
     elif not baseline_ok:
@@ -212,11 +398,7 @@ def render_markdown(result: CheckResult) -> str:
             lines.append("No resolved mutants survived.")
         else:
             for item in survivors:
-                location = (
-                    f"{implementation}:{item.line}"
-                    if implementation
-                    else f"line {item.line}"
-                )
+                location = _mutation_location(implementation, item)
                 lines.append(
                     f"- `{location}` `{item.mutation_id}` — {item.description}"
                 )
@@ -226,17 +408,90 @@ def render_markdown(result: CheckResult) -> str:
         if errors:
             lines.extend(["", "### Unresolved mutants", ""])
             for item in errors:
-                location = (
-                    f"{implementation}:{item.line}"
-                    if implementation
-                    else f"line {item.line}"
-                )
+                location = _mutation_location(implementation, item)
                 detail = f" — {item.detail}" if item.detail else ""
                 lines.append(
                     f"- `{location}` `{item.mutation_id}`: {item.status}{detail}"
                 )
     else:
         lines.append("Mutation results are unavailable.")
+
+    if boundary_witness is not None:
+        _append_boundary_witness(lines, boundary_witness, "## Boundary observations")
+    for index, witness in enumerate(extra_witnesses, start=1):
+        _append_boundary_witness(
+            lines, witness, f"## Boundary observations (additional {index})"
+        )
+
+    if requirement_evidence is not None:
+        lines.extend(
+            [
+                "",
+                "## Requirement coverage",
+                "",
+                f"- Executed target: `{_safe_inline(requirement_evidence.executed_target)}`",
+                "- Executed targets: "
+                + (
+                    ", ".join(
+                        f"`{_safe_inline(identifier)}`"
+                        for identifier in requirement_evidence.executed_targets
+                    )
+                    if requirement_evidence.executed_targets
+                    else "none"
+                ),
+                f"- Clauses: {len(requirement_evidence.clauses)}",
+                "- Clause states: "
+                + (
+                    ", ".join(
+                        f"{state} {count}"
+                        for state, count in requirement_evidence.state_counts
+                    )
+                    if requirement_evidence.state_counts
+                    else "none"
+                ),
+                f"- Coverage complete: {'yes' if requirement_evidence.complete else 'no'}",
+                "- Unmatched changed callables: "
+                + (
+                    ", ".join(
+                        f"`{_safe_inline(identifier)}`"
+                        for identifier in requirement_evidence.unmatched_callables
+                    )
+                    if requirement_evidence.unmatched_callables
+                    else "none"
+                ),
+            ]
+        )
+        for clause in requirement_evidence.clauses:
+            lines.extend(
+                [
+                    "",
+                    f"### {_safe_inline(clause.requirement_id)}: {clause.state}",
+                    "",
+                    f"- Clause: {_safe_inline(clause.text)}",
+                    "- Linked changed callables: "
+                    + (
+                        ", ".join(
+                            f"`{_safe_inline(identifier)}`"
+                            for identifier in clause.linked
+                        )
+                        if clause.linked
+                        else "none"
+                    ),
+                    "- Missing links: "
+                    + (
+                        ", ".join(
+                            f"`{_safe_inline(identifier)}`"
+                            for identifier in clause.missing
+                        )
+                        if clause.missing
+                        else "none"
+                    ),
+                ]
+            )
+        for identifier, reason in requirement_evidence.uncertain_links:
+            lines.append(
+                f"- Uncertain link `{_safe_inline(identifier)}`: {_safe_inline(reason)}"
+            )
 
     lines.extend(["", "## Limitations", ""])
     if limitations:

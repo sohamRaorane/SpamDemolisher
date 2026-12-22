@@ -48,6 +48,7 @@ _WINDOWS_RESERVED_NAMES = {
 }
 _WINDOWS_DEVICE_SUFFIX_RE = re.compile(r"^(?:COM|LPT)(?:[1-9]|[¹²³])$")
 _WINDOWS_INVALID_COMPONENT_RE = re.compile(r'[<>"*?|]')
+_WINDOWS_SHORT_NAME_RE = re.compile(r"~[1-9](?:\.|$)", re.IGNORECASE)
 _CLEARED_PROXY_VARIABLES = (
     "HTTP_PROXY",
     "HTTPS_PROXY",
@@ -148,6 +149,8 @@ def _validate_staged_path(raw: str) -> Path:
             or _WINDOWS_DEVICE_SUFFIX_RE.fullmatch(device_name)
         ):
             raise SandboxError(f"reserved Windows device name in staged path: {part!r}")
+        if _WINDOWS_SHORT_NAME_RE.search(part):
+            raise SandboxError(f"staged path aliases an existing destination: {part!r}")
     return Path(*parts)
 
 
@@ -197,9 +200,33 @@ def _stage_files(
     source_root: Path | None,
 ) -> None:
     """Copy *files* into *stage_root* with container-readable permissions."""
+    resolved_sources = _validate_staging_request(files, source_root)
     os.chmod(stage_root, 0o755)
+    created_directories: dict[tuple[str, ...], tuple[str, ...]] = {}
+    for target, _ in resolved_sources:
+        for part_count in range(1, len(target.parts)):
+            directory_parts = target.parts[:part_count]
+            directory_key = tuple(part.casefold() for part in directory_parts)
+            if directory_key in created_directories:
+                continue
+            directory = stage_root.joinpath(*directory_parts)
+            directory.mkdir()
+            os.chmod(directory, 0o755)
+            created_directories[directory_key] = directory_parts
+        destination = stage_root / target
+        destination.touch(exist_ok=False)
+    for target, source_path in resolved_sources:
+        destination = stage_root / target
+        shutil.copyfile(source_path, destination)
+        os.chmod(destination, 0o644)
+
+
+def _validate_staging_request(
+    files: Mapping[str, Path], source_root: Path | None
+) -> list[tuple[Path, Path]]:
+    """Validate all destinations and sources without creating host files."""
     if not files:
-        return
+        return []
     if source_root is None:
         raise SandboxError("a trusted source_root is required to stage files")
     try:
@@ -213,6 +240,7 @@ def _stage_files(
 
     targets: list[Path] = []
     target_keys: list[tuple[str, ...]] = []
+    directory_spellings: dict[tuple[str, ...], tuple[str, ...]] = {}
     for raw_target in files:
         target = _validate_staged_path(raw_target)
         target_key = tuple(part.casefold() for part in target.parts)
@@ -227,46 +255,19 @@ def _stage_files(
             )
         targets.append(target)
         target_keys.append(target_key)
+        for count in range(1, len(target.parts)):
+            spelling = target.parts[:count]
+            key = tuple(part.casefold() for part in spelling)
+            prior = directory_spellings.setdefault(key, spelling)
+            if prior != spelling:
+                raise SandboxError(
+                    f"staged paths use inconsistent directory spelling: {raw_target!r}"
+                )
 
-    resolved_sources = [
+    return [
         (target, _resolve_staged_source(Path(source), Path(source_root), trusted_root))
         for target, source in zip(targets, files.values(), strict=True)
     ]
-    created_directories: dict[tuple[str, ...], tuple[str, ...]] = {}
-    for target, _ in resolved_sources:
-        for part_count in range(1, len(target.parts)):
-            directory_parts = target.parts[:part_count]
-            directory_key = tuple(part.casefold() for part in directory_parts)
-            if directory_key in created_directories:
-                if created_directories[directory_key] != directory_parts:
-                    raise SandboxError(
-                        "staged paths use inconsistent directory spelling: "
-                        f"{target.as_posix()!r}"
-                    )
-                continue
-            directory = stage_root.joinpath(*directory_parts)
-            try:
-                directory.mkdir()
-            except FileExistsError as exc:
-                raise SandboxError(
-                    f"staged path aliases an existing directory: {target.as_posix()!r}"
-                ) from exc
-            os.chmod(directory, 0o755)
-            created_directories[directory_key] = directory_parts
-
-        destination = stage_root / target
-        try:
-            with destination.open("xb"):
-                pass
-        except (FileExistsError, IsADirectoryError) as exc:
-            raise SandboxError(
-                f"staged path aliases an existing destination: {target.as_posix()!r}"
-            ) from exc
-
-    for target, source_path in resolved_sources:
-        destination = stage_root / target
-        shutil.copyfile(source_path, destination)
-        os.chmod(destination, 0o644)
 
 
 def build_docker_command(
@@ -773,6 +774,11 @@ def run_sandbox(
         not isinstance(part, str) or "\x00" in part for part in command
     ):
         raise SandboxError("command must be a non-empty sequence of strings")
+
+    # Validate all container names and the entire source set before creating
+    # the host staging directory. Invalid package paths must have no host-side
+    # filesystem effects.
+    _validate_staging_request(files or {}, source_root)
 
     stage_root = Path(tempfile.mkdtemp(prefix="specoracle-stage-")).resolve()
     try:

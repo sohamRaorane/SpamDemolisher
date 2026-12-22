@@ -1409,7 +1409,20 @@ def main(argv: list[str] | None = None) -> int:
         if image_id is not None:
             args.image = image_id
         result, exit_code = _run_check(args)
-        result = replace(result, image=requested_image, image_id=image_id)
+        if image_id is None:
+            result = replace(
+                result,
+                image=requested_image,
+                image_id=None,
+                checks_complete=False,
+                limitations=(
+                    *result.limitations,
+                    "Docker image identity could not be resolved; the run was not pinned to an immutable image ID",
+                ),
+            )
+            exit_code = 1
+        else:
+            result = replace(result, image=requested_image, image_id=image_id)
         report = render_markdown(result)
         if mode == "legacy":
             report_path = Path(args.report).resolve()

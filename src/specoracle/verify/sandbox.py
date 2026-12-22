@@ -145,7 +145,7 @@ def _resolve_docker_executable(executable: str) -> str:
 
 def _resolve_image_id(image: str, docker_executable: str = "docker") -> str | None:
     """Resolve an installed image reference to the immutable local image ID."""
-    if image.startswith("sha256:") and len(image) == 71:
+    if re.fullmatch(r"sha256:[0-9a-f]{64}", image) is not None:
         return image
     executable = _resolve_docker_executable(docker_executable)
     try:

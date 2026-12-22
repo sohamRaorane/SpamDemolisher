@@ -248,7 +248,7 @@ def test_docker_timeout_after_valid_property_preserves_evidence(tmp_path: Path):
 
     source = "def qualifies(total: int) -> bool:\n    return total >= 50\n"
     compiled = compile_plan_tests(_PLAN, approved_interface=_INTERFACE)
-    tests = "import time\n\ndef test_timeout_after_property():\n    time.sleep(10)\n"
+    tests = "import time\n\ndef test_timeout_after_property():\n    time.sleep(60)\n"
     result = run_verification(
         source=source,
         test_source=tests,

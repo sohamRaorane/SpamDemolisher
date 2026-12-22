@@ -122,6 +122,7 @@ def _mock_execution(
     monkeypatch: pytest.MonkeyPatch, *, by_target: dict[str, bool] | None = None
 ) -> list[str]:
     calls: list[str] = []
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
     by_target = by_target or {}
 
     def fake_sandbox(*args, **kwargs):

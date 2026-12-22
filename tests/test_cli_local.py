@@ -175,6 +175,7 @@ def _mock_execution(
     mutation_survived: int = 0,
 ) -> list[str]:
     calls: list[str] = []
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
 
     def fake_sandbox(*args, **kwargs) -> SandboxResult:
         calls.append("sandbox")
@@ -1316,7 +1317,7 @@ def test_local_replay_confirmed_mismatch_fails_even_when_property_passes(
     assert exec_calls == ["sandbox", "mutation", "witness"]
     assert len(captured) == 1
     assert captured[0]["source"] == _BUGGY_IMPL
-    assert captured[0]["image"] == "custom-specoracle:test"
+    assert captured[0]["image"] == "sha256:" + "a" * 64
     assert captured[0]["limits"] == SandboxLimits(timeout_seconds=17.5)
     assert captured[0]["approved_interface"].name == "qualifies"
     witness_runner = captured[0]["runner"]
@@ -1351,6 +1352,46 @@ def test_local_replay_confirmed_mismatch_fails_even_when_property_passes(
         "`total=51`: expected `True`, observed `True`, status `match`, "
         "replay `not_required`, mismatch reproduced: no"
     ) in report
+
+
+def test_unresolved_image_identity_marks_run_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(tmp_path)
+    _mock_execution(monkeypatch, spec_passed=True)
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: None)
+    monkeypatch.chdir(repo)
+    report_path = tmp_path / "unpinned-image.md"
+
+    exit_code = cli.main(
+        [
+            "check",
+            "--base",
+            base_sha,
+            "--head",
+            head_sha,
+            "--case-dir",
+            str(repo / "case"),
+            "--implementation",
+            "shipping.py",
+            "--tests",
+            "pr_tests.py",
+            "--target",
+            "qualifies",
+            "--local-ticket",
+            str(ticket_path),
+            "--approved-plan",
+            str(plan_path),
+            "--replay-approved-plan",
+            "--report",
+            str(report_path),
+        ]
+    )
+
+    report = report_path.read_text(encoding="utf-8")
+    assert exit_code == 1
+    assert "**Status:** INCOMPLETE" in report
+    assert "not pinned to an immutable image ID" in report
 
 
 def test_local_live_confirmed_mismatch_uses_accepted_plan_and_keeps_header(

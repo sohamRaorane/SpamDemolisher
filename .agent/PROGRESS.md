@@ -319,8 +319,67 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - T-009's reviewed denominator fix and T-011's merged workflow were integrated from updated `main` on this T-010 feature branch. T-009 remains passing; T-011 awaits the user-approved repository event-policy setting and a successful demo run.
 - Next: obtain genuine independent T-010 responses or keep those baselines explicitly incomplete; then finish T-012 documentation without claiming missing metrics.
 
+### 2026-12-19 23:49 - T-010 - fresh-context response collection started
+
+- Exported all 60 canonical prompts (40 model reviews and 20 visible-generation prompts), requiring 180 independent first responses. Captured three genuine GPT-6 Luna responses for the `adult_eligibility` reference review in three separate T3 threads; the recording loader validates the group and its prompt/input hashes.
+- Started two bounded Luna coordination batches for the next six prompt rows. Astra's final read-only code review is in progress. No response records are synthesized; T-010 remains `passes: false` until all required groups validate and the full Docker comparison completes.
+- The latest Docker report still records a 20/20 PR baseline (0 bug detections, 0 false positives); model metrics remain unavailable until the recordings are complete.
+
 ### 2026-12-19 23:40 - T-010 - Docker PR baseline completed; model evidence missing
 
 - Ran `python -m evals.compare --recordings evals/recordings/t10.json` with Docker available. The PR-suite baseline completed 20/20 with 0/20 bug detections and 0/20 false positives. Model review and visible-generation remain `N/A` because genuine independent-context records are absent; the report lists both missing groups. T-010 remains `passes: false`.
 - T-009's reviewed denominator fix and T-011's merged workflow were integrated from updated `main` on this T-010 feature branch. T-009 remains passing; T-011 still awaits the user-approved repository event-policy setting and a successful demo run.
 - Next: obtain genuine independent T-010 responses or keep the evaluation explicitly incomplete; then finish T-012 documentation without claiming missing metrics.
+
+### 2026-12-20 00:04 - T-010 - comparison implementation verified, live replay blocked
+
+- Completed T-010's canonical URL rejection fix and regression tests. Astra's independent review reported no findings. The strict recording loader now validates 30 model-review and 15 visible-generation attempts across 10 and 5 complete groups (45/180 required responses); all records have unique thread provenance and match exported prompt/input hashes.
+- Full suite: 298 passed, 9 skipped. Ruff, format, mypy, compileall, and diff checks passed. Focused comparison tests: 23 passed.
+- Docker Desktop's CLI still returns HTTP 500 from the Linux engine `/info` route, despite the user's restart. No new live comparison or GitHub Action acceptance could run. The current Markdown comparison artifact is from a prior Docker run before the recordings existed; do not treat its model N/A section as the latest recording summary.
+- Next: retry Docker after a healthy engine response, finish all 180 first responses without synthesized entries, rerun T-010 in Docker, request Astra's final acceptance, then proceed to T-011's approved workflow policy and T-012 results write-up. Keep T-010, T-011, and T-012 `passes: false` until their acceptance evidence exists.
+
+### 2026-12-20 00:14 - T-010 - partial model baseline recorded
+
+- Added fresh GPT-6 Luna outputs through the `delivery_distance_band` group. Current validated recordings: 48 model-review attempts (16 complete groups) and 24 visible-generation attempts (8 complete groups), 72/180 total. An offline classification of only completed model-review groups yields 8/8 labeled bugs flagged, 0/8 reference false positives, and 16/16 unanimous decisions across 8/20 completed cases; these are partial exploratory numbers, not final dataset metrics.
+- Focused comparisons (23 passed) and full suite (298 passed, 9 skipped), lint, format, mypy and compileall all pass. Astra found no issue with the latest canonical URL fix.
+- Rechecked Docker Desktop: both `/info` and `/containers/json` return HTTP 500 from the Linux engine. No Docker replay can run until Docker responds. T-010, T-011 and T-012 remain pending; do not publish partial rates as acceptance results.
+- Next: finish the remaining first responses, rerun the full comparison when Docker recovers, obtain Astra final review, then complete the GitHub Action and measured-results write-up. `artifacts/baseline-comparison.md` is still an older generated report and predates these records.
+
+### 2026-12-20 00:20 - T-010 - half of model recordings validated
+
+- Recorded 90/180 independent first responses: 60 model-review and 30 visible-generation, all strict-loader-valid across 20 and 10 complete prompt groups respectively. Partial offline model-review classification covers 10/20 cases (10/10 bugs flagged, 0/10 reference false positives, 20/20 unanimous groups); these are interim counts only.
+- Docker remains unavailable: `docker info` returns HTTP 500 from `dockerDesktopLinuxEngine`. The repository-wide suite and static checks pass as recorded above. No PR or task acceptance state has been updated.
+- Next: finish the remaining 30 prompt groups, run the complete Docker comparison after engine recovery, obtain Astra final review, and then continue T-011/T-012. Keep T-010 through T-012 false until their acceptance evidence and required workflow event policy are in place.
+
+### 2026-12-20 00:49 - T-010 - recordings complete; Docker execution still blocked
+
+- Completed the 180 genuine first responses and validated them with `load_recordings`: 120 model-review attempts across 40 groups and 60 visible-generation attempts across 20 groups, covering all 20 cases. No T-010 metrics are accepted until the full comparison completes.
+- Verification: full suite 306 passed, 1 skipped; focused comparison suite 23 passed; `ruff check src tests`, `ruff format --check src tests`, `python -m mypy src`, `python -m compileall -q src`, and `git diff --check` passed. The full-suite and focused test results were run before the final recording additions; the recording loader passed after them.
+- Docker Desktop remains unstable: `docker info` returned engine 27.0.3 once, but `docker ps` then returned HTTP 500 from `/containers/json`; the full compare also failed during Docker preflight. No cases completed. T-011 PR #8 currently reports zero check runs, and the repository event-policy setting has not been verified as enabled. T-012 remains blocked on final T-010 metrics.
+- Next: retry live T-010 comparison when Docker endpoints respond consistently; confirm the approved workflow policy and rerun PR #8; then write T-012 only from completed measured artifacts. Keep T-010, T-011 and T-012 `passes: false` until each acceptance criterion is met. Astra's independent review of the latest canonical-URL diff is pending.
+
+### 2026-12-20 00:56 - T-010/T-012 - partial metrics reported; full acceptance blocked
+
+- Following Astra's recommendation, the comparison now preserves validated offline model-review metrics when Docker preflight fails. PR tests and implementation-visible generation stay N/A, the report explicitly says INCOMPLETE, and the command exits 1. Added coverage for offline scoring, invalid recordings, and the normal complete-report path. Astra's independent review found no blockers; all 25 focused comparison tests passed.
+- The generated [baseline report](../artifacts/baseline-comparison.md) records 20/20 bugs detected, 0/20 reference false positives, 40/40 unanimous groups, 20/20 model-review cases complete, and Docker preflight failure. README now describes these as preliminary, limits the claim to this dataset, and links the report. It makes no cross-baseline claim.
+- Full suite: 300 passed, 9 skipped. Ruff check/format, mypy, compileall, strict recording validation (180/180), and diff checks passed. The comparison command exited 1 as required because Docker `/_ping` returned HTTP 500 before either sandbox baseline could execute. GitHub Actions run 50356330750 ended `startup_failure` with no jobs; PR #8 still has zero checks at its current head.
+- Next: rerun the complete comparison when Docker responds consistently; enable/verify the already-approved event policy and rerun PR #8; then replace preliminary documentation with complete measured analysis. T-010, T-011 and T-012 remain `passes: false`.
+
+### 2026-12-22 - Phase 2 complete; Phase 3 requirements increment
+
+- Phase 2 implementation finished: shared review budgets (context overflow before transport, deadlines and sandbox/mutation allowances, evidence preservation), plan reuse via `--plan-cache-dir` (outside checkout, live local only, model-revision provenance, cache-hit execution with zero inference, ticket invalidation, poisoned-entry revalidation, identity-failure handling), and provenance fields (compiler identity, image, plan digest, generated-test digest).
+- Phase 3 started: added `src/specoracle/requirements/` for exact numbered/labeled clause parsing, strict version 1 reviewer mapping, and per-clause coverage evidence; added local-only `--requirement-map` with report-aliasing protection and incomplete/nonzero results on coverage gaps; compiler now declares expected test identities consumed by the coordinator.
+- Verification: `python -m pytest -q` exited 0 with 449 passed and 10 skipped. Focused `tests/test_requirements.py tests/test_coordinator.py tests/test_cli_local.py` exited 0 with 71 passed and 1 skipped. `ruff check src tests`, `ruff format --check src tests`, `python -m mypy src` and `python -m compileall -q src` exited 0. Independent review and Docker replays are deferred at the user's request; Docker Desktop still returns HTTP 500. Package staging and new plan families remain pending.
+
+### 2026-12-22 - Phase 3 P1 follow-up - verified
+
+- Located the running Docker Desktop CLI at `%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin\docker.exe`; client and engine 29.10.2 respond, and the Phase 3 replay image is available.
+- Fixed clause-specific evidence: only a clause containing the approved plan criterion can receive execution evidence. Prevalidated all linked target snapshots, package layouts and compiled tests before sandbox execution. Preserved earlier target evidence and marked later sandbox errors incomplete. Validated all sandbox package paths and sources before creating the host staging directory.
+- Added mocked gate regressions and a real Docker mapped multi-target replay test. Full suite: `python -m pytest -q` exited 0 (473 passed, 2 skipped), including Docker-backed tests. Focused mapped Docker replay exited 0 (1 passed). Ruff check on touched files, mypy and compileall exited 0; formatting was applied to touched code/tests.
+- Independent review found no actionable findings. Existing milestone `passes` flags remain unchanged.
+
+### 2026-12-22 - T-010/T-011/T-012 evidence closeout
+
+- Replayed `python -m evals.compare --recordings evals/recordings/t10-2026-12-21-v2.json` from the integrated local review pipeline with Docker Desktop 29.10.2. Exit 0; all three baselines completed 20/20. Bug detections: PR tests 0/20, direct review 20/20, visible generation 20/20. False positives: 0/20 for all three. Model consistency: 40/40 unanimous groups for each model method.
+- T-011 manual acceptance was verified against Actions run 50843580629: completed/success, workflow_dispatch, exact checked head `fdfc55f398125a4c9468882cc09e74c36a432dff`, successful summary-publishing step. Automatic event triggering remains a repository event-policy check.
+- T-010, T-011 and T-012 now meet their task acceptance criteria; their existing task flags were set to true by the user's closeout instruction. The current comparison and evidence artifacts were refreshed and linked from README, roadmap and analysis.

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "target": "qualifies",
+  "criterion": "For nonnegative whole-unit totals, shipping is free at 50 or more and paid below 50.",
+  "input": {
+    "kind": "integer_range",
+    "argument": "total",
+    "minimum": 49,
+    "maximum": 51
+  },
+  "assertion": {
+    "kind": "true_at_or_above",
+    "argument": "total",
+    "threshold": 50
+  }
+}

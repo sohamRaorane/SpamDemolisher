@@ -212,6 +212,18 @@ python -m evals.compare --recordings evals/recordings/t10.json
 
 The command validates records against the current ticket and implementation files, runs PR tests and generated tests in the restricted Docker sandbox, and writes `artifacts/baseline-comparison.md`. Missing, stale, duplicate, malformed, or incomplete evidence is reported as incomplete; the command exits nonzero. A repeated group counts only when all three attempts complete; detection uses the majority and consistency requires all three to agree. Replaying captures needs no API key, and the report does not infer live model cost or token usage.
 
+The completed comparison uses the corrected cohort and can be replayed with:
+
+```powershell
+python -m evals.compare --recordings evals/recordings/t10-2026-12-21-v2.json
+```
+
+#### Measured result (2026-12-22)
+
+The [completed comparison artifact](artifacts/baseline-comparison.md) covers all 20 cases for all three methods: PR tests detected **0/20** labeled defects, direct model review detected **20/20**, and implementation-visible generation detected **20/20**. Each method produced **0/20** false positives. Model-review and visible-generation decisions were unanimous for **40/40** groups each. The [analysis](artifacts/phase-0-evaluation-analysis.md) explains the denominators and limits.
+
+This is a synthetic dataset of inclusive integer thresholds and strict-boundary off-by-one defects. The results do not estimate performance on other requirement types. The earlier incomplete Docker replay is retained as historical evidence in [the first corrected replay](artifacts/baseline-comparison-2026-12-21-v2.md); the successful v2 replay is [here](artifacts/baseline-comparison-2026-12-21-v2-replay.md).
+
 **Experiments worth running:**
 - Prompt variants, with and without few-shot examples.
 - Small vs large model, with cost vs detection tradeoff.

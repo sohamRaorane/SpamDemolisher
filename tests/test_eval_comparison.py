@@ -5,6 +5,7 @@ import json
 import pytest
 
 from evals import compare
+from src.specoracle.generate.plan import PlanValidationError, StructuredTestPlan
 from src.specoracle.verify.sandbox import SandboxResult
 
 
@@ -82,14 +83,26 @@ def test_load_recordings_rejects_percent_encoded_thread_aliases(tmp_path) -> Non
         _record(CASE_DIR, "model_review", BUG, attempt, _raw_review("bug"))
         for attempt in (1, 2, 3)
     ]
-    records[0]["run_url"] = "t3-thread://v2/thread/same"
-    records[1]["run_url"] = "t3-thread://v2/thread/%73ame"
-    records[2]["run_url"] = "t3-thread://v2/thread/s%61me"
+    records[0]["run_url"] = "t3-thread://v2/thread/same:thread"
+    records[1]["run_url"] = "t3-thread://v2/thread/same%3Athread"
+    records[2]["run_url"] = "t3-thread://v2/thread/same%3athread"
+    canonical_urls = [
+        compare._canonical_thread_url(record["run_url"]) for record in records
+    ]
+    assert canonical_urls[0] == canonical_urls[1] == canonical_urls[2]
     path = tmp_path / "recordings.json"
     path.write_text(json.dumps(_document(CASE_DIR, records, [])), encoding="utf-8")
 
     with pytest.raises(ValueError, match="independent T3 thread"):
         compare.load_recordings(path, [CASE_DIR])
+
+
+@pytest.mark.parametrize("path_value", ["thread/%73ame", "thread/%ZZame", "thread/%FF"])
+def test_canonical_thread_url_rejects_noncanonical_percent_encoding(
+    path_value: str,
+) -> None:
+    with pytest.raises(ValueError, match="canonical T3 thread"):
+        compare._canonical_thread_url(f"t3-thread://v2/{path_value}")
 
 
 @pytest.mark.parametrize(
@@ -433,7 +446,56 @@ def test_missing_recordings_render_incomplete_instead_of_zero_scores(
 
     assert status == 1
     assert "recordings unavailable or invalid" in report
+    assert "**Overall status:** INCOMPLETE" in report
     assert "N/A" in report
+
+
+def test_docker_preflight_failure_keeps_offline_model_review_metrics(
+    tmp_path, monkeypatch
+) -> None:
+    good_reviews = [
+        _record(CASE_DIR, "model_review", GOOD, attempt, _raw_review("correct"))
+        for attempt in (1, 2, 3)
+    ]
+    bug_reviews = [
+        _record(CASE_DIR, "model_review", BUG, attempt, _raw_review("bug"))
+        for attempt in (1, 2, 3)
+    ]
+    recordings = tmp_path / "recordings.json"
+    recordings.write_text(
+        json.dumps(_document(CASE_DIR, good_reviews + bug_reviews, [])),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        compare.golden, "_preflight", lambda *_args: "Docker unavailable"
+    )
+
+    report, status = compare.run_comparison(
+        cases_path=CASE_DIR.parent,
+        recordings_path=recordings,
+        image="unused-image",
+    )
+
+    assert status == 1
+    assert "**Overall status:** INCOMPLETE" in report
+    assert (
+        "| Model review | 1/1 (100.0%) | 0/1 (0.0%) | 2/2 (100.0%) | 1/20 |" in report
+    )
+    assert "### PR tests\n\n- Docker unavailable" in report
+    assert "### Visible generation\n\n- Docker unavailable" in report
+
+
+def test_complete_comparison_still_reports_success(monkeypatch) -> None:
+    complete = compare.BaselineSummary("baseline", 1, 1, 0, 1, 1, 1, 20, 20, ())
+    monkeypatch.setattr(compare.golden, "_preflight", lambda *_args: None)
+    monkeypatch.setattr(compare, "load_recordings", lambda *_args: ({}, {}))
+    monkeypatch.setattr(compare, "_pr_baseline", lambda *_args: complete)
+    monkeypatch.setattr(compare, "_recorded_baseline", lambda *_args: complete)
+
+    report, status = compare.run_comparison(cases_path=CASE_DIR.parent)
+
+    assert status == 0
+    assert "**Overall status:** COMPLETE" in report
 
 
 def test_export_prompts_includes_exact_hashes_and_three_attempts() -> None:
@@ -445,3 +507,55 @@ def test_export_prompts_includes_exact_hashes_and_three_attempts() -> None:
     assert all(item["attempts_required"] == 3 for item in prompts)
     assert all(len(item["prompt_sha256"]) == 64 for item in prompts)
     assert all(len(item["input_sha256"]) == 64 for item in prompts)
+
+
+def test_visible_generation_prompt_matches_below_boundary_validator_rule() -> None:
+    packet = compare.export_prompts([CASE_DIR])
+    visible_prompt = next(
+        item for item in packet["prompts"] if item["baseline"] == "visible_generation"
+    )
+    review_prompt = next(
+        item
+        for item in packet["prompts"]
+        if item["baseline"] == "model_review" and item["variant"] == GOOD
+    )
+
+    assert "minimum < threshold <= maximum" in visible_prompt["prompt"]
+    assert "minimum <= threshold" not in visible_prompt["prompt"]
+    assert "threshold=18 requires minimum <= 17" in visible_prompt["prompt"]
+    assert review_prompt["prompt"].startswith(compare._REVIEW_SYSTEM + "\n")
+    assert (
+        review_prompt["prompt_sha256"]
+        == compare._case_input(CASE_DIR, GOOD, "model_review")[1]
+    )
+
+    manifest, _ticket, fixed_plan = compare.golden._read_case(CASE_DIR)
+    base_plan = {
+        "version": 1,
+        "target": manifest["target"],
+        "criterion": fixed_plan.criterion,
+        "input": {
+            "kind": "integer_range",
+            "argument": manifest["argument"],
+            "minimum": 18,
+            "maximum": 25,
+        },
+        "assertion": {
+            "kind": "true_at_or_above",
+            "argument": manifest["argument"],
+            "threshold": 18,
+        },
+    }
+    with pytest.raises(PlanValidationError, match="below the threshold"):
+        StructuredTestPlan.from_json(json.dumps(base_plan))
+
+    valid_at_upper_bound = {
+        **base_plan,
+        "input": {**base_plan["input"], "minimum": 17, "maximum": 18},
+    }
+    parsed = StructuredTestPlan.from_json(json.dumps(valid_at_upper_bound))
+    assert (
+        parsed.input_strategy.minimum
+        < parsed.assertion.threshold
+        <= parsed.input_strategy.maximum
+    )

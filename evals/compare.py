@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote_to_bytes, urlsplit
 
 from evals import run as golden
 from src.specoracle.generate.plan import StructuredTestPlan
@@ -49,7 +49,9 @@ _GENERATION_SYSTEM = (
     "(object with kind=integer_range, argument (string), minimum (integer), "
     "maximum (integer)), and assertion (object with kind=true_at_or_above, "
     "argument (string), threshold (integer)). The input and assertion arguments "
-    "must match, and minimum <= threshold <= maximum. Do not add fields."
+    "must match, and minimum < threshold <= maximum so the range includes at "
+    "least one value below the threshold (for example, threshold=18 requires "
+    "minimum <= 17, not minimum=18). Do not add fields."
 )
 
 
@@ -110,7 +112,20 @@ def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def _canonical_thread_url(value: str) -> tuple[str, str, str]:
     parsed = urlsplit(value)
-    decoded_path = unquote(parsed.path)
+    if re.search(r"%(?![0-9a-fA-F]{2})", parsed.path):
+        raise ValueError("run_url must identify a canonical T3 thread")
+    escaped_bytes = (
+        int(value, 16) for value in re.findall(r"%([0-9a-fA-F]{2})", parsed.path)
+    )
+    if any(
+        chr(byte).isascii() and chr(byte).isalnum() or chr(byte) in "-._~"
+        for byte in escaped_bytes
+    ):
+        raise ValueError("run_url must identify a canonical T3 thread")
+    try:
+        decoded_path = unquote_to_bytes(parsed.path).decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise ValueError("run_url must identify a canonical T3 thread") from exc
     path_segments = decoded_path.split("/")
     if (
         parsed.scheme.lower() != "t3-thread"
@@ -714,8 +729,14 @@ def _ratio(numerator: int, denominator: int) -> str:
 
 
 def render_report(summaries: list[BaselineSummary]) -> str:
+    complete = all(
+        not item.incomplete and item.completed_cases == item.eligible_cases
+        for item in summaries
+    )
     lines = [
         "# T-010 baseline comparison",
+        "",
+        f"**Overall status:** {'COMPLETE' if complete else 'INCOMPLETE'}",
         "",
         "All baselines use the same hand-labeled cases. Model results are only included when their prompt and input hashes match the checked-in case files and each run has an independent provenance link. No live provider usage is inferred from saved responses.",
         "",
@@ -786,12 +807,39 @@ def run_comparison(
         recording_error = f"recordings unavailable or invalid: {exc}"
     preflight = golden._preflight(image, timeout)
     if preflight:
-        reasons = (preflight,) + ((recording_error,) if recording_error else ())
-        empty = [
-            BaselineSummary(name, 0, 0, 0, 0, 0, 0, 0, len(case_dirs), reasons)
-            for name in ("PR tests", "Model review", "Visible generation")
-        ]
-        return render_report(empty), 1
+        pr = BaselineSummary(
+            "PR tests", 0, 0, 0, 0, 0, 0, 0, len(case_dirs), (preflight,)
+        )
+        if recording_error:
+            model = BaselineSummary(
+                "Model review",
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                len(case_dirs),
+                (recording_error,),
+            )
+        else:
+            model = _recorded_baseline(
+                "Model review", model_reviews, case_dirs, image, timeout
+            )
+        visible = BaselineSummary(
+            "Visible generation",
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            len(case_dirs),
+            (preflight,),
+        )
+        return render_report([pr, model, visible]), 1
     summaries = [_pr_baseline(case_dirs, image, timeout)]
     if recording_error:
         summaries.extend(

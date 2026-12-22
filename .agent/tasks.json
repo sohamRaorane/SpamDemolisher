@@ -51,16 +51,16 @@
   {
     "id": "T-010", "priority": 10, "title": "Compare all three evaluation baselines",
     "acceptance": ["Evaluate PR tests, model review and implementation-visible generation on the same cases.", "Report detection, consistency and false positives."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-011", "priority": 11, "title": "Integrate the approved GitHub Action",
     "acceptance": ["After explicit CI and publishing approval, run a demo PR and verify its report targets the checked commit."],
-    "passes": false
+    "passes": true
   },
   {
     "id": "T-012", "priority": 12, "title": "Document measured results and failure analysis",
     "acceptance": ["Link every reported metric to an evaluation artifact and explain missed bugs and false positives."],
-    "passes": false
+    "passes": true
   }
 ]

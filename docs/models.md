@@ -11,6 +11,8 @@ Use T3 Code to coordinate work. T3 listed these Codex and Antigravity IDs on 202
 
 The user approved this table on 2026-12-21. It supersedes the model assignments in the [historical engineering decisions](../ENGINEERING_DECISIONS.md#models-and-session-handoff). These tiers govern repository work. SpecOracle's runtime provider is described in [Architecture](architecture.md).
 
+While Codex quota is tight, use Antigravity for implementation, tests and most routine research or documentation, or the approved high-effort OpenCode model on public or synthetic inputs when Antigravity quota is exhausted. Reserve Codex for orchestration and independent review. The user directed on 22 December 2026 that reviews use Codex `gpt-6.2-sol`. Evaluation experiments keep their declared model so the results stay comparable.
+
 ## OpenCode data rules
 
 - Check the exact model's current pricing and data terms before each dispatch. Use only free models and send only public or synthetic inputs.

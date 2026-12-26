@@ -17,3 +17,7 @@ SpecOracle checks a Python pull request against a ticket and evaluates the PR's 
 - The [GitHub Actions demo](../.github/workflows/specoracle-demo.yml) runs trusted workflow code against selected commits and publishes the report to the Actions summary.
 
 See [engineering decisions](../ENGINEERING_DECISIONS.md) for constraints and rationale.
+
+## Temporary adapter checks
+
+The Phase 6 verification adapters accept strict version 1 WSGI and SQLite plans. The WSGI adapter stages one named Python application and invokes it through an in-process WSGI environment; it opens no socket. The SQLite adapter creates a new database under container-local temporary storage for each call, applies bounded synthetic setup, and permits one read-only `SELECT` observation. Both execute through the same restricted Docker runner. `AdapterOutcome` reports `PASS` only after a clean sandbox exit and the adapter success marker; behavior mismatches are `FAIL`, while timeouts, cleanup errors and setup/import failures are `INCOMPLETE`.

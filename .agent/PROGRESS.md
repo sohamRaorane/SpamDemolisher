@@ -500,3 +500,10 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Generated specification tests now run alongside PR tests during mutation scoring. The age-18 inclusive-boundary mutant is killed.
 - Live no-write PR #8 dry run passed: `killed=1; survived=0; errors=0; timeouts=0; unrun=0`; evidence is `artifacts/phase-5-github-delivery-dry-run.md`.
 - Full suite passed (`750 passed, 2 skipped`); Ruff lint, touched formatting, mypy (43 files), compileall and diff check passed. Repo-wide Ruff format retains three inherited findings. No GitHub writes occurred.
+
+### 2026-12-26 - Phase 6 adapters and verification
+
+- Implemented strict WSGI and SQLite plan types, isolated sandbox runners, fail-closed PASS/FAIL/INCOMPLETE classification, and bounded adapter evidence rendering.
+- Docker acceptance passed for good and labeled-bug API/database fixtures and SQLite isolation after success and failure.
+- Full suite: `766 passed, 2 skipped`; Ruff lint, touched formatting, mypy (47 files), compileall and diff check passed. Repo-wide format check reports only the three inherited files documented in handoff.
+- Independent review remains pending; no milestone `passes`, commit or push changed.

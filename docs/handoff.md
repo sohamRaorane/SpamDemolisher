@@ -126,3 +126,19 @@ Stage 1's public-data collection and analysis are complete on `product/stage-1-p
 No PR has human annotations, the three-row rubric calibration is pending human review, and no teams were contacted. All requirement/testability judgments and team interest remain unknown. Six repositories hit the 100-result search cap, and 36/50 sample PRs are from November or December; this is an exploratory baseline, not a representative estimate or proof of need. See [Stage 1 analysis](../artifacts/stage-1/analysis.md), [collection method](research/stage-1-collection-method.md), [sample](../artifacts/stage-1/public-pr-sample.csv), and [candidate frame](../artifacts/stage-1/candidate-frame.csv).
 
 GPT-6.2-Sol medium review findings on reproduction safety, issue URL normalization/scope, category counts, frame coverage, setup-code boundaries, documentation paths/direction, and whitespace were fixed. The final independent recheck of commit `24c3efe57cb6f16cdae74b5a64ab9c1b92b82a9c` found no findings. The Stage 1 branch was pushed and fast-forwarded into `origin/main` at `4f077fc19e15ebea3c5dcce90cdab87134775563`. Verification: `python -B -m pytest -q -p no:cacheprovider tests/test_stage1_collection.py` (8 passed); CLI selection replay exited 0 and matched all 50 selected base-field rows; `--help`, `ruff check --no-cache src tests scripts/stage1_collect_public_prs.py`, `ruff format --no-cache --check src tests scripts/stage1_collect_public_prs.py` (103 files), and `git diff --check origin/main...HEAD` all exited 0. The full pytest suite was not run for this data/docs/tooling-only stage. The study is merged with recommendation **revise**; it does not establish product demand. No existing milestone `passes` field was changed.
+
+## Stage 3 status
+
+Stage 3 implementation is complete on `product/stage-3-real-python-functions`, commit `c690dac`. It adds per-callable live plan generation and evidence aggregation, realistic multi-file labeled fixtures, deterministic evaluation and repeat checking, mutation outcome denominators, and Stage 3 documentation. Stage 1's `revise` recommendation and existing milestone `passes` fields remain unchanged.
+
+Verification on 2026-12-27:
+- `python -B -m pytest -q -p no:cacheprovider --tb=short`: exit 0, 866 passed, 2 skipped in 515.55s. An earlier full run had one Git subprocess timeout; that test passed by itself (1 passed, 30 deselected), and this full rerun passed.
+- `python -B -m pytest -q -p no:cacheprovider tests/test_stage3_mutation.py tests/test_stage3_evaluation.py`: exit 0, 7 passed in 211.53s.
+- `python -B -m evals.stage3_repeat_check -- python -m evals.stage3_realistic`: exit 0, identical output across two runs.
+- `ruff check src tests evals`: exit 0.
+- `ruff format --check src tests evals`: exit 0, 190 files already formatted.
+- `python -m mypy src`: exit 0, 49 source files.
+- `python -m compileall -q src evals`: exit 0.
+- `git diff --check`: exit 0 (line-ending warnings only).
+
+A fresh GPT-6.2-Sol medium review is running. The implementation branch has not yet been pushed or merged; its PR and merge remain the final delivery step. See the Stage 3 task files for scope and acceptance detail.

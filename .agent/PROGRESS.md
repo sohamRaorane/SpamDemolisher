@@ -539,3 +539,10 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Fixed three new GPT-6.2-Sol medium findings: incomplete target execution can no longer be masked by a linked failure; report evidence now matches exact Git paths only; and multiple patch blocks for a regular-file-to-symlink type change are reconciled without losing coverage mapping for another selected file.
 - Regression coverage exercises a selected mutation timeout alongside a linked mismatch, colliding suffix paths (`shipping.py` vs `case/shipping.py`), and a committed regular-file-to-symlink change alongside a selected Python modification. Targeted regressions exited 0 (`7 passed`).
 - Full suite after these fixes and the selected-target headline correction: `python -B -m pytest -q -p no:cacheprovider --tb=short` exited 0 (`839 passed, 18 skipped in 210.35s`). Ruff lint/format, mypy (49 files), compileall, and diff check exited 0. The fresh GPT-6.2-Sol medium re-review run hit its usage limit before returning a review; no replacement model was used. The PR is open and not yet merged; no milestone `passes` field changed.
+
+### 2026-12-27 - Stage 3 implementation and verification
+
+- Implemented per-callable plan generation and evidence, realistic multi-file evaluation fixtures, deterministic repeat checking, mutation outcome accounting, and documentation on `product/stage-3-real-python-functions` (`c690dac`). Stage 1 remains `revise`; no existing milestone `passes` fields changed.
+- Full suite passed: `866 passed, 2 skipped in 515.55s`. An earlier run had one unrelated Git subprocess timeout; its isolated rerun passed. The final full rerun passed.
+- Focused Stage 3 tests passed (`7 passed in 211.53s`); evaluator repeat check was identical. Ruff lint and format (190 files), mypy (49 files), compileall, and diff check passed.
+- A fresh GPT-6.2-Sol medium review is in progress. Push, PR, and merge remain pending.

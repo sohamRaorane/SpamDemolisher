@@ -3,7 +3,7 @@
 - ID: S3-02
 - Approved spec: [Stage 3: Real Python functions](../specs/stage-3-real-python-functions.md)
 - Assigned tier: GPT-6 Luna low
-- Status: Pending
+- Status: Complete
 
 ## Goal
 
@@ -33,10 +33,12 @@ Preserve property, mutation, boundary, and failure evidence per callable and agg
 
 ## Acceptance criteria
 
-- [ ] Three or more changed public callables across multiple files have distinct evidence and plans.
-- [ ] Tests cover passing, confirmed failing, incomplete, unmatched, and unsupported target outcomes.
-- [ ] Completed siblings remain visible if a later target fails, without being mislabeled.
-- [ ] Overall status and exit code follow Stage 3 and Stage 2 precedence.
+- [x] Three or more changed public callables across multiple files have distinct evidence and plans.
+- [x] Tests cover passing, confirmed failing, incomplete, unmatched, and unsupported target outcomes.
+- [x] Completed siblings remain visible if a later target fails, without being mislabeled.
+- [x] Overall status and exit code follow Stage 3 and Stage 2 precedence.
+
+Verification: focused CLI/report/scope suite passed 75 tests with 2 skipped; Ruff lint and format passed. The final Stage 3 verification is recorded in S3-04.
 
 ## Test commands
 

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "case_id": "stage3_multi_callable",
+  "kind": "multi_callable",
+  "targets": [
+    {"path": "pricing.py", "target": "shipping_cost", "ticket": "shipping_ticket.md", "plan": "shipping_plan.json", "pr_tests": "shipping_pr_tests.py", "classification": "clean"},
+    {"path": "pricing.py", "target": "discount_rate", "ticket": "discount_ticket.md", "plan": "discount_plan.json", "pr_tests": "discount_pr_tests.py", "classification": "clean"},
+    {"path": "eligibility.py", "target": "is_eligible", "ticket": "eligibility_ticket.md", "plan": "eligibility_plan.json", "pr_tests": "eligibility_pr_tests.py", "classification": "clean"}
+  ],
+  "defects": [
+    {"implementation": "defects/shipping_off_by_one.py", "target": "shipping_cost", "label": "inclusive-boundary-off-by-one", "ticket": "shipping_ticket.md", "plan": "shipping_plan.json", "pr_tests": "shipping_pr_tests.py"},
+    {"implementation": "defects/discount_wrong_branch.py", "target": "discount_rate", "label": "wrong-branch-selection", "ticket": "discount_ticket.md", "plan": "discount_plan.json", "pr_tests": "discount_pr_tests.py"}
+  ],
+  "regression": {"implementation": "regression/prior_behavior.py", "target": "shipping_cost", "label": "previously-passing-pr-tests-regress", "ticket": "shipping_ticket.md", "plan": "shipping_plan.json", "pr_tests": "shipping_pr_tests.py"},
+  "unclear": {"ticket": "unclear_ticket.md", "expected": "not_scored"},
+  "unsupported": {"implementation": "unsupported/async_target.py", "target": "fetch_quote", "expected": "unsupported"},
+  "partial_failure": {"targets": ["shipping_cost", "discount_rate", "is_eligible"], "incomplete_target": "discount_rate", "expected": "incomplete"}
+}

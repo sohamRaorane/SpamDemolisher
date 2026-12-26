@@ -3,7 +3,7 @@
 - ID: S3-03
 - Approved spec: [Stage 3: Real Python functions](../specs/stage-3-real-python-functions.md)
 - Assigned tier: GPT-6 Luna low
-- Status: Pending
+- Status: Complete
 
 ## Goal
 
@@ -31,10 +31,12 @@ Create a deterministic committed-fixture evaluation that measures detection, fal
 
 ## Acceptance criteria
 
-- [ ] The evaluation includes good behavior, two distinct labeled defects, a regression, unclear requirements, unsupported signatures, and a multi-target partial failure.
-- [ ] One command prints detection, false alarms, coverage, and incomplete cases with denominators.
-- [ ] Replays are deterministic and tests verify all reported counts.
-- [ ] Documentation states limitations and avoids claims beyond the fixture set.
+- [x] The evaluation includes good behavior, two distinct labeled defects, a regression, unclear requirements, unsupported signatures, and a multi-target partial failure.
+- [x] One command prints detection, false alarms, coverage, and incomplete cases with denominators.
+- [x] Replays are deterministic and tests verify all reported counts.
+- [x] Documentation states limitations and avoids claims beyond the fixture set.
+
+Verification: evaluator and mutation tests passed (7 passed). The repeat-check reported identical output on two evaluator runs. Mutation results are reported per callable and incomplete runs are excluded from the score.
 
 ## Test commands
 

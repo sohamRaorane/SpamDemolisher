@@ -15,6 +15,7 @@ from decimal import Decimal
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 from .extract.changes import (
     ChangeInventory,
@@ -679,12 +680,12 @@ def _aggregate_generation_usage(usages: list[UsageMetrics]) -> UsageMetrics:
     """Report aggregate usage for every generation attempt in this review."""
     return UsageMetrics(
         input_tokens=(
-            sum(item.input_tokens for item in usages)
+            sum(cast(int, item.input_tokens) for item in usages)
             if usages and all(item.input_tokens is not None for item in usages)
             else None
         ),
         output_tokens=(
-            sum(item.output_tokens for item in usages)
+            sum(cast(int, item.output_tokens) for item in usages)
             if usages and all(item.output_tokens is not None for item in usages)
             else None
         ),
@@ -1059,10 +1060,22 @@ def _execute_targets(
             primary_changed_lines,
         )
     ] + [
-        (target.identifier, target.path, source, interface, changed_lines)
-        for target, source, interface, changed_lines in targets
+        (
+            linked_target.identifier,
+            linked_target.path,
+            maybe_source,
+            maybe_interface,
+            maybe_lines,
+        )
+        for linked_target, maybe_source, maybe_interface, maybe_lines in targets
     ]
-    for identifier, relative_path, source, interface, changed_lines in all_targets:
+    for (
+        identifier,
+        relative_path,
+        maybe_source,
+        maybe_interface,
+        maybe_changed_lines,
+    ) in all_targets:
         if generation_failures and identifier in generation_failures:
             reason = f"target generation incomplete: {generation_failures[identifier]}"
             results.append(
@@ -1077,7 +1090,11 @@ def _execute_targets(
                 )
             )
             continue
-        if source is None or interface is None or changed_lines is None:
+        if (
+            maybe_source is None
+            or maybe_interface is None
+            or maybe_changed_lines is None
+        ):
             reason = "target setup could not be completed"
             results.append(
                 (
@@ -1091,6 +1108,9 @@ def _execute_targets(
                 )
             )
             continue
+        source = maybe_source
+        interface = maybe_interface
+        changed_lines = maybe_changed_lines
         if identifier not in compiled_by_id:
             reason = "target preflight did not produce a compiled plan"
             results.append(
@@ -1388,6 +1408,8 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             eligible_paths=getattr(args, "_stage2_eligible_paths", None),
         )
         primary_compiled = target_results[0][1]
+        if primary_compiled is None:
+            raise RuntimeError("primary target did not produce compiled tests")
         executions = [
             (identifier, verification)
             for identifier, _compiled, verification in target_results
@@ -1579,8 +1601,9 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         generation_failures[primary_identifier] = outcome.disposition
     elif primary_mismatch is not None:
         generation_failures[primary_identifier] = f"unconfirmed: {primary_mismatch}"
+    assert approved_plan is not None
     accepted_plan = (
-        outcome.plan
+        cast(TestPlan, outcome.plan)
         if outcome.disposition == "success" and primary_mismatch is None
         else approved_plan
     )

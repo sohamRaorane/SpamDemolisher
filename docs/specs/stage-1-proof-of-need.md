@@ -42,13 +42,13 @@ The analysis reports denominators and missingness for every metric. It may repor
 
 ## Acceptance criteria
 
-- [ ] A reproducible candidate-frame and sample-selection procedure is documented, with 50 sampled PRs targeted across 10 repositories and at most five per repository, or an explicit evidence-backed shortfall.
-- [ ] Every sampled row links to its public PR and records the objective fields plus retrieval date; unknown/missing values remain explicit.
-- [ ] No model-generated task clarity, testability, or demand labels are included.
-- [ ] A human annotation form/rubric and instructions are provided; any unreviewed subjective fields remain unknown.
-- [ ] The report states sample denominators, missingness, limitations, objective findings, human-annotation status, team-interest status, and a proceed/revise/defer recommendation.
-- [ ] Public PR study artifacts pass schema/consistency checks and receive fresh independent GPT-6.2-Sol medium review; findings are fixed with GPT-6 Luna low where possible.
-- [ ] Stage 1 is merged only with its actual gate status recorded. No claim of validated demand without team feedback.
+- [x] A reproducible candidate-frame and sample-selection procedure is documented, with 50 sampled PRs targeted across 10 repositories and at most five per repository, or an explicit evidence-backed shortfall.
+- [x] Every sampled row links to its public PR and records the objective fields plus retrieval date; unknown/missing values remain explicit.
+- [x] No model-generated task clarity, testability, or demand labels are included.
+- [x] A human annotation form/rubric and instructions are provided; any unreviewed subjective fields remain unknown.
+- [x] The report states sample denominators, missingness, limitations, objective findings, human-annotation status, team-interest status, and a proceed/revise/defer recommendation.
+- [x] Public PR study artifacts pass schema/consistency checks and received fresh independent GPT-6.2-Sol medium review; findings were fixed with GPT-6 Luna low.
+- [x] Stage 1 is merged only with its actual gate status recorded. No claim of validated demand without team feedback.
 
 ## Approval status
 

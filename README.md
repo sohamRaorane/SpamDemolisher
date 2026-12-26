@@ -229,6 +229,17 @@ python -m evals.run
 
 The command requires 20–30 case folders and runs each checked-in plan against its reference and labeled buggy implementation in the restricted sandbox. It also verifies that each weak PR suite passes its labeled bug and evaluates comparison mutants against the reference's declared full source-line scope. It writes `artifacts/golden-evaluation.md`, prints all six metrics with numerators and denominators, and lists incomplete runs. Replay reports zero model calls, tokens, and spend; it does not measure live generation cost. The initial dataset covers integer inclusive thresholds and strict-boundary off-by-one defects, so its rates do not represent general ticket interpretation.
 
+### Run the Stage 3 callable evaluation
+
+Build the sandbox image if needed, then run the deterministic saved-plan replay:
+
+```powershell
+docker build -f evals/cases/boundary_eligibility/Dockerfile -t specoracle-boundary-eligibility:latest .
+python -m evals.stage3_realistic
+```
+
+This synthetic fixture set checks three supported callables across two files, two labeled defects, a regression, unclear and unsupported cases, and a partial target failure. Counts are limited to these fixtures and are not estimates of general PR performance.
+
 ### Compare the three baselines
 
 T-010 compares the PR suite, ticket-based model review, and implementation-visible generated tests over the same cases. Export exact prompts and input hashes first:

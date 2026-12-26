@@ -1,0 +1,1 @@
+{"version":1,"target":"shipping_cost","criterion":"A parcel requires paid shipping above 5 kg.","input":{"kind":"integer_range","argument":"weight_kg","minimum":0,"maximum":20},"assertion":{"kind":"true_at_or_above","argument":"weight_kg","threshold":6}}

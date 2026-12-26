@@ -1,0 +1,1 @@
+{"version":1,"target":"discount_rate","criterion":"Orders at 5000 cents or more receive a discount.","input":{"kind":"integer_range","argument":"total_cents","minimum":0,"maximum":20000},"assertion":{"kind":"true_at_or_above","argument":"total_cents","threshold":5000}}

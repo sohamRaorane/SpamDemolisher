@@ -109,25 +109,36 @@ jobs:
             echo "SpecOracle did not produce a report." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          python - "$HEAD_SHA" artifacts/t11-demo.md "$GITHUB_STEP_SUMMARY" <<'PY'
+          python - "$HEAD_SHA" artifacts/t11-demo.md "$GITHUB_STEP_SUMMARY" "$check_status" <<'PY'
           import html
           import pathlib
           import sys
 
-          expected_head, report_name, summary_name = sys.argv[1:]
+          expected_head, report_name, summary_name, check_status_text = sys.argv[1:]
+          check_status = int(check_status_text)
           report = pathlib.Path(report_name).read_text(encoding="utf-8")
           lines = report.splitlines()
           expected_revision = f"**Checked revision:** `{expected_head.lower()}`"
-          valid_statuses = {"**Status:** PASS", "**Status:** WARN", "**Status:** FAIL", "**Status:** INCOMPLETE"}
+          expected_exit_codes = {
+              "**Status:** PASS": 0,
+              "**Status:** WARN": 2,
+              "**Status:** FAIL": 1,
+              "**Status:** INCOMPLETE": 1,
+              "**Status:** NOT CHECKED": 2,
+          }
           if (
               len(lines) < 4
               or lines[0] != "# SpecOracle check report"
-              or lines[2] not in valid_statuses
+              or lines[2] not in expected_exit_codes
               or lines[3] != expected_revision
+              or expected_exit_codes.get(lines[2]) != check_status
           ):
-              print("The report header does not identify the requested head SHA.", file=sys.stderr)
+              print(
+                  "The report status, exit code, or checked revision is invalid.",
+                  file=sys.stderr,
+              )
               pathlib.Path(summary_name).write_text(
-                  "SpecOracle report rejected: checked revision header did not match.\n",
+                  "SpecOracle report rejected: status, exit code, or checked revision did not match.\n",
                   encoding="utf-8",
               )
               raise SystemExit(1)
@@ -137,4 +148,8 @@ jobs:
               summary.write(html.escape(report))
               summary.write("\n</pre>\n")
           PY
+          if [ "$check_status" -eq 2 ]; then
+            echo "SpecOracle completed without a PR-wide PASS; review the report above." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           exit "$check_status"

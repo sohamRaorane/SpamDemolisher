@@ -12,6 +12,7 @@ import pytest
 from src.specoracle import cli
 from src.specoracle.generate.plan import StructuredTestPlan
 from src.specoracle.generate.provider import ProviderError, ProviderResponse
+from src.specoracle.harness.coordinator import StageResult, VerificationResult
 from src.specoracle.verify.boundary_witness import (
     BoundaryObservation,
     BoundaryWitnessCase,
@@ -295,7 +296,7 @@ def test_local_live_allowlisted_request_ignores_conflicts_and_records_provenance
         ]
     )
 
-    assert exit_code == 0
+    assert exit_code == 2
     assert exec_calls == ["sandbox", "mutation", "witness"]
     assert created_models == ["qwen3:4b"]
     assert len(captured) == 1
@@ -318,11 +319,12 @@ def test_local_live_allowlisted_request_ignores_conflicts_and_records_provenance
 
     report = report_path.read_text(encoding="utf-8")
     lines = report.splitlines()
-    assert lines[:4] == [
+    assert lines[:5] == [
         "# SpecOracle check report",
         "",
-        "**Status:** PASS",
+        "**Status:** WARN",
         f"**Checked revision:** `{head_sha}`",
+        "**Target status:** PASS",
     ]
     expected_digest = f"sha256:{hashlib.sha256(_TICKET.encode('utf-8')).hexdigest()}"
     assert base_sha in report
@@ -491,7 +493,7 @@ def test_local_live_accepts_narrower_sampling_bounds_within_approved_plan(
         ]
     )
 
-    assert exit_code == 0
+    assert exit_code == 2
     assert exec_calls == ["sandbox", "mutation", "witness"]
     accepted = json.loads(_extract_json_block(report_path.read_text(encoding="utf-8")))
     assert accepted["input"]["minimum"] == 10
@@ -593,10 +595,10 @@ def test_replay_approved_plan_makes_no_model_call_and_reuses_saved_plan(
         ]
     )
 
-    assert exit_code == 0
+    assert exit_code == 2
     assert exec_calls == ["sandbox", "mutation", "witness"]
     report = report_path.read_text(encoding="utf-8")
-    assert "**Status:** PASS" in report
+    assert "**Status:** WARN" in report
     assert "Mode: reviewer-approved plan replay" in report
     assert "Provider calls: 0" in report
     assert "Plan source: `approved-plan-replay`" in report
@@ -687,7 +689,7 @@ def test_reviewer_files_must_be_outside_checkout_and_regular_utf8(
                 str(report_path),
             ]
         )
-        == 2
+        == 1
     )
 
     # Directory instead of regular file
@@ -708,7 +710,7 @@ def test_reviewer_files_must_be_outside_checkout_and_regular_utf8(
                 str(report_path),
             ]
         )
-        == 2
+        == 1
     )
 
     # Invalid UTF-8
@@ -731,7 +733,7 @@ def test_reviewer_files_must_be_outside_checkout_and_regular_utf8(
                 str(report_path),
             ]
         )
-        == 2
+        == 1
     )
 
     # Oversized ticket
@@ -754,7 +756,7 @@ def test_reviewer_files_must_be_outside_checkout_and_regular_utf8(
                 str(report_path),
             ]
         )
-        == 2
+        == 1
     )
 
 
@@ -799,9 +801,10 @@ def test_local_mode_from_subdirectory_rejects_parent_tracked_reviewer_file(
         ]
     )
 
-    assert exit_code == 2
+    assert exit_code == 1
     assert exec_calls == []
-    assert not report_path.exists()
+    assert report_path.exists()
+    assert "**Status:** INCOMPLETE" in report_path.read_text(encoding="utf-8")
 
     # Valid outside files still succeed when invoked from a subdirectory.
     ok_exit = cli.main(
@@ -828,7 +831,7 @@ def test_local_mode_from_subdirectory_rejects_parent_tracked_reviewer_file(
             str(report_path),
         ]
     )
-    assert ok_exit == 0
+    assert ok_exit == 2
     assert exec_calls == ["sandbox", "mutation", "witness"]
 
 
@@ -858,7 +861,7 @@ def test_local_mode_outside_git_repo_rejected(
         ]
     )
 
-    assert exit_code == 2
+    assert exit_code == 1
     assert not report_path.exists()
 
 
@@ -903,7 +906,7 @@ def test_reviewer_file_rejects_symlinks_in_both_directions(
                 str(report_path),
             ]
         )
-        == 2
+        == 1
     )
 
     # Direction 2: lexical path outside checkout pointing inside.
@@ -932,7 +935,7 @@ def test_reviewer_file_rejects_symlinks_in_both_directions(
                 str(report_path),
             ]
         )
-        == 2
+        == 1
     )
 
 
@@ -985,7 +988,7 @@ def test_local_mode_rejects_report_aliasing_before_inference(
                 str(bad_report),
             ]
         )
-        assert exit_code == 2
+        assert exit_code == 1
 
     assert provider_calls == 0
     assert exec_calls == []
@@ -1059,7 +1062,7 @@ def test_local_mode_rejects_report_symlink_redirection_before_inference(
                 str(bad_report),
             ]
         )
-        assert exit_code == 2
+        assert exit_code == 1
 
     assert provider_calls == 0
     assert ticket_path.read_bytes() == original_ticket
@@ -1165,7 +1168,7 @@ def test_local_mode_rejects_report_hardlink_alias_before_inference(
         ]
     )
 
-    assert exit_code == 2
+    assert exit_code == 1
     assert provider_calls == 0
     assert ticket_path.read_bytes() == original_ticket
 
@@ -1206,14 +1209,15 @@ def test_legacy_mode_identifies_head_ticket_and_plan_as_pr_controlled(
         ]
     )
 
-    assert exit_code == 0
+    assert exit_code == 2
     assert exec_calls == ["sandbox", "mutation"]
     report = report_path.read_text(encoding="utf-8")
-    assert report.splitlines()[:4] == [
+    assert report.splitlines()[:5] == [
         "# SpecOracle check report",
         "",
-        "**Status:** PASS",
+        "**Status:** WARN",
         f"**Checked revision:** `{head_sha}`",
+        "**Target status:** PASS",
     ]
     assert "- Ticket source: `pr-controlled-head-commit`" in report
     assert "- Plan source: `pr-controlled-head-commit`" in report
@@ -1328,11 +1332,12 @@ def test_local_replay_confirmed_mismatch_fails_even_when_property_passes(
     assert exec_calls == ["sandbox", "mutation", "witness", "sandbox"]
 
     report = report_path.read_text(encoding="utf-8")
-    assert report.splitlines()[:4] == [
+    assert report.splitlines()[:5] == [
         "# SpecOracle check report",
         "",
         "**Status:** FAIL",
         f"**Checked revision:** `{head_sha}`",
+        "**Target status:** FAIL",
     ]
     assert "Checks complete: **yes**" in report
     assert "Specification tests: **passed**" in report
@@ -1497,11 +1502,12 @@ def test_local_live_confirmed_mismatch_uses_accepted_plan_and_keeps_header(
     assert captured_plans[0].input_strategy.minimum == 49
     assert captured_plans[0].input_strategy.maximum == 51
     report = report_path.read_text(encoding="utf-8")
-    assert report.splitlines()[:4] == [
+    assert report.splitlines()[:5] == [
         "# SpecOracle check report",
         "",
         "**Status:** FAIL",
         f"**Checked revision:** `{head_sha}`",
+        "**Target status:** FAIL",
     ]
     assert "mismatch reproduced: yes" in report
 
@@ -1541,14 +1547,15 @@ def test_local_replay_agreed_witness_preserves_surviving_mutant_warn(
         ]
     )
 
-    assert exit_code == 0
+    assert exit_code == 2
     assert exec_calls == ["sandbox", "mutation", "witness"]
     report = report_path.read_text(encoding="utf-8")
-    assert report.splitlines()[:4] == [
+    assert report.splitlines()[:5] == [
         "# SpecOracle check report",
         "",
         "**Status:** WARN",
         f"**Checked revision:** `{head_sha}`",
+        "**Target status:** WARN",
     ]
     assert "- Outcome: `agreed`" in report
     assert "- Survived: 1" in report
@@ -1594,11 +1601,12 @@ def test_local_replay_witness_sandbox_error_preserves_evidence_and_hides_raw_tex
     assert exit_code == 1
     assert exec_calls == ["sandbox", "mutation", "witness"]
     report = report_path.read_text(encoding="utf-8")
-    assert report.splitlines()[:4] == [
+    assert report.splitlines()[:5] == [
         "# SpecOracle check report",
         "",
         "**Status:** INCOMPLETE",
         f"**Checked revision:** `{head_sha}`",
+        "**Target status:** INCOMPLETE",
     ]
     assert "Specification tests: **passed**" in report
     assert "- Score: 100.0% (killed / (killed + survived))" in report
@@ -1691,11 +1699,12 @@ def test_local_replay_unstable_replay_is_incomplete_and_omits_raw_diagnostics(
     assert exit_code == 1
     assert exec_calls == ["sandbox", "mutation", "witness"]
     report = report_path.read_text(encoding="utf-8")
-    assert report.splitlines()[:4] == [
+    assert report.splitlines()[:5] == [
         "# SpecOracle check report",
         "",
         "**Status:** INCOMPLETE",
         f"**Checked revision:** `{head_sha}`",
+        "**Target status:** INCOMPLETE",
     ]
     assert "Specification tests: **passed**" in report
     assert "- Score: 100.0% (killed / (killed + survived))" in report
@@ -1871,7 +1880,7 @@ def test_local_live_cache_hit_skips_inference_and_still_executes(
         )
     )
 
-    assert (first_exit, second_exit) == (0, 0)
+    assert (first_exit, second_exit) == (2, 2)
     assert state["calls"] == 1
     assert state["identities"] == 2
     assert exec_calls == ["sandbox", "mutation", "witness"] * 2
@@ -1933,13 +1942,13 @@ def test_local_live_cache_hit_replays_with_real_docker(
         command.extend(["--image", image_name])
         exits.append(cli.main(command))
 
-    assert exits == [0, 0]
+    assert exits == [2, 2]
     assert state["calls"] == 1
     first = reports[0].read_text(encoding="utf-8")
     second = reports[1].read_text(encoding="utf-8")
     assert "Cache: miss" in first
     assert "Cache: hit" in second
-    assert "**Status:** PASS" in second
+    assert "**Status:** WARN" in second
     assert "- Docker image ID: `sha256:" in second
     assert "`property`: `complete`" in second
     assert "`mutation`: `complete`" in second
@@ -1980,7 +1989,7 @@ def test_local_live_cache_invalidated_when_ticket_changes(
                 cache_dir=cache_dir,
             )
         )
-        == 0
+        == 2
     )
     ticket_path.write_text(
         _TICKET + "\nOrders are reviewed within 2 days.\n", encoding="utf-8"
@@ -1997,7 +2006,7 @@ def test_local_live_cache_invalidated_when_ticket_changes(
                 cache_dir=cache_dir,
             )
         )
-        == 0
+        == 2
     )
 
     assert state["calls"] == 2
@@ -2026,7 +2035,7 @@ def test_local_live_revalidates_poisoned_cache_entry(
                 cache_dir=cache_dir,
             )
         )
-        == 0
+        == 2
     )
     repo_cache_dir = cli._repository_cache_directory(repo, cache_dir)
     entries = list(repo_cache_dir.glob("*.json"))
@@ -2050,7 +2059,7 @@ def test_local_live_revalidates_poisoned_cache_entry(
                 cache_dir=cache_dir,
             )
         )
-        == 0
+        == 2
     )
 
     assert state["calls"] == 2
@@ -2077,7 +2086,7 @@ def test_local_live_rejects_plan_cache_inside_checkout(
         )
     )
 
-    assert exit_code == 2
+    assert exit_code == 1
     assert state["calls"] == 0
     assert exec_calls == []
     assert not (repo / "plan-cache").exists()
@@ -2211,13 +2220,188 @@ def test_local_replay_requirement_map_links_clause_and_completes(
         )
     )
 
-    assert exit_code == 0
+    assert exit_code == 2
     report = report_path.read_text(encoding="utf-8")
-    assert "**Status:** PASS" in report
+    assert "**Status:** WARN" in report
     assert "## Requirement coverage" in report
     assert "Coverage complete: yes" in report
     assert "### R1: executed" in report
     assert "Linked changed callables: `case/shipping.py::qualifies`" in report
+
+
+def test_local_replay_does_not_execute_ineligible_linked_configuration_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path, head_impl=_CORRECTED_IMPL
+    )
+    _write_numbered_ticket(
+        ticket_path, "shipping is free at 50 or more and paid below 50"
+    )
+    setup = repo / "setup.py"
+    setup.write_text(
+        "def qualifies(total: int) -> bool:\n    return False\n", encoding="utf-8"
+    )
+    _git(repo, "add", "setup.py")
+    _git(repo, "commit", "-m", "add configuration target")
+    head_sha = _git(repo, "rev-parse", "HEAD")
+    map_path = _requirement_map(
+        [
+            {
+                "requirement_id": "R1",
+                "path": "case/shipping.py",
+                "qualified_name": "qualifies",
+            },
+            {
+                "requirement_id": "R1",
+                "path": "setup.py",
+                "qualified_name": "qualifies",
+            },
+        ],
+        ticket_path.parent,
+    )
+    calls = _mock_execution(monkeypatch, spec_passed=True)
+    executed_paths: list[str] = []
+    original_verify = cli._verify_one_target
+
+    def trace_verify(**kwargs):
+        executed_paths.append(kwargs["relative_path"])
+        return original_verify(**kwargs)
+
+    monkeypatch.setattr(cli, "_verify_one_target", trace_verify)
+    monkeypatch.chdir(repo)
+    report_path = tmp_path / "ineligible-linked-target.md"
+
+    exit_code = cli.main(
+        _replay_command(
+            repo=repo,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            ticket_path=ticket_path,
+            plan_path=plan_path,
+            report_path=report_path,
+            extra=("--requirement-map", str(map_path)),
+        )
+    )
+
+    assert exit_code == 1
+    assert executed_paths == ["case/shipping.py"]
+    assert calls == ["sandbox", "mutation", "witness"]
+    report = report_path.read_text(encoding="utf-8")
+    assert "**Status:** INCOMPLETE" in report
+    assert "### R1: partial" in report
+    assert "setup.py::qualifies" in report
+
+
+@pytest.mark.parametrize("selected_incomplete", [False, True])
+def test_linked_target_failure_is_reported_on_linked_path_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    selected_incomplete: bool,
+) -> None:
+    repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path, head_impl=_CORRECTED_IMPL
+    )
+    _write_numbered_ticket(
+        ticket_path, "shipping is free at 50 or more and paid below 50"
+    )
+    other = repo / "case/other.py"
+    other.write_text(
+        "def qualifies(total: int) -> bool:\n    return total >= 100\n",
+        encoding="utf-8",
+    )
+    root_shipping = repo / "shipping.py"
+    root_shipping.write_text(
+        "def unrelated(total: int) -> int:\n    return total\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "case/other.py", "shipping.py")
+    _git(repo, "commit", "-m", "add linked implementation")
+    head_sha = _git(repo, "rev-parse", "HEAD")
+    map_path = _requirement_map(
+        [
+            {
+                "requirement_id": "R1",
+                "path": "case/shipping.py",
+                "qualified_name": "qualifies",
+            },
+            {
+                "requirement_id": "R1",
+                "path": "case/other.py",
+                "qualified_name": "qualifies",
+            },
+        ],
+        ticket_path.parent,
+    )
+    baseline = MutationReport(
+        SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+        None,
+        (),
+        0,
+        1.0,
+    )
+    mismatch = BoundaryObservation(
+        "total", 50, True, ObservationStatus.MISMATCH, observed_bool=False
+    )
+    mismatch_witness = BoundaryWitnessResult(
+        "qualifies",
+        "total",
+        50,
+        0,
+        1000,
+        (BoundaryWitnessCase(mismatch, ReplayStatus.CONFIRMED, mismatch),),
+    )
+    passing_witness = _agreed_witness()
+
+    def fake_verification(**kwargs) -> VerificationResult:
+        failed = "return total >= 100" in kwargs["source"]
+        if selected_incomplete and not failed:
+            return VerificationResult(
+                StageResult(True, True),
+                StageResult(None, False, ("simulated mutation timeout",)),
+                StageResult(passing_witness, True),
+            )
+        witness = mismatch_witness if failed else passing_witness
+        return VerificationResult(
+            StageResult(True, True),
+            StageResult(baseline, True),
+            StageResult(witness, True),
+        )
+
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
+    monkeypatch.setattr(cli, "run_verification", fake_verification)
+    monkeypatch.chdir(repo)
+    report_path = tmp_path / "linked-target-failure.md"
+
+    exit_code = cli.main(
+        _replay_command(
+            repo=repo,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            ticket_path=ticket_path,
+            plan_path=plan_path,
+            report_path=report_path,
+            extra=("--requirement-map", str(map_path)),
+        )
+    )
+
+    assert exit_code == 1
+    report = report_path.read_text(encoding="utf-8")
+    if selected_incomplete:
+        assert "**Status:** INCOMPLETE" in report
+        assert "target incomplete (qualifies) | covered" in report
+    else:
+        assert "**Status:** FAIL" in report
+        assert "target pass (qualifies) | covered" in report
+    assert "target fail (qualifies) | not assessed" in report
+    root_shipping_row = next(
+        line
+        for line in report.splitlines()
+        if "<code>&quot;shipping.py&quot;</code>" in line
+    )
+    assert "| unverified |" in root_shipping_row
+    assert "case/shipping.py" in report
+    assert "case/other.py" in report
 
 
 def test_local_replay_requirement_map_marks_unexecuted_clause_incomplete(
@@ -2356,10 +2540,9 @@ def test_local_replay_requirement_map_inside_checkout_is_rejected(
         )
     )
 
-    assert exit_code == 2
-    assert "must be outside" in capsys.readouterr().err
+    assert exit_code == 1
+    assert "**Status:** INCOMPLETE" in report_path.read_text(encoding="utf-8")
     assert exec_calls == []
-    assert not report_path.exists()
 
 
 def test_requirement_map_without_local_ticket_and_plan_is_rejected(

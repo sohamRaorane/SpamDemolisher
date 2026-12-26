@@ -4,6 +4,12 @@
 
 The user's product vision and roadmap for future threads is [product-vision-and-roadmap.md](specs/product-vision-and-roadmap.md). It defines the intended end product and its stages 0–7. Keep that numbering separate from older implementation-phase numbering, and do not present planned universal PR support, paid product, or Java/Spring Boot support as implemented. New threads should read this product direction before planning work.
 
+## Stage 2 status
+
+Stage 2 implementation is on `product/stage-2-any-pull-request`, based on the current `origin/main` at branch creation. It adds committed Git change inventory and deterministic classification, `specoracle scope`, and normal-check PR-wide coverage/status aggregation with protected report output. The approved Stage 2 spec is [Any pull request](specs/stage-2-any-pull-request.md); task records are [S2-01](tasks/stage-2-s2-01-inventory-and-classifier.md), [S2-02](tasks/stage-2-s2-02-scope-command.md), [S2-03](tasks/stage-2-s2-03-check-integration.md), and [S2-04](tasks/stage-2-s2-04-verification-and-handoff.md). Stage 1 remains `revise`; no existing milestone `passes` field was changed.
+
+Verification on 2026-12-26: `python -m pytest -q -p no:cacheprovider --tb=short` exited 0 (`837 passed, 18 skipped in 103.20s`); focused regressions for the final three review findings exited 0 (`7 passed`); `ruff check src tests`, `ruff format --check src tests` (`108 files already formatted`), `python -m mypy src` (`49 source files`), `python -m compileall -q src`, and `git diff --check` all exited 0. The embedded workflow report validator compiled successfully. GPT-6.2-Sol medium findings about incomplete-execution precedence, exact path evidence attribution, and Git type-change patch accounting are fixed. A fresh independent re-review is pending. The branch is locally committed and awaits review before push; no PR or merge has been created.
+
 ## Phase 5 status
 
 Phase 5 scope was approved by the user on 2026-12-24 for the existing [demo PR #8](https://github.com/sohamRaorane/SpamDemolisher/pull/8), with live refs read at run time and minimal GitHub write capability limited to the trusted publisher. The approved spec is [p5-github-review-delivery.md](specs/p5-github-review-delivery.md); tasks are [P5-01](tasks/p5-01-job-lifecycle.md), [P5-02](tasks/p5-02-trusted-github-boundary.md), and [P5-03](tasks/p5-03-demo-gate.md).

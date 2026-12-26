@@ -36,7 +36,7 @@ def test_cli_runner_scrubs_credentials_and_checks_report_identity(
             "- Errors: 0\n- Timeouts: 0\n- Unrun: 0\n",
             encoding="utf-8",
         )
-        return SimpleNamespace(returncode=0)
+        return SimpleNamespace(returncode=2)
 
     monkeypatch.setattr("specoracle.delivery.cli_runner.subprocess.run", fake_run)
     evaluator = CliReviewEvaluator(
@@ -330,7 +330,7 @@ def test_cli_runner_sets_last_report_promoted_only_after_valid_atomic_replace(
             "- Killed: 0\n- Survived: 1\n- Errors: 0\n- Timeouts: 0\n- Unrun: 0\n",
             encoding="utf-8",
         )
-        return SimpleNamespace(returncode=0)
+        return SimpleNamespace(returncode=2)
 
     monkeypatch.setattr("specoracle.delivery.cli_runner.subprocess.run", ok_run)
     evaluator = CliReviewEvaluator(

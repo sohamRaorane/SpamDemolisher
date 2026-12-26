@@ -83,6 +83,39 @@ Out of scope for the MVP:
 - Dashboards, auth, multi-user SaaS.
 - Fine-tuning or agent frameworks. Write the plain loop yourself.
 
+## Pull request scope and status
+
+Use `specoracle scope` to inventory every committed path between the merge base
+and the requested head without running repository code, tests, Docker, or a
+model:
+
+```bash
+specoracle scope --base main --head my-branch --report artifacts/scope.md
+```
+
+The scope report is always `NOT CHECKED` for behavior. A normal
+`specoracle check` also records that inventory before it starts Docker or
+test-plan generation. Its top-level status describes the whole pull request, while
+`Target status` describes the selected Python callable:
+
+- `PASS` (exit 0): the eligible changed Python implementation passed and every
+  changed hunk is accounted for inside that callable, with no other changed
+  endpoint left unverified.
+- `FAIL` (exit 1): completed evidence for an eligible changed target confirms
+  a mismatch.
+- `WARN` (exit 2): target evidence is usable, but another changed path, callable,
+  or hunk remains unverified. Documentation, assets, tests, configuration,
+  unsupported languages, and unknown paths are visible and block a PR-wide
+  `PASS`.
+- `INCOMPLETE` (exit 1): inventory, target selection, required execution, or
+  report safety could not be established.
+- `NOT CHECKED` (exit 2): no eligible changed production Python target exists.
+
+Reports are written atomically only after their destinations are checked
+against Git metadata, tracked files, and reviewer inputs. Paths and ticket text
+are rendered as inert report content. Stage 2 does not run non-Python changes
+or infer safety from their file names.
+
 ## 6. Tech stack
 
 | Area | Choice | Why |

@@ -1895,10 +1895,12 @@ def test_local_live_cache_hit_skips_inference_and_still_executes(
     assert "- Generated test digest: `sha256:" in second_text
 
 
-def _add_linked_live_callable(repo: Path, ticket_path: Path) -> tuple[str, Path]:
+def _add_linked_live_callable(
+    repo: Path, ticket_path: Path, *, target: str = "qualifies"
+) -> tuple[str, Path]:
     other = repo / "case/other.py"
     other.write_text(
-        "def qualifies(total: int) -> bool:\n"
+        f"def {target}(total: int) -> bool:\n"
         '    """Linked callable interface marker only."""\n'
         "    implementation_body_marker = 'BODY_MUST_NOT_LEAK'\n"
         "    return total >= 50\n",
@@ -1917,12 +1919,169 @@ def _add_linked_live_callable(repo: Path, ticket_path: Path) -> tuple[str, Path]
             {
                 "requirement_id": "R1",
                 "path": "case/other.py",
-                "qualified_name": "qualifies",
+                "qualified_name": target,
             },
         ],
         ticket_path.parent,
     )
     return head_sha, map_path
+
+
+def test_local_live_different_name_targets_get_budget_and_distinct_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base_sha, _head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path, head_impl=_CORRECTED_IMPL
+    )
+    _write_numbered_ticket(
+        ticket_path, "shipping is free at 50 or more and paid below 50"
+    )
+    head_sha, map_path = _add_linked_live_callable(
+        repo, ticket_path, target="other_qualifies"
+    )
+    inference_starts: list[float] = []
+    generated_targets: list[str] = []
+
+    class BudgetCheckingProvider:
+        model = "qwen3:4b"
+
+        def __init__(self, model: str = "qwen3:4b") -> None:
+            self.model = model
+            self.budget = None
+
+        def complete_metered(
+            self, _system_prompt: str, user_json: str
+        ) -> ProviderResponse:
+            assert self.budget is not None
+            inference_starts.append(self.budget.start_inference(30.0))
+            interface_name = json.loads(user_json)["interface"]["name"]
+            generated_targets.append(interface_name)
+            plan = dict(_APPROVED_PLAN_DICT)
+            plan["target"] = interface_name
+            return ProviderResponse(json.dumps(plan), 4, 2, 0.2, "qwen3:4b")
+
+        def __call__(self, *_args) -> str:
+            raise AssertionError("complete_metered should be called")
+
+    monkeypatch.setattr(cli, "OllamaProvider", BudgetCheckingProvider)
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
+    verified_targets: list[str] = []
+
+    def fake_verification(**kwargs) -> VerificationResult:
+        verified_targets.append(kwargs["plan"].target)
+        witness = _agreed_witness(target=kwargs["plan"].target)
+        mutation = MutationReport(
+            SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+            None,
+            (),
+            0,
+            1.0,
+        )
+        return VerificationResult(
+            StageResult(True, True),
+            StageResult(mutation, True),
+            StageResult(witness, True),
+        )
+
+    monkeypatch.setattr(cli, "run_verification", fake_verification)
+    monkeypatch.chdir(repo)
+    report = tmp_path / "different-linked-target.md"
+    command = _local_live_command(
+        repo=repo,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        ticket_path=ticket_path,
+        plan_path=plan_path,
+        report_path=report,
+    )
+    command.extend(["--requirement-map", str(map_path)])
+
+    assert cli.main(command) == 2
+    assert generated_targets == ["qualifies", "other_qualifies"]
+    assert len(inference_starts) == 2
+    assert verified_targets == ["qualifies", "other_qualifies"]
+    rendered = report.read_text(encoding="utf-8")
+    assert "**Status:** WARN" in rendered
+    assert "case/other.py::other_qualifies" in rendered
+    assert "Input tokens: 8" in rendered
+    assert "Output tokens: 4" in rendered
+
+
+def test_primary_generation_failure_keeps_linked_target_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base_sha, _head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path, head_impl=_CORRECTED_IMPL
+    )
+    _write_numbered_ticket(
+        ticket_path, "shipping is free at 50 or more and paid below 50"
+    )
+    head_sha, map_path = _add_linked_live_callable(
+        repo, ticket_path, target="other_qualifies"
+    )
+    calls = 0
+
+    class FirstUnsupportedProvider:
+        model = "qwen3:4b"
+
+        def __init__(self, model: str = "qwen3:4b") -> None:
+            self.model = model
+
+        def complete_metered(
+            self, _system_prompt: str, user_json: str
+        ) -> ProviderResponse:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return ProviderResponse('{"unsupported":true}', 3, 1, 0.1, self.model)
+            plan = dict(_APPROVED_PLAN_DICT)
+            plan["target"] = json.loads(user_json)["interface"]["name"]
+            return ProviderResponse(json.dumps(plan), 5, 2, 0.2, self.model)
+
+        def __call__(self, *_args) -> str:
+            raise AssertionError("complete_metered should be called")
+
+    monkeypatch.setattr(cli, "OllamaProvider", FirstUnsupportedProvider)
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
+    verified_targets: list[str] = []
+
+    def fake_verification(**kwargs) -> VerificationResult:
+        verified_targets.append(kwargs["plan"].target)
+        mutation = MutationReport(
+            SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+            None,
+            (),
+            0,
+            1.0,
+        )
+        return VerificationResult(
+            StageResult(True, True),
+            StageResult(mutation, True),
+            StageResult(_agreed_witness(target=kwargs["plan"].target), True),
+        )
+
+    monkeypatch.setattr(cli, "run_verification", fake_verification)
+    monkeypatch.chdir(repo)
+    report = tmp_path / "primary-generation-failure.md"
+    command = _local_live_command(
+        repo=repo,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        ticket_path=ticket_path,
+        plan_path=plan_path,
+        report_path=report,
+    )
+    command.extend(["--requirement-map", str(map_path)])
+
+    assert cli.main(command) == 1
+    assert calls == 2
+    assert verified_targets == ["other_qualifies"]
+    rendered = report.read_text(encoding="utf-8")
+    assert "**Status:** INCOMPLETE" in rendered
+    assert "target incomplete (qualifies)" in rendered
+    assert "target pass (other_qualifies)" in rendered
+    assert "Input tokens: 8" in rendered
+    assert "Output tokens: 3" in rendered
 
 
 def test_local_live_generates_distinct_plan_for_each_callable_and_limits_request(

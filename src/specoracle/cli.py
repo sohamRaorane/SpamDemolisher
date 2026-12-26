@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from decimal import Decimal
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -39,6 +40,7 @@ from .extract import (
 from .generate.cache import PlanCache
 from .generate.compiler import COMPILER_IDENTITY, CompiledTests, compile_plan_tests
 from .generate.generator import generate_plan
+from .generate.cost import UsageMetrics
 from .generate.ollama import OllamaProvider
 from .generate.plan import (
     ExactExamplesPlan,
@@ -673,6 +675,32 @@ def _validate_candidate_against_approved(
     return None
 
 
+def _aggregate_generation_usage(usages: list[UsageMetrics]) -> UsageMetrics:
+    """Report aggregate usage for every generation attempt in this review."""
+    return UsageMetrics(
+        input_tokens=(
+            sum(item.input_tokens for item in usages)
+            if usages and all(item.input_tokens is not None for item in usages)
+            else None
+        ),
+        output_tokens=(
+            sum(item.output_tokens for item in usages)
+            if usages and all(item.output_tokens is not None for item in usages)
+            else None
+        ),
+        cost_usd=(
+            sum(
+                (item.cost_usd for item in usages if item.cost_usd is not None),
+                start=Decimal("0"),
+            )
+            if usages and all(item.cost_usd is not None for item in usages)
+            else None
+        ),
+        latency_seconds=sum(item.latency_seconds for item in usages),
+        cache_hit=bool(usages) and all(item.cache_hit for item in usages),
+    )
+
+
 def _verify_one_target(
     *,
     repo: Path,
@@ -713,7 +741,6 @@ def _verify_one_target(
 
 def _linked_execution_targets(
     coverage: RequirementCoverage,
-    plan: TestPlan,
     primary_identifier: str,
     eligible_paths: frozenset[bytes] | None = None,
 ) -> tuple[ChangedCallable, ...]:
@@ -722,8 +749,6 @@ def _linked_execution_targets(
     for clause in coverage.clause_coverages:
         for item in clause.linked:
             if item.identifier in seen:
-                continue
-            if item.qualified_name != plan.target:
                 continue
             if (
                 eligible_paths is not None
@@ -967,15 +992,26 @@ def _execute_targets(
     target_plans: dict[str, TestPlan] | None = None,
     generation_failures: dict[str, str] | None = None,
 ) -> list[tuple[str, CompiledTests | None, VerificationResult]]:
-    targets: list[tuple[ChangedCallable, str, PublicFunction, set[int]]] = []
+    if generation_failures is None:
+        generation_failures = {}
+    targets: list[
+        tuple[ChangedCallable, str | None, PublicFunction | None, set[int] | None]
+    ] = []
     if coverage is not None:
         for linked in _linked_execution_targets(
-            coverage, plan, primary_identifier, eligible_paths
+            coverage, primary_identifier, eligible_paths
         ):
-            source, interface, changed_lines = _resolve_linked_target(
-                repo, head, extraction, linked
-            )
-            targets.append((linked, source, interface, changed_lines))
+            try:
+                source, interface, changed_lines = _resolve_linked_target(
+                    repo, head, extraction, linked
+                )
+            except (ExtractError, ValueError, OSError, RuntimeError) as exc:
+                generation_failures[linked.identifier] = (
+                    f"target resolution failed: {type(exc).__name__}"
+                )
+                targets.append((linked, None, None, None))
+            else:
+                targets.append((linked, source, interface, changed_lines))
     if len(targets) + 1 > _MAX_EXECUTION_TARGETS:
         raise ValueError("requirement map links too many execution targets")
     # Resolve and compile every target before the first sandbox invocation so
@@ -986,6 +1022,7 @@ def _execute_targets(
     ] + [
         (target.identifier, target.path, source, interface)
         for target, source, interface, _ in targets
+        if source is not None and interface is not None
     ]
     for identifier, relative_path, source, interface in target_contexts:
         if generation_failures and identifier in generation_failures:
@@ -993,20 +1030,27 @@ def _execute_targets(
         target_plan = (
             target_plans.get(identifier, plan) if target_plans is not None else plan
         )
-        staged = _build_staged_sources(repo, head, relative_path, source)
         try:
+            staged = _build_staged_sources(repo, head, relative_path, source)
             compiled_by_id[identifier] = compile_plan_tests(
                 target_plan, approved_interface=interface, module_name=staged.module
             )
-        except (PlanValidationError, ValueError) as exc:
+        except (
+            ExtractError,
+            PlanValidationError,
+            ValueError,
+            OSError,
+            RuntimeError,
+        ) as exc:
             if identifier == primary_identifier:
                 raise
-            if generation_failures is not None:
-                generation_failures[identifier] = (
-                    f"target preflight failed: {type(exc).__name__}"
-                )
+            generation_failures[identifier] = (
+                f"target preflight failed: {type(exc).__name__}"
+            )
     results: list[tuple[str, CompiledTests | None, VerificationResult]] = []
-    all_targets = [
+    all_targets: list[
+        tuple[str, str, str | None, PublicFunction | None, set[int] | None]
+    ] = [
         (
             primary_identifier,
             primary_path,
@@ -1021,6 +1065,34 @@ def _execute_targets(
     for identifier, relative_path, source, interface, changed_lines in all_targets:
         if generation_failures and identifier in generation_failures:
             reason = f"target generation incomplete: {generation_failures[identifier]}"
+            results.append(
+                (
+                    identifier,
+                    None,
+                    VerificationResult(
+                        StageResult[bool](None, False, (reason,)),
+                        StageResult[MutationReport](None, False, (reason,)),
+                        None,
+                    ),
+                )
+            )
+            continue
+        if source is None or interface is None or changed_lines is None:
+            reason = "target setup could not be completed"
+            results.append(
+                (
+                    identifier,
+                    None,
+                    VerificationResult(
+                        StageResult[bool](None, False, (reason,)),
+                        StageResult[MutationReport](None, False, (reason,)),
+                        None,
+                    ),
+                )
+            )
+            continue
+        if identifier not in compiled_by_id:
+            reason = "target preflight did not produce a compiled plan"
             results.append(
                 (
                     identifier,
@@ -1369,6 +1441,8 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         return result, exit_code
 
     # Live local mode: one bounded generation attempt, optional plan reuse, no remote fallback.
+    # The selected target set is capped below; reserve one bounded inference per target.
+    budget.inference_limit = _MAX_EXECUTION_TARGETS
     local_model = getattr(args, "local_model", None)
     provider = (
         OllamaProvider(model=local_model)
@@ -1426,7 +1500,14 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         model=local_model,
         model_revision=model_revision,
     )
-    if outcome.disposition != "success" or outcome.plan is None:
+    primary_mismatch = (
+        _validate_candidate_against_approved(outcome.plan, approved_plan)
+        if outcome.disposition == "success" and outcome.plan is not None
+        else None
+    )
+    if requirement_coverage is None and (
+        outcome.disposition != "success" or outcome.plan is None
+    ):
         reason = outcome.disposition
         if reason == "provider_error":
             detail = "local model provider unavailable or failed (provider_error)"
@@ -1465,9 +1546,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             ),
             1,
         )
-
-    mismatch = _validate_candidate_against_approved(outcome.plan, approved_plan)
-    if mismatch is not None:
+    if requirement_coverage is None and primary_mismatch is not None:
         return (
             CheckResult(
                 head=head_sha,
@@ -1481,7 +1560,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
                 attempt_count=outcome.attempt_count,
                 mutation=None,
                 limitations=(
-                    f"generated plan was unconfirmed: {mismatch} (unconfirmed)",
+                    f"generated plan was unconfirmed: {primary_mismatch} (unconfirmed)",
                 ),
                 checks_complete=False,
                 implementation=implementation.name,
@@ -1495,34 +1574,55 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             ),
             1,
         )
-
-    accepted_plan = outcome.plan
-    target_plans = {primary_identifier: accepted_plan}
     generation_failures: dict[str, str] = {}
+    if outcome.disposition != "success" or outcome.plan is None:
+        generation_failures[primary_identifier] = outcome.disposition
+    elif primary_mismatch is not None:
+        generation_failures[primary_identifier] = f"unconfirmed: {primary_mismatch}"
+    accepted_plan = (
+        outcome.plan
+        if outcome.disposition == "success" and primary_mismatch is None
+        else approved_plan
+    )
+    target_plans = {primary_identifier: accepted_plan}
+    generation_outcomes = [outcome]
     if requirement_coverage is not None:
         for linked in _linked_execution_targets(
             requirement_coverage,
-            accepted_plan,
             primary_identifier,
             getattr(args, "_stage2_eligible_paths", None),
         ):
-            linked_source, linked_interface, linked_lines = _resolve_linked_target(
-                repo, head_sha, extraction, linked
-            )
-            linked_outcome = generate_plan(
-                ticket,
-                linked_interface,
-                provider,
-                max_attempts=1,
-                cache=cache,
-                model=local_model,
-                model_revision=model_revision,
-            )
+            try:
+                _linked_source, linked_interface, _linked_lines = (
+                    _resolve_linked_target(repo, head_sha, extraction, linked)
+                )
+                linked_outcome = generate_plan(
+                    ticket,
+                    linked_interface,
+                    provider,
+                    max_attempts=1,
+                    cache=cache,
+                    model=local_model,
+                    model_revision=model_revision,
+                )
+                generation_outcomes.append(linked_outcome)
+            except (
+                ExtractError,
+                ProviderError,
+                ValueError,
+                OSError,
+                RuntimeError,
+            ) as exc:
+                generation_failures[linked.identifier] = (
+                    f"target generation setup failed: {type(exc).__name__}"
+                )
+                continue
             if linked_outcome.disposition != "success" or linked_outcome.plan is None:
                 generation_failures[linked.identifier] = linked_outcome.disposition
                 continue
+            linked_approved = replace(approved_plan, target=linked_interface.name)
             mismatch = _validate_candidate_against_approved(
-                linked_outcome.plan, approved_plan
+                linked_outcome.plan, linked_approved
             )
             if mismatch is not None:
                 generation_failures[linked.identifier] = f"unconfirmed: {mismatch}"
@@ -1549,8 +1649,15 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         target_plans=target_plans,
         generation_failures=generation_failures,
     )
+    generation_usage = _aggregate_generation_usage(
+        [item.usage for item in generation_outcomes]
+    )
+    generation_attempt_count = sum(item.attempt_count for item in generation_outcomes)
     primary_compiled = target_results[0][1]
-    assert primary_compiled is not None
+    if primary_compiled is None:
+        primary_compiled = compile_plan_tests(
+            accepted_plan, approved_interface=interface, module_name=staged.module
+        )
     executions = [
         (identifier, verification)
         for identifier, _compiled, verification in target_results
@@ -1578,18 +1685,28 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         ticket=ticket,
         ticket_digest=ticket_digest,
         ticket_source="local-reviewer-file",
-        plan_source="local-model-confirmed",
+        plan_source=(
+            "local-model-confirmed"
+            if outcome.disposition == "success" and primary_mismatch is None
+            else "local-model-incomplete"
+        ),
         accepted_plan_json=accepted_plan_json,
-        outcome_reason="confirmed",
+        outcome_reason=(
+            "confirmed"
+            if outcome.disposition == "success" and primary_mismatch is None
+            else outcome.disposition
+            if outcome.disposition != "success"
+            else "unconfirmed"
+        ),
         resolved_model=outcome.resolved_model,
-        attempt_count=outcome.attempt_count,
+        attempt_count=generation_attempt_count,
         mutation=verification.mutation.evidence,
         limitations=limitations,
         checks_complete=checks_complete,
         implementation=implementation.name,
         spec_passed=verification.property_check.evidence,
         generation_mode="live",
-        generation_usage=outcome.usage,
+        generation_usage=generation_usage,
         elapsed_seconds=time.monotonic() - started,
         boundary_witness=verification.witness.evidence
         if verification.witness

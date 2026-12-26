@@ -268,6 +268,7 @@ def test_deletion_only_hunk_inside_function_selects_function_not_next(
     names = [fn.name for fn in extraction.functions]
     assert names == ["first"]
     assert extraction.deleted_functions == ()
+    assert extraction.deleted_callable_ranges == {("mod.py", "first"): ((4, 4), (5, 5))}
 
 
 def test_deletion_between_functions_does_not_select_adjacent(tmp_path: Path) -> None:

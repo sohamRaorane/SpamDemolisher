@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 from decimal import Decimal
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -784,11 +784,21 @@ def _resolve_linked_target(
         for line in file_changed_lines
         if interface.line_start <= line <= interface.line_end
     }
-    if not changed_lines:
+    if not changed_lines and not _has_deleted_callable_lines(
+        extraction, target.path, target.qualified_name
+    ):
         raise ValueError(
             f"head diff contains no changed lines for linked callable {target.identifier}"
         )
     return source, interface, changed_lines
+
+
+def _has_deleted_callable_lines(extraction: object, path: str, name: str) -> bool:
+    deleted_ranges = getattr(extraction, "deleted_callable_ranges", {})
+    if isinstance(deleted_ranges, dict) and deleted_ranges.get((path, name)):
+        return True
+    deleted_functions = getattr(extraction, "deleted_functions", ())
+    return any(item.path == path and item.name == name for item in deleted_functions)
 
 
 def _combine_verifications(
@@ -954,14 +964,11 @@ def _requirement_evidence(
     outcomes: dict[str, str] | None = None,
     *,
     primary_identifier: str,
-    criterion: str | None = None,
-    criteria: tuple[str, ...] = (),
+    criteria_by_target: Mapping[str, str] | None = None,
 ) -> RequirementEvidence | None:
     if coverage is None:
         return None
-    confirmed_criteria = frozenset(criteria) | (
-        frozenset({criterion}) if criterion is not None else frozenset()
-    )
+    criteria = criteria_by_target or {}
     return assess_requirement_coverage(
         coverage,
         executed_outcomes=outcomes
@@ -971,9 +978,13 @@ def _requirement_evidence(
             frozenset(
                 clause.clause.requirement_id
                 for clause in coverage.clause_coverages
-                if any(item in clause.clause.text for item in confirmed_criteria)
+                if any(
+                    linked.identifier in criteria
+                    and criteria[linked.identifier] in clause.clause.text
+                    for linked in clause.linked
+                )
             )
-            if confirmed_criteria
+            if criteria
             else frozenset()
         ),
     )
@@ -1160,6 +1171,20 @@ def _execute_targets(
                 StageResult[bool](None, False, (reason,)),
                 StageResult[MutationReport](None, False, (reason,)),
                 None,
+            )
+        if not changed_lines and _has_deleted_callable_lines(
+            extraction, relative_path, interface.name
+        ):
+            mutation = verification.mutation
+            reason = (
+                "mutation evidence is incomplete because deleted callable lines "
+                "have no head-side mutation line"
+            )
+            verification = replace(
+                verification,
+                mutation=StageResult[MutationReport](
+                    mutation.evidence, False, mutation.limitations + (reason,)
+                ),
             )
         results.append((identifier, compiled, verification))
     return results
@@ -1396,21 +1421,22 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             ticket_text=ticket,
         )
     changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
-    if not changed_lines:
-        raise ValueError("head diff contains no changed implementation lines")
     interfaces = parse_public_functions(source, relative_implementation)
     matching = [item for item in interfaces if item.name == args.target]
     if len(matching) != 1:
         raise ValueError("target interface is absent or ambiguous in the head snapshot")
     interface = matching[0]
+    primary_has_deleted_lines = _has_deleted_callable_lines(
+        extraction, relative_implementation, interface.name
+    )
     changed_lines = {
         line
         for line in changed_lines
         if interface.line_start <= line <= interface.line_end
     }
-    if not changed_lines:
+    if not changed_lines and not primary_has_deleted_lines:
         raise ValueError(
-            f"head diff contains no changed lines for target {interface.name}"
+            f"head diff contains no added or deleted lines for target {interface.name}"
         )
     primary_identifier = f"{relative_implementation}::{interface.name}"
     approved_plan = parse_plan_json(approved_plan_source)
@@ -1461,10 +1487,18 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
                 f"approved target plan criterion for {identifier} is not an exact ticket substring"
             )
         approved_target_plans[identifier] = target_plan
+    criteria_by_target = {primary_identifier: approved_plan.criterion}
+    for linked in linked_targets:
+        approved_for_linked = approved_target_plans.get(linked.identifier)
+        criteria_by_target[linked.identifier] = (
+            approved_for_linked.criterion
+            if approved_for_linked is not None
+            else approved_plan.criterion
+        )
     requirement_evidence = _requirement_evidence(
         requirement_coverage,
         primary_identifier=primary_identifier,
-        criterion=approved_plan.criterion,
+        criteria_by_target=criteria_by_target,
     )
     if approved_plan.criterion not in ticket:
         raise PlanValidationError(
@@ -1509,8 +1543,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             requirement_coverage,
             outcomes,
             primary_identifier=primary_identifier,
-            criterion=accepted_plan.criterion,
-            criteria=tuple(plan.criterion for plan in approved_target_plans.values()),
+            criteria_by_target=criteria_by_target,
         )
         checks_complete = verification.checks_complete
         limitations = verification.limitations
@@ -1782,8 +1815,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         requirement_coverage,
         outcomes,
         primary_identifier=primary_identifier,
-        criterion=accepted_plan.criterion,
-        criteria=tuple(plan.criterion for plan in target_plans.values()),
+        criteria_by_target=criteria_by_target,
     )
     checks_complete = verification.checks_complete
     limitations = verification.limitations
@@ -1988,6 +2020,10 @@ def _check_input_context(
     else:
         protected.append(_reviewer_path_pair(args.local_ticket, base_dir=cwd))
         protected.append(_reviewer_path_pair(args.approved_plan, base_dir=cwd))
+        protected.extend(
+            _reviewer_path_pair(path, base_dir=cwd)
+            for path in _approved_target_plan_paths(args).values()
+        )
         if args.requirement_map is not None:
             protected.append(_reviewer_path_pair(args.requirement_map, base_dir=cwd))
     return (
@@ -2246,6 +2282,15 @@ def _run_pr_check(args: argparse.Namespace) -> int:
                 label="approved plan",
                 base_dir=cwd,
             )
+            for identifier, path in _approved_target_plan_paths(args).items():
+                _read_reviewer_file(
+                    repo,
+                    path,
+                    max_bytes=_MAX_PLAN_BYTES,
+                    max_chars=_MAX_PLAN_CHARS,
+                    label=f"approved target plan for {identifier}",
+                    base_dir=cwd,
+                )
             if args.requirement_map is not None:
                 _read_reviewer_file(
                     repo,

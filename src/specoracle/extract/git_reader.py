@@ -238,11 +238,15 @@ def _parse_diff(diff_text: str) -> dict[str, _DiffEntry]:
             new_start = int(match.group(3))
             old_line = old_start
             new_line = new_start
-        elif line.startswith("-") and not line.startswith("--- "):
+        elif line.startswith("-") and not (
+            old_line is None and line.startswith("--- ")
+        ):
             if old_line is not None:
                 current.deleted_old_ranges.append((old_line, old_line))
                 old_line += 1
-        elif line.startswith("+") and not line.startswith("+++ "):
+        elif line.startswith("+") and not (
+            new_line is None and line.startswith("+++ ")
+        ):
             if new_line is not None:
                 current.lines.append(new_line)
                 new_line += 1

@@ -154,6 +154,35 @@ def test_assessment_marks_only_executed_complete_coverage_complete() -> None:
     )
 
 
+def test_assessment_scopes_execution_to_clause_callable_pairs() -> None:
+    clauses = parse_requirement_clauses("1. Shared behavior\n2. Second behavior\n")
+    first = "case/a.py::one"
+    second = "case/a.py::two"
+    coverage = build_requirement_coverage(
+        clauses,
+        _CALLABLES,
+        (
+            RequirementLink("R1", "case/a.py", "one"),
+            RequirementLink("R1", "case/a.py", "two"),
+            RequirementLink("R2", "case/a.py", "two"),
+        ),
+    )
+
+    evidence = assess_requirement_coverage(
+        coverage,
+        executed_outcomes={first: "passed", second: "passed"},
+        evidenced_requirement_ids=frozenset({"R1", "R2"}),
+        evidenced_target_ids_by_requirement={
+            "R1": frozenset({first}),
+            "R2": frozenset({second}),
+        },
+    )
+
+    states = {item.requirement_id: item.state for item in evidence.clauses}
+    assert states == {"R1": "partial", "R2": "executed"}
+    assert evidence.complete is False
+
+
 def test_assessment_reports_partial_unmatched_and_uncertain() -> None:
     clauses = parse_requirement_clauses("1. First\n2. Second\n3. Third\n")
     links = (

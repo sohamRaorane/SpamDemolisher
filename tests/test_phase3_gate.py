@@ -237,7 +237,10 @@ def _stage_repo(
 
 
 def _stage_repo_three_callables(
-    tmp_path: Path, *, delete_primary_only: bool = False
+    tmp_path: Path,
+    *,
+    delete_primary_only: bool = False,
+    reuse_primary_contract: bool = False,
 ) -> tuple[Path, str, str, Path, Path, Path, Path, Path]:
     repo = tmp_path / "three-callables"
     for package in ("pkg",):
@@ -254,9 +257,11 @@ def _stage_repo_three_callables(
     head_shipping = (
         "def shipping_cost(weight_kg: int) -> bool:\n    return weight_kg >= 6\n\n"
     )
+    discount_argument = "weight_kg" if reuse_primary_contract else "total_cents"
     (repo / "pkg" / "pricing.py").write_text(
-        base_shipping + "def discount_rate(total_cents: int) -> bool:\n"
-        "    return total_cents >= 0\n",
+        base_shipping
+        + f"def discount_rate({discount_argument}: int) -> bool:\n"
+        + f"    return {discount_argument} >= 0\n",
         encoding="utf-8",
     )
     (repo / "pkg" / "eligibility.py").write_text(
@@ -276,8 +281,9 @@ def _stage_repo_three_callables(
     _git(repo, "commit", "-m", "base")
     base_sha = _git(repo, "rev-parse", "HEAD")
     (repo / "pkg" / "pricing.py").write_text(
-        head_shipping + "def discount_rate(total_cents: int) -> bool:\n"
-        "    return total_cents >= 5000\n",
+        head_shipping
+        + f"def discount_rate({discount_argument}: int) -> bool:\n"
+        + f"    return {discount_argument} >= 5000\n",
         encoding="utf-8",
     )
     (repo / "pkg" / "eligibility.py").write_text(
@@ -334,7 +340,12 @@ def _stage_repo_three_callables(
         "shipping-plan.json", "shipping_cost", "weight_kg", 20, 6, criteria[0]
     )
     discount_plan = save_plan(
-        "discount-plan.json", "discount_rate", "total_cents", 20000, 5000, criteria[1]
+        "discount-plan.json",
+        "discount_rate",
+        discount_argument,
+        20000,
+        5000,
+        criteria[1],
     )
     eligibility_plan = save_plan(
         "eligibility-plan.json", "is_eligible", "age", 100, 18, criteria[2]
@@ -690,12 +701,20 @@ def test_skipped_expected_test_marks_review_incomplete(
 
 
 @pytest.mark.parametrize(
-    ("live", "swap_linked_criteria", "delete_primary_only"),
+    (
+        "live",
+        "swap_linked_criteria",
+        "delete_primary_only",
+        "reuse_primary_contract",
+        "malformed_discount_plan",
+    ),
     [
-        (False, False, False),
-        (True, False, False),
-        (False, True, False),
-        (False, False, True),
+        (False, False, False, False, False),
+        (True, False, False, False, False),
+        (False, True, False, False, False),
+        (False, False, True, False, False),
+        (False, False, False, True, False),
+        (False, False, False, False, True),
     ],
 )
 def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
@@ -704,6 +723,8 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
     live: bool,
     swap_linked_criteria: bool,
     delete_primary_only: bool,
+    reuse_primary_contract: bool,
+    malformed_discount_plan: bool,
 ) -> None:
     from src.specoracle.verify import boundary_witness
 
@@ -716,7 +737,11 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         shipping_plan,
         discount_plan,
         eligibility_plan,
-    ) = _stage_repo_three_callables(tmp_path, delete_primary_only=delete_primary_only)
+    ) = _stage_repo_three_callables(
+        tmp_path,
+        delete_primary_only=delete_primary_only,
+        reuse_primary_contract=reuse_primary_contract,
+    )
     if swap_linked_criteria:
         discount_data = json.loads(discount_plan.read_text(encoding="utf-8"))
         eligibility_data = json.loads(eligibility_plan.read_text(encoding="utf-8"))
@@ -724,17 +749,20 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         eligibility_data["criterion"] = "Discount rate applies at 5000 cents or more."
         discount_plan.write_text(json.dumps(discount_data), encoding="utf-8")
         eligibility_plan.write_text(json.dumps(eligibility_data), encoding="utf-8")
+    if malformed_discount_plan:
+        discount_plan.write_text("{", encoding="utf-8")
     approved_by_name = {
         "shipping_cost": StructuredTestPlan.from_json(
             shipping_plan.read_text(encoding="utf-8")
-        ),
-        "discount_rate": StructuredTestPlan.from_json(
-            discount_plan.read_text(encoding="utf-8")
         ),
         "is_eligible": StructuredTestPlan.from_json(
             eligibility_plan.read_text(encoding="utf-8")
         ),
     }
+    if not malformed_discount_plan:
+        approved_by_name["discount_rate"] = StructuredTestPlan.from_json(
+            discount_plan.read_text(encoding="utf-8")
+        )
     generation_calls: list[str] = []
     witness_calls: list[tuple[str, str]] = []
     mutation_runs: list[tuple[str, frozenset[int]]] = []
@@ -820,15 +848,24 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         str(ticket),
         "--approved-plan",
         str(shipping_plan),
-        "--approved-target-plan",
-        f"pkg/pricing.py::discount_rate={discount_plan}",
-        "--approved-target-plan",
-        f"pkg/eligibility.py::is_eligible={eligibility_plan}",
-        "--requirement-map",
-        str(requirement_map),
-        "--report",
-        str(report),
     ]
+    if not reuse_primary_contract or malformed_discount_plan:
+        command.extend(
+            [
+                "--approved-target-plan",
+                f"pkg/pricing.py::discount_rate={discount_plan}",
+            ]
+        )
+    command.extend(
+        [
+            "--approved-target-plan",
+            f"pkg/eligibility.py::is_eligible={eligibility_plan}",
+            "--requirement-map",
+            str(requirement_map),
+            "--report",
+            str(report),
+        ]
+    )
     command.extend(
         ["--local-model", "fixture-model"] if live else ["--replay-approved-plan"]
     )
@@ -848,15 +885,35 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         assert (
             "mutation evidence is incomplete because deleted callable lines" in markdown
         )
+    elif reuse_primary_contract:
+        assert code == 1
+        assert "**Status:** INCOMPLETE" in markdown
+        assert "**Target status:** PASS" in markdown
+        assert "### R2: linked_not_executed" in markdown
+    elif malformed_discount_plan:
+        assert code == 1
+        assert "**Status:** INCOMPLETE" in markdown
+        assert "**Target status:** PASS" in markdown
+        assert "### R2: linked_not_executed" in markdown
+        assert (
+            "pkg/pricing.py::discount_rate: target preparation incomplete" in markdown
+        )
     else:
         assert code == 2
         assert "**Status:** WARN" in markdown
         assert "**Target status:** PASS" in markdown
-    assert set(witness_calls) == {
+    expected_witnesses = {
         ("shipping_cost", "weight_kg"),
-        ("discount_rate", "total_cents"),
         ("is_eligible", "age"),
     }
+    if not malformed_discount_plan:
+        expected_witnesses.add(
+            (
+                "discount_rate",
+                "weight_kg" if reuse_primary_contract else "total_cents",
+            )
+        )
+    assert set(witness_calls) == expected_witnesses
     if live:
         assert generation_calls == ["shipping_cost", "discount_rate", "is_eligible"]
     pricing_mutations = [
@@ -864,7 +921,10 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         for source, changed_lines in mutation_runs
         if "def shipping_cost" in source and "def discount_rate" in source
     ]
-    if delete_primary_only:
+    if malformed_discount_plan:
+        assert len(pricing_mutations) == 1
+        assert pricing_mutations[0] == frozenset({2})
+    elif delete_primary_only:
         assert len(pricing_mutations) == 2
         assert frozenset() in pricing_mutations
         assert any(pricing_mutations)

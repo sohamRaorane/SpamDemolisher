@@ -271,6 +271,80 @@ def test_deletion_only_hunk_inside_function_selects_function_not_next(
     assert extraction.deleted_callable_ranges == {("mod.py", "first"): ((4, 4), (5, 5))}
 
 
+def test_diff_lines_starting_with_triple_signs_are_counted_inside_hunks(
+    tmp_path: Path,
+) -> None:
+    run_git(tmp_path, "init", "-b", "main")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
+    write(
+        tmp_path,
+        "mod.py",
+        "def first(value: int) -> bool:\n"
+        '    """\n'
+        "-- old doc\n"
+        '    """\n'
+        "    return value >= 5\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "base")
+    run_git(tmp_path, "checkout", "-b", "feature")
+    write(
+        tmp_path,
+        "mod.py",
+        "def first(value: int) -> bool:\n"
+        '    """\n'
+        "++ new doc\n"
+        '    """\n'
+        "    return value >= 6\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "head")
+
+    extraction = extract_changes("main", "HEAD", "ticket", repo=tmp_path)
+
+    assert [function.name for function in extraction.functions] == ["first"]
+    assert extraction.changed_lines["mod.py"] == (3, 5)
+    assert extraction.deleted_callable_ranges == {("mod.py", "first"): ((3, 3), (5, 5))}
+
+
+def test_diff_parser_keeps_triple_sign_docstring_changes_in_hunks(
+    tmp_path: Path,
+) -> None:
+    run_git(tmp_path, "init", "-b", "main")
+    run_git(tmp_path, "config", "user.email", "test@example.com")
+    run_git(tmp_path, "config", "user.name", "Test User")
+    write(
+        tmp_path,
+        "mod.py",
+        "def first(value: int) -> bool:\n"
+        '    """\n'
+        "-- old doc\n"
+        '    """\n'
+        "    return value >= 5\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "base")
+    run_git(tmp_path, "checkout", "-b", "feature")
+    write(
+        tmp_path,
+        "mod.py",
+        "def first(value: int) -> bool:\n"
+        '    """\n'
+        "++ new doc\n"
+        '    """\n'
+        "    return value >= 6\n",
+    )
+    run_git(tmp_path, "add", "-A")
+    run_git(tmp_path, "commit", "-m", "head")
+
+    extraction = extract_changes("main", "HEAD", "ticket", repo=tmp_path)
+
+    assert [function.name for function in extraction.functions] == ["first"]
+    assert extraction.changed_lines["mod.py"] == (3, 5)
+    assert extraction.deleted_callable_ranges == {("mod.py", "first"): ((3, 3), (5, 5))}
+
+
 def test_deletion_between_functions_does_not_select_adjacent(tmp_path: Path) -> None:
     run_git(tmp_path, "init", "-b", "main")
     run_git(tmp_path, "config", "user.email", "test@example.com")

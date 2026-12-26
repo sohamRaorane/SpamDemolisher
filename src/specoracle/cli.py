@@ -969,6 +969,19 @@ def _requirement_evidence(
     if coverage is None:
         return None
     criteria = criteria_by_target or {}
+    evidenced_targets_by_requirement = (
+        {
+            clause.clause.requirement_id: frozenset(
+                linked.identifier
+                for linked in clause.linked
+                if linked.identifier in criteria
+                and criteria[linked.identifier] in clause.clause.text
+            )
+            for clause in coverage.clause_coverages
+        }
+        if criteria
+        else None
+    )
     return assess_requirement_coverage(
         coverage,
         executed_outcomes=outcomes
@@ -976,17 +989,14 @@ def _requirement_evidence(
         else {primary_identifier: "incomplete"},
         evidenced_requirement_ids=(
             frozenset(
-                clause.clause.requirement_id
-                for clause in coverage.clause_coverages
-                if any(
-                    linked.identifier in criteria
-                    and criteria[linked.identifier] in clause.clause.text
-                    for linked in clause.linked
-                )
+                identifier
+                for identifier, targets in evidenced_targets_by_requirement.items()
+                if targets
             )
-            if criteria
+            if evidenced_targets_by_requirement is not None
             else frozenset()
         ),
+        evidenced_target_ids_by_requirement=evidenced_targets_by_requirement,
     )
 
 
@@ -1049,7 +1059,9 @@ def _execute_targets(
         if generation_failures and identifier in generation_failures:
             continue
         target_plan = (
-            target_plans.get(identifier, plan) if target_plans is not None else plan
+            target_plans.get(identifier, replace(plan, target=interface.name))
+            if target_plans is not None
+            else replace(plan, target=interface.name)
         )
         try:
             staged = _build_staged_sources(repo, head, relative_path, source)
@@ -1097,7 +1109,7 @@ def _execute_targets(
         maybe_changed_lines,
     ) in all_targets:
         if generation_failures and identifier in generation_failures:
-            reason = f"target generation incomplete: {generation_failures[identifier]}"
+            reason = f"target preparation incomplete: {generation_failures[identifier]}"
             results.append(
                 (
                     identifier,
@@ -1146,7 +1158,9 @@ def _execute_targets(
             )
             continue
         target_plan = (
-            target_plans.get(identifier, plan) if target_plans is not None else plan
+            target_plans.get(identifier, replace(plan, target=interface.name))
+            if target_plans is not None
+            else replace(plan, target=interface.name)
         )
         compiled = compiled_by_id[identifier]
         staged = _build_staged_sources(repo, head, relative_path, source)
@@ -1367,17 +1381,22 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         base_dir=cwd,
     )
     approved_target_plan_paths = _approved_target_plan_paths(args)
-    approved_target_plan_sources = {
-        identifier: _read_reviewer_file(
-            repo,
-            path,
-            max_bytes=_MAX_PLAN_BYTES,
-            max_chars=_MAX_PLAN_CHARS,
-            label=f"approved target plan for {identifier}",
-            base_dir=cwd,
-        )
-        for identifier, path in approved_target_plan_paths.items()
-    }
+    approved_target_plan_sources: dict[str, str] = {}
+    target_plan_failures: dict[str, str] = {}
+    for identifier, path in approved_target_plan_paths.items():
+        try:
+            approved_target_plan_sources[identifier] = _read_reviewer_file(
+                repo,
+                path,
+                max_bytes=_MAX_PLAN_BYTES,
+                max_chars=_MAX_PLAN_CHARS,
+                label=f"approved target plan for {identifier}",
+                base_dir=cwd,
+            )
+        except (OSError, ValueError, UnicodeError) as exc:
+            target_plan_failures[identifier] = (
+                f"approved target plan input failed: {type(exc).__name__}"
+            )
     requirement_map_source = getattr(args, "requirement_map", None)
     protected_paths: tuple[tuple[Path, Path], ...] = (
         _reviewer_path_pair(args.local_ticket, base_dir=cwd),
@@ -1468,7 +1487,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         else ()
     )
     linked_by_id = {target.identifier: target for target in linked_targets}
-    unknown_approved_targets = set(approved_target_plan_sources) - set(linked_by_id)
+    unknown_approved_targets = set(approved_target_plan_paths) - set(linked_by_id)
     if unknown_approved_targets:
         names = ", ".join(sorted(unknown_approved_targets))
         raise ValueError(
@@ -1476,19 +1495,26 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         )
     approved_target_plans: dict[str, TestPlan] = {}
     for identifier, plan_source in approved_target_plan_sources.items():
-        target_plan = parse_plan_json(plan_source)
-        linked_target = linked_by_id[identifier]
-        if target_plan.target != linked_target.qualified_name:
-            raise PlanValidationError(
-                f"approved target plan target does not match {identifier}"
+        try:
+            target_plan = parse_plan_json(plan_source)
+            linked_target = linked_by_id[identifier]
+            if target_plan.target != linked_target.qualified_name:
+                raise PlanValidationError(
+                    f"approved target plan target does not match {identifier}"
+                )
+            if target_plan.criterion not in ticket:
+                raise PlanValidationError(
+                    f"approved target plan criterion for {identifier} is not an exact ticket substring"
+                )
+            approved_target_plans[identifier] = target_plan
+        except (PlanValidationError, ValueError) as exc:
+            target_plan_failures[identifier] = (
+                f"approved target plan validation failed: {type(exc).__name__}"
             )
-        if target_plan.criterion not in ticket:
-            raise PlanValidationError(
-                f"approved target plan criterion for {identifier} is not an exact ticket substring"
-            )
-        approved_target_plans[identifier] = target_plan
     criteria_by_target = {primary_identifier: approved_plan.criterion}
     for linked in linked_targets:
+        if linked.identifier in target_plan_failures:
+            continue
         approved_for_linked = approved_target_plans.get(linked.identifier)
         criteria_by_target[linked.identifier] = (
             approved_for_linked.criterion
@@ -1528,6 +1554,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             budget=budget,
             eligible_paths=getattr(args, "_stage2_eligible_paths", None),
             target_plans=approved_target_plans,
+            generation_failures=target_plan_failures,
         )
         primary_compiled = target_results[0][1]
         if primary_compiled is None:
@@ -1718,7 +1745,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             ),
             1,
         )
-    generation_failures: dict[str, str] = {}
+    generation_failures = dict(target_plan_failures)
     if outcome.disposition != "success" or outcome.plan is None:
         generation_failures[primary_identifier] = outcome.disposition
     elif primary_mismatch is not None:
@@ -1737,6 +1764,8 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             primary_identifier,
             getattr(args, "_stage2_eligible_paths", None),
         ):
+            if linked.identifier in generation_failures:
+                continue
             try:
                 _linked_source, linked_interface, _linked_lines = (
                     _resolve_linked_target(repo, head_sha, extraction, linked)
@@ -2283,14 +2312,19 @@ def _run_pr_check(args: argparse.Namespace) -> int:
                 base_dir=cwd,
             )
             for identifier, path in _approved_target_plan_paths(args).items():
-                _read_reviewer_file(
-                    repo,
-                    path,
-                    max_bytes=_MAX_PLAN_BYTES,
-                    max_chars=_MAX_PLAN_CHARS,
-                    label=f"approved target plan for {identifier}",
-                    base_dir=cwd,
-                )
+                try:
+                    _read_reviewer_file(
+                        repo,
+                        path,
+                        max_bytes=_MAX_PLAN_BYTES,
+                        max_chars=_MAX_PLAN_CHARS,
+                        label=f"approved target plan for {identifier}",
+                        base_dir=cwd,
+                    )
+                except (OSError, ValueError, UnicodeError):
+                    # _run_check records this as an incomplete target and can
+                    # still execute its valid linked siblings.
+                    continue
             if args.requirement_map is not None:
                 _read_reviewer_file(
                     repo,

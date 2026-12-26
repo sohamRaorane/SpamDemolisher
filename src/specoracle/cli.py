@@ -15,6 +15,21 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from .extract.changes import (
+    ChangeInventory,
+    ChangeInventoryError,
+    ResolvedChangeRange,
+    read_change_inventory,
+    resolve_change_range,
+)
+from .extract.git_reader import _extract_changes_from_resolved_range
+from .coverage import (
+    PatchEvidenceError,
+    assess_pr_decision,
+    eligible_head_paths,
+    hunk_ranges_fit_function,
+    reconcile_patch,
+)
 from .extract import (
     ExtractError,
     PublicFunction,
@@ -38,7 +53,14 @@ from .generate.plan import (
 from .generate.provider import ProviderError
 from .harness.coordinator import StageResult, VerificationResult, run_verification
 from .harness.limits import ReviewBudget
-from .report import CheckResult, render_adapter_markdown, render_markdown
+from .report import (
+    CheckResult,
+    ScopeReport,
+    render_adapter_markdown,
+    render_markdown,
+    render_scope_markdown,
+    target_check_verdict,
+)
 from .requirements import (
     ChangedCallable,
     RequirementCoverage,
@@ -235,12 +257,89 @@ def _reviewer_path_pair(raw_path: str, *, base_dir: Path) -> tuple[Path, Path]:
     return lexical, resolved
 
 
+def _path_pair(path: Path) -> tuple[Path, Path]:
+    lexical = Path(os.path.abspath(path))
+    try:
+        resolved = lexical.resolve(strict=False)
+    except (OSError, RuntimeError):
+        # A committed symlink can be cyclic or otherwise unresolvable. Keep its
+        # lexical identity protected so inventory can still report the object.
+        resolved = lexical
+    return lexical, resolved
+
+
+def _git_bytes(repo: Path, *args: str) -> bytes:
+    env = os.environ.copy()
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["GIT_CONFIG_COUNT"] = "0"
+    for key in tuple(env):
+        if key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            env.pop(key, None)
+    for key in (
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_DIFF_OPTS",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+    ):
+        env.pop(key, None)
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True,
+            check=False,
+            timeout=30,
+            env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError(f"Git report-path protection failed: {exc}") from exc
+    if completed.returncode != 0:
+        detail = completed.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"Git report-path protection failed: {detail}")
+    return completed.stdout
+
+
+def _scope_protected_paths(
+    repo: Path, revision: ResolvedChangeRange
+) -> tuple[tuple[Path, Path], ...]:
+    """Protect Git metadata and tracked inputs in the resolved range."""
+    protected: list[tuple[Path, Path]] = [_path_pair(repo / ".git")]
+    for option in ("--absolute-git-dir", "--git-common-dir"):
+        raw = _git_bytes(repo, "rev-parse", option).decode("utf-8", errors="strict")
+        raw = raw.removesuffix("\n").removesuffix("\r")
+        git_path = Path(raw)
+        if not git_path.is_absolute():
+            git_path = repo / git_path
+        if not git_path.is_dir():
+            raise ValueError("Git metadata directory could not be protected")
+        protected.append(_path_pair(git_path))
+
+    for commit in {revision.base_sha, revision.head_sha, revision.merge_base_sha}:
+        raw_paths = _git_bytes(
+            repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", commit
+        )
+        fields = raw_paths.split(b"\x00")
+        if fields and fields[-1] == b"":
+            fields.pop()
+        for raw_path in fields:
+            if not raw_path:
+                raise ValueError("Git returned an empty tracked path")
+            text = raw_path.decode("utf-8", errors="surrogateescape")
+            protected.append(_path_pair(repo / Path(text)))
+    return tuple(protected)
+
+
 def _is_path_redirect(path: Path) -> bool:
     """Detect symbolic links and Windows reparse points without following them."""
     try:
         entry = path.lstat()
     except (FileNotFoundError, NotADirectoryError):
         return False
+    except OSError:
+        return True
     return stat.S_ISLNK(entry.st_mode) or bool(
         getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
     )
@@ -344,14 +443,23 @@ def _validate_local_report_path(
     for protected_lexical, protected_resolved in protected_paths:
         if lexical == protected_lexical or resolved == protected_resolved:
             raise ValueError("report path must not alias a trusted reviewer input file")
+        for candidate_path in (lexical, resolved):
+            for protected_path in (protected_lexical, protected_resolved):
+                if protected_path.is_dir() and (
+                    candidate_path == protected_path
+                    or candidate_path.is_relative_to(protected_path)
+                ):
+                    raise ValueError("report path must not target Git metadata")
         for existing in (lexical, resolved):
             if os.path.lexists(existing) and os.path.lexists(protected_resolved):
+                if _is_path_redirect(existing) or _is_path_redirect(protected_resolved):
+                    continue
                 try:
                     if os.path.samefile(existing, protected_resolved):
                         raise ValueError(
                             "report path must not alias a trusted reviewer input file"
                         )
-                except OSError as exc:
+                except (OSError, RuntimeError) as exc:
                     raise ValueError(
                         f"report path cannot be compared to reviewer input: {raw_report}"
                     ) from exc
@@ -604,7 +712,10 @@ def _verify_one_target(
 
 
 def _linked_execution_targets(
-    coverage: RequirementCoverage, plan: TestPlan, primary_identifier: str
+    coverage: RequirementCoverage,
+    plan: TestPlan,
+    primary_identifier: str,
+    eligible_paths: frozenset[bytes] | None = None,
 ) -> tuple[ChangedCallable, ...]:
     targets: list[ChangedCallable] = []
     seen = {primary_identifier}
@@ -613,6 +724,12 @@ def _linked_execution_targets(
             if item.identifier in seen:
                 continue
             if item.qualified_name != plan.target:
+                continue
+            if (
+                eligible_paths is not None
+                and item.path.encode("utf-8", errors="surrogateescape")
+                not in eligible_paths
+            ):
                 continue
             seen.add(item.identifier)
             targets.append(item)
@@ -782,6 +899,24 @@ def _execution_outcomes(
     return outcomes
 
 
+def _execution_target_statuses(
+    executions: list[tuple[str, VerificationResult]],
+) -> tuple[tuple[str, str], ...]:
+    statuses: list[tuple[str, str]] = []
+    for identifier, verification in executions:
+        witness = verification.witness.evidence if verification.witness else None
+        evidence = CheckResult(
+            head="target verification",
+            ticket="target verification",
+            mutation=verification.mutation.evidence,
+            checks_complete=verification.checks_complete,
+            spec_passed=verification.property_check.evidence,
+            boundary_witness=witness,
+        )
+        statuses.append((identifier, target_check_verdict(evidence)))
+    return tuple(statuses)
+
+
 def _requirement_evidence(
     coverage: RequirementCoverage | None,
     outcomes: dict[str, str] | None = None,
@@ -828,10 +963,13 @@ def _execute_targets(
     timeout: float,
     budget: ReviewBudget,
     accepted_local_interface: object | None,
+    eligible_paths: frozenset[bytes] | None = None,
 ) -> list[tuple[str, CompiledTests, VerificationResult]]:
     targets: list[tuple[ChangedCallable, str, PublicFunction, set[int]]] = []
     if coverage is not None:
-        for linked in _linked_execution_targets(coverage, plan, primary_identifier):
+        for linked in _linked_execution_targets(
+            coverage, plan, primary_identifier, eligible_paths
+        ):
             source, interface, changed_lines = _resolve_linked_target(
                 repo, head, extraction, linked
             )
@@ -956,14 +1094,28 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     if mode == "legacy":
         _, relative_ticket = _repository_input(repo, case_dir, args.ticket)
         _, relative_plan = _repository_input(repo, case_dir, args.plan)
-        head_sha = _resolve_commit(repo, args.head)
+        revision = getattr(args, "_stage2_revision", None)
+        head_sha = (
+            revision.head_sha
+            if revision is not None
+            else _resolve_commit(repo, args.head)
+        )
         source = _head_blob(repo, head_sha, relative_implementation)
         ticket = _head_blob(repo, head_sha, relative_ticket)
         test_source = _head_blob(repo, head_sha, relative_tests)
         plan_source = _head_blob(repo, head_sha, relative_plan)
-        extraction = extract_changes(
-            base_ref=args.base, head_ref=head_sha, ticket_text=ticket, repo=repo
-        )
+        if revision is None:
+            extraction = extract_changes(
+                base_ref=args.base, head_ref=head_sha, ticket_text=ticket, repo=repo
+            )
+        else:
+            extraction = _extract_changes_from_resolved_range(
+                repo,
+                base_sha=revision.base_sha,
+                head_sha=revision.head_sha,
+                merge_base_sha=revision.merge_base_sha,
+                ticket_text=ticket,
+            )
         changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
         if not changed_lines:
             raise ValueError("head diff contains no changed implementation lines")
@@ -1046,13 +1198,27 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         protected_paths=protected_paths,
     )
     ticket_digest = f"sha256:{hashlib.sha256(ticket.encode('utf-8')).hexdigest()}"
-    base_sha = _resolve_commit(repo, args.base)
-    head_sha = _resolve_commit(repo, args.head)
+    revision = getattr(args, "_stage2_revision", None)
+    base_sha = (
+        revision.base_sha if revision is not None else _resolve_commit(repo, args.base)
+    )
+    head_sha = (
+        revision.head_sha if revision is not None else _resolve_commit(repo, args.head)
+    )
     source = _head_blob(repo, head_sha, relative_implementation)
     test_source = _head_blob(repo, head_sha, relative_tests)
-    extraction = extract_changes(
-        base_ref=base_sha, head_ref=head_sha, ticket_text=ticket, repo=repo
-    )
+    if revision is None:
+        extraction = extract_changes(
+            base_ref=base_sha, head_ref=head_sha, ticket_text=ticket, repo=repo
+        )
+    else:
+        extraction = _extract_changes_from_resolved_range(
+            repo,
+            base_sha=revision.base_sha,
+            head_sha=revision.head_sha,
+            merge_base_sha=revision.merge_base_sha,
+            ticket_text=ticket,
+        )
     changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
     if not changed_lines:
         raise ValueError("head diff contains no changed implementation lines")
@@ -1113,12 +1279,14 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             timeout=args.timeout,
             budget=budget,
             accepted_local_interface=interface,
+            eligible_paths=getattr(args, "_stage2_eligible_paths", None),
         )
         primary_compiled = target_results[0][1]
         executions = [
             (identifier, verification)
             for identifier, _compiled, verification in target_results
         ]
+        target_statuses = _execution_target_statuses(executions)
         verification, extra_witnesses = _combine_verifications(executions)
         outcomes = _execution_outcomes(executions)
         requirement_evidence = _requirement_evidence(
@@ -1162,6 +1330,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             generated_digest=_sha256_text(primary_compiled.source),
             requirement_evidence=requirement_evidence,
             stage_states=verification.stage_states,
+            pr_target_statuses=target_statuses,
         )
         return result, exit_code
 
@@ -1310,12 +1479,14 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         timeout=args.timeout,
         budget=budget,
         accepted_local_interface=interface,
+        eligible_paths=getattr(args, "_stage2_eligible_paths", None),
     )
     primary_compiled = target_results[0][1]
     executions = [
         (identifier, verification)
         for identifier, _compiled, verification in target_results
     ]
+    target_statuses = _execution_target_statuses(executions)
     verification, extra_witnesses = _combine_verifications(executions)
     outcomes = _execution_outcomes(executions)
     requirement_evidence = _requirement_evidence(
@@ -1361,6 +1532,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         generated_digest=_sha256_text(primary_compiled.source),
         requirement_evidence=requirement_evidence,
         stage_states=verification.stage_states,
+        pr_target_statuses=target_statuses,
     )
     return result, exit_code
 
@@ -1433,6 +1605,495 @@ def _run_adapter_check(args: argparse.Namespace) -> int:
     return 1
 
 
+def _run_scope(args: argparse.Namespace) -> int:
+    """Write an inventory report without invoking a model or sandbox."""
+    cwd = Path.cwd().resolve()
+    try:
+        repo = _resolve_git_root(cwd)
+        revision = resolve_change_range(repo, args.base, args.head)
+        protected = _scope_protected_paths(repo, revision)
+        _validate_local_report_path(
+            repo=repo,
+            raw_report=args.report,
+            base_dir=cwd,
+            protected_paths=protected,
+        )
+        try:
+            inventory = read_change_inventory(repo, revision)
+        except ChangeInventoryError as exc:
+            report = render_scope_markdown(
+                ScopeReport(
+                    base_ref=args.base,
+                    head_ref=args.head,
+                    revision=revision,
+                    inventory=None,
+                    inventory_complete=False,
+                    reason=str(exc),
+                )
+            )
+            _write_local_report_atomic(
+                repo=repo,
+                raw_report=args.report,
+                content=report,
+                base_dir=cwd,
+                protected_paths=protected,
+            )
+            print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
+            return 1
+        report = render_scope_markdown(
+            ScopeReport(
+                base_ref=args.base,
+                head_ref=args.head,
+                revision=revision,
+                inventory=inventory,
+                inventory_complete=True,
+            )
+        )
+        _write_local_report_atomic(
+            repo=repo,
+            raw_report=args.report,
+            content=report,
+            base_dir=cwd,
+            protected_paths=protected,
+        )
+    except (OSError, ValueError, UnicodeError, subprocess.SubprocessError) as exc:
+        print(f"specoracle scope incomplete: {exc}", file=sys.stderr)
+        return 1
+    print(f"NOT CHECKED: inventory report written to {args.report}")
+    return 2
+
+
+def _check_input_context(
+    args: argparse.Namespace,
+    *,
+    mode: str,
+    cwd: Path,
+    repo: Path,
+    revision: ResolvedChangeRange,
+) -> tuple[Path, str, str, tuple[tuple[Path, Path], ...]]:
+    case_dir = Path(args.case_dir)
+    if not case_dir.is_absolute():
+        case_dir = cwd / case_dir
+    case_dir = Path(os.path.abspath(case_dir))
+    implementation, relative_implementation = _repository_input(
+        repo, case_dir, args.implementation
+    )
+    tests, relative_tests = _repository_input(repo, case_dir, args.tests)
+    protected = list(_scope_protected_paths(repo, revision))
+    protected.extend((_path_pair(implementation), _path_pair(tests)))
+    if mode == "legacy":
+        ticket, _ = _repository_input(repo, case_dir, args.ticket)
+        plan, _ = _repository_input(repo, case_dir, args.plan)
+        protected.extend((_path_pair(ticket), _path_pair(plan)))
+    else:
+        protected.append(_reviewer_path_pair(args.local_ticket, base_dir=cwd))
+        protected.append(_reviewer_path_pair(args.approved_plan, base_dir=cwd))
+        if args.requirement_map is not None:
+            protected.append(_reviewer_path_pair(args.requirement_map, base_dir=cwd))
+    return (
+        case_dir,
+        relative_implementation,
+        relative_tests,
+        tuple(protected),
+    )
+
+
+def _placeholder_check_result(
+    *,
+    revision: ResolvedChangeRange | None,
+    inventory: ChangeInventory | None,
+    status: str,
+    reason: str,
+    target_status: str | None = None,
+) -> CheckResult:
+    head = revision.head_sha if revision is not None else "unresolved"
+    return CheckResult(
+        head=head,
+        ticket="No ticket was evaluated because PR-wide scope did not permit a target check.",
+        mutation=None,
+        limitations=(reason,),
+        checks_complete=False,
+        generation_mode="replay",
+        base=revision.base_sha if revision is not None else None,
+        pr_status=status,
+        target_status=target_status or status,
+        pr_reason=reason,
+        pr_inventory=inventory,
+        pr_revision=revision,
+    )
+
+
+def _write_check_report(
+    repo: Path,
+    cwd: Path,
+    args: argparse.Namespace,
+    result: CheckResult,
+    protected: Sequence[tuple[Path, Path]],
+) -> None:
+    _write_local_report_atomic(
+        repo=repo,
+        raw_report=args.report,
+        content=render_markdown(result),
+        base_dir=cwd,
+        protected_paths=protected,
+    )
+
+
+def _coverage_for_selected_target(
+    repo: Path,
+    revision: ResolvedChangeRange,
+    inventory: ChangeInventory | None,
+    *,
+    selected_path: str,
+    target: str,
+) -> tuple[bool, str, bool]:
+    if inventory is None:
+        return False, "no complete inventory is available", False
+    try:
+        patch = reconcile_patch(repo, revision, inventory)
+    except (
+        ChangeInventoryError,
+        PatchEvidenceError,
+        OSError,
+        ValueError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        return False, f"patch evidence is unavailable: {exc}", False
+    if not patch.complete:
+        return (
+            False,
+            patch.reason or "patch and inventory records could not be reconciled",
+            False,
+        )
+    selected_bytes = selected_path.encode("utf-8")
+    selected_entries = [
+        entry
+        for entry in inventory.entries
+        if entry.change.new_path == selected_bytes
+        or entry.change.old_path == selected_bytes
+    ]
+    if len(selected_entries) != 1:
+        return (
+            False,
+            "selected implementation path is not a unique inventory endpoint",
+            False,
+        )
+    selected_index = inventory.entries.index(selected_entries[0])
+    change = selected_entries[0].change
+    if (
+        change.status != "M"
+        or change.old_path != selected_bytes
+        or change.new_path != selected_bytes
+    ):
+        return (
+            False,
+            "the selected implementation has a non-modification or path change",
+            False,
+        )
+    try:
+        base_source = _head_blob(repo, revision.merge_base_sha, selected_path)
+        head_source = _head_blob(repo, revision.head_sha, selected_path)
+        base_functions = parse_public_functions(base_source, selected_path)
+        head_functions = parse_public_functions(head_source, selected_path)
+    except (
+        OSError,
+        ValueError,
+        UnicodeError,
+        ExtractError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        return False, f"committed callable evidence is unavailable: {exc}", False
+    base_matches = [function for function in base_functions if function.name == target]
+    head_matches = [function for function in head_functions if function.name == target]
+    if len(base_matches) != 1 or len(head_matches) != 1:
+        return (
+            False,
+            "selected public callable is not present exactly once on both sides",
+            False,
+        )
+    if selected_index >= len(patch.entry_block_indices):
+        return False, "selected implementation patch mapping is unavailable", False
+    selected_blocks = patch.entry_block_indices[selected_index]
+    if not selected_blocks:
+        return False, "selected implementation patch mapping is empty", False
+    selected_hunks = tuple(
+        hunk for index in selected_blocks for hunk in patch.blocks[index].hunks
+    )
+    if not hunk_ranges_fit_function(
+        selected_hunks,
+        base_function=base_matches[0],
+        head_function=head_matches[0],
+        base_source=base_source,
+        head_source=head_source,
+    ):
+        return (
+            False,
+            "not every old and new changed hunk is inside the selected callable",
+            False,
+        )
+    if len(inventory.entries) != 1:
+        return (
+            False,
+            "the PR changes more than the selected implementation path",
+            True,
+        )
+    return True, "all changed hunk ranges are inside the selected callable", True
+
+
+def _run_pr_check(args: argparse.Namespace) -> int:
+    """Run a check only after the complete PR inventory and target preflight."""
+    cwd = Path.cwd().resolve()
+    mode = _resolve_mode(args)
+    repo = _resolve_git_root(cwd)
+    revision = resolve_change_range(repo, args.base, args.head)
+    case_dir, relative_implementation, _, protected = _check_input_context(
+        args, mode=mode, cwd=cwd, repo=repo, revision=revision
+    )
+    _validate_local_report_path(
+        repo=repo,
+        raw_report=args.report,
+        base_dir=cwd,
+        protected_paths=protected,
+    )
+    try:
+        inventory = read_change_inventory(repo, revision)
+    except ChangeInventoryError as exc:
+        result = _placeholder_check_result(
+            revision=revision,
+            inventory=None,
+            status="INCOMPLETE",
+            reason=f"committed change inventory failed: {exc}",
+        )
+        _write_check_report(repo, cwd, args, result, protected)
+        print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
+        return 1
+
+    eligible = eligible_head_paths(inventory)
+    if not eligible:
+        reason = "no changed production Python implementation endpoint is eligible"
+        result = _placeholder_check_result(
+            revision=revision,
+            inventory=inventory,
+            status="NOT CHECKED",
+            reason=reason,
+        )
+        _write_check_report(repo, cwd, args, result, protected)
+        print(f"NOT CHECKED: see {args.report}")
+        return 2
+
+    selected_bytes = relative_implementation.encode("utf-8")
+    if selected_bytes not in eligible:
+        reason = (
+            "selected implementation is not a changed eligible Python behavior endpoint"
+        )
+        result = _placeholder_check_result(
+            revision=revision,
+            inventory=inventory,
+            status="INCOMPLETE",
+            reason=reason,
+        )
+        _write_check_report(repo, cwd, args, result, protected)
+        print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
+        return 1
+
+    args._stage2_eligible_paths = frozenset(eligible)
+
+    try:
+        head_source = _head_blob(repo, revision.head_sha, relative_implementation)
+        selected_functions = parse_public_functions(
+            head_source, relative_implementation
+        )
+    except (
+        OSError,
+        ValueError,
+        UnicodeError,
+        ExtractError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        selected_functions = ()
+        target_error = f"selected implementation cannot be read or parsed: {exc}"
+    else:
+        target_error = "selected target is absent or ambiguous in the committed head"
+    matching = [
+        function for function in selected_functions if function.name == args.target
+    ]
+    if len(matching) != 1:
+        result = _placeholder_check_result(
+            revision=revision,
+            inventory=inventory,
+            status="INCOMPLETE",
+            reason=target_error,
+        )
+        _write_check_report(repo, cwd, args, result, protected)
+        print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
+        return 1
+
+    if mode != "legacy":
+        try:
+            _read_reviewer_file(
+                repo,
+                args.local_ticket,
+                max_bytes=_MAX_TICKET_BYTES,
+                max_chars=_MAX_TICKET_CHARS,
+                label="local ticket",
+                base_dir=cwd,
+            )
+            _read_reviewer_file(
+                repo,
+                args.approved_plan,
+                max_bytes=_MAX_PLAN_BYTES,
+                max_chars=_MAX_PLAN_CHARS,
+                label="approved plan",
+                base_dir=cwd,
+            )
+            if args.requirement_map is not None:
+                _read_reviewer_file(
+                    repo,
+                    args.requirement_map,
+                    max_bytes=_MAX_PLAN_BYTES,
+                    max_chars=_MAX_PLAN_CHARS,
+                    label="requirement map",
+                    base_dir=cwd,
+                )
+        except (OSError, ValueError, UnicodeError) as exc:
+            result = _placeholder_check_result(
+                revision=revision,
+                inventory=inventory,
+                status="INCOMPLETE",
+                reason=f"reviewer input validation failed: {exc}",
+            )
+            _write_check_report(repo, cwd, args, result, protected)
+            print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
+            return 1
+
+    args._stage2_revision = revision
+    requested_image = args.image
+    image_id = _resolve_image_id(requested_image)
+    if image_id is None:
+        result = _placeholder_check_result(
+            revision=revision,
+            inventory=inventory,
+            status="INCOMPLETE",
+            reason="Docker image identity could not be resolved; no sandbox stage was run",
+        )
+        result = replace(result, image=requested_image)
+        result = replace(
+            result,
+            stage_states=(
+                ("property", "pending"),
+                ("property", "incomplete"),
+                ("mutation", "pending"),
+                ("mutation", "incomplete"),
+                ("witness", "not_applicable"),
+            ),
+        )
+        _write_check_report(repo, cwd, args, result, protected)
+        print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
+        return 1
+
+    args.image = image_id
+    try:
+        target_result, _ = _run_check(args)
+    except (
+        OSError,
+        ValueError,
+        UnicodeError,
+        subprocess.SubprocessError,
+        ExtractError,
+        PlanValidationError,
+        SandboxError,
+    ) as exc:
+        result = _placeholder_check_result(
+            revision=revision,
+            inventory=inventory,
+            status="INCOMPLETE",
+            reason=f"required target stage failed: {exc}",
+        )
+        result = replace(result, image=requested_image, image_id=image_id)
+        _write_check_report(repo, cwd, args, result, protected)
+        print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
+        return 1
+
+    target_verdict = target_check_verdict(target_result)
+    selected_identifier = f"{relative_implementation}::{args.target}"
+    selected_target_verdict = next(
+        (
+            status
+            for identifier, status in target_result.pr_target_statuses
+            if identifier.replace("\\", "/") == selected_identifier.replace("\\", "/")
+        ),
+        target_verdict,
+    )
+    confirmed_linked_failure = any(
+        status == "FAIL" for _identifier, status in target_result.pr_target_statuses
+    )
+    all_target_executions_complete = bool(target_result.pr_target_statuses) and all(
+        status != "INCOMPLETE"
+        for _identifier, status in target_result.pr_target_statuses
+    )
+    requirement_evidence = target_result.requirement_evidence
+    all_required_clauses_accounted = requirement_evidence is None or (
+        bool(requirement_evidence.clauses)
+        and all(
+            clause.state in {"executed", "failed"}
+            for clause in requirement_evidence.clauses
+        )
+        and not requirement_evidence.unmatched_callables
+        and not requirement_evidence.uncertain_links
+    )
+    if confirmed_linked_failure:
+        target_verdict = "FAIL"
+    coverage_complete, coverage_reason, selected_path_coverage = (
+        _coverage_for_selected_target(
+            repo,
+            revision,
+            inventory,
+            selected_path=relative_implementation,
+            target=args.target,
+        )
+    )
+    decision = assess_pr_decision(
+        inventory,
+        selected_path=selected_bytes,
+        target_verdict=target_verdict,
+        checks_complete=target_result.checks_complete
+        or (
+            confirmed_linked_failure
+            and all_target_executions_complete
+            and all_required_clauses_accounted
+        ),
+        target_selection_valid=True,
+        coverage_complete=coverage_complete,
+    )
+    reason = decision.reason
+    if not coverage_complete:
+        reason = f"{reason}; coverage: {coverage_reason}"
+    result = replace(
+        target_result,
+        implementation=relative_implementation,
+        image=requested_image,
+        image_id=image_id,
+        pr_status=decision.status,
+        target_status=selected_target_verdict,
+        pr_reason=reason,
+        pr_inventory=inventory,
+        pr_revision=revision,
+        selected_path_coverage=selected_path_coverage,
+    )
+    _write_check_report(repo, cwd, args, result, protected)
+    if decision.status == "INCOMPLETE":
+        print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
+    elif decision.status == "NOT CHECKED":
+        print(f"NOT CHECKED: see {args.report}")
+    elif decision.status == "FAIL":
+        print(f"CHECK FAILED: see {args.report}", file=sys.stderr)
+    elif decision.status == "WARN":
+        print(f"WARN: see {args.report}", file=sys.stderr)
+    else:
+        print(f"COMPLETE: report written to {args.report}")
+    return decision.exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="specoracle")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1448,6 +2109,10 @@ def main(argv: list[str] | None = None) -> int:
     adapter_check.add_argument("--image", default=DEFAULT_IMAGE)
     adapter_check.add_argument("--timeout", type=float, default=30.0)
     adapter_check.add_argument("--report", required=True)
+    scope = subparsers.add_parser("scope", help="inventory committed PR changes")
+    scope.add_argument("--base", required=True, help="base Git ref")
+    scope.add_argument("--head", required=True, help="head Git ref")
+    scope.add_argument("--report", required=True, help="Markdown report path")
     check = subparsers.add_parser("check", help="run the boundary evaluation")
     check.add_argument("--base", required=True, help="base Git ref")
     check.add_argument("--head", required=True, help="head Git ref")
@@ -1493,89 +2158,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "check-adapter":
         return _run_adapter_check(args)
+    if args.command == "scope":
+        return _run_scope(args)
     try:
-        mode = _resolve_mode(args)
-        # Validate reviewer-owned inputs before probing Docker. Invalid local
-        # paths are argument errors and must not be hidden by an unavailable
-        # sandbox image.
-        cwd = Path.cwd().resolve()
-        repo = _resolve_git_root(cwd) if mode != "legacy" else None
-        protected: tuple[tuple[Path, Path], ...] = ()
-        if mode != "legacy":
-            protected = (
-                _reviewer_path_pair(args.local_ticket, base_dir=cwd),
-                _reviewer_path_pair(args.approved_plan, base_dir=cwd),
-            )
-            if getattr(args, "requirement_map", None) is not None:
-                protected = (
-                    *protected,
-                    _reviewer_path_pair(args.requirement_map, base_dir=cwd),
-                )
-            assert repo is not None
-            _read_reviewer_file(
-                repo,
-                args.local_ticket,
-                max_bytes=_MAX_TICKET_BYTES,
-                max_chars=_MAX_TICKET_CHARS,
-                label="local ticket",
-                base_dir=cwd,
-            )
-            _read_reviewer_file(
-                repo,
-                args.approved_plan,
-                max_bytes=_MAX_PLAN_BYTES,
-                max_chars=_MAX_PLAN_CHARS,
-                label="approved plan",
-                base_dir=cwd,
-            )
-            if getattr(args, "requirement_map", None) is not None:
-                _read_reviewer_file(
-                    repo,
-                    args.requirement_map,
-                    max_bytes=_MAX_PLAN_BYTES,
-                    max_chars=_MAX_PLAN_CHARS,
-                    label="requirement map",
-                    base_dir=cwd,
-                )
-        requested_image = args.image
-        image_id = _resolve_image_id(requested_image)
-        if image_id is None:
-            result = CheckResult(
-                head=args.head,
-                ticket="Ticket was not evaluated because Docker image identity could not be resolved.",
-                mutation=None,
-                limitations=(
-                    "Docker image identity could not be resolved; no sandbox stage was run",
-                ),
-                checks_complete=False,
-                image=requested_image,
-                stage_states=(
-                    ("property", "pending"),
-                    ("property", "incomplete"),
-                    ("mutation", "pending"),
-                    ("mutation", "incomplete"),
-                    ("witness", "not_applicable"),
-                ),
-            )
-            exit_code = 1
-        else:
-            args.image = image_id
-            result, exit_code = _run_check(args)
-            result = replace(result, image=requested_image, image_id=image_id)
-        report = render_markdown(result)
-        if mode == "legacy":
-            report_path = Path(args.report).resolve()
-            report_path.parent.mkdir(parents=True, exist_ok=True)
-            report_path.write_text(report, encoding="utf-8")
-        else:
-            assert repo is not None
-            _write_local_report_atomic(
-                repo=repo,
-                raw_report=args.report,
-                content=report,
-                base_dir=cwd,
-                protected_paths=protected,
-            )
+        _resolve_mode(args)
+    except ValueError as exc:
+        print(f"specoracle check arguments invalid: {exc}", file=sys.stderr)
+        return 2
+    try:
+        return _run_pr_check(args)
     except (
         OSError,
         ValueError,
@@ -1586,14 +2177,7 @@ def main(argv: list[str] | None = None) -> int:
         SandboxError,
     ) as exc:
         print(f"specoracle check incomplete: {exc}", file=sys.stderr)
-        return 2
-    if not result.checks_complete:
-        print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
-    elif exit_code != 0:
-        print(f"CHECK FAILED: see {args.report}", file=sys.stderr)
-    else:
-        print(f"COMPLETE: report written to {args.report}")
-    return exit_code
+        return 1
 
 
 if __name__ == "__main__":

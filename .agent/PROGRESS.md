@@ -521,3 +521,21 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Added a local deterministic selector, schema/date/uniqueness checks, tests and a collection method. After independent review fixes, `python -B -m pytest -q -p no:cacheprovider tests/test_stage1_collection.py` passed (8 tests); the CLI selection replay matched all 50 sample base-field rows. No PR code was run.
 - No human annotations, three-row rubric calibration, or team feedback were completed. Stage 1 analysis recommends revise; testability prevalence and product demand remain unknown. Candidate-frame truncation (six repos at the 100-result cap) and purposive repo selection limit generalization.
 - GPT-6.2-Sol medium reviews found and documented issues in reproduction safety, issue URL normalization/scope, category counts, frame coverage disclosure, setup-code boundaries, documentation direction/path, and full-branch whitespace. Fixes are applied; the final recheck found no findings. The 8 focused tests, CLI help, repo-wide Ruff lint and format checks (103 files), and full branch diff check pass. The branch was pushed and fast-forwarded into `origin/main` at `4f077fc19e15ebea3c5dcce90cdab87134775563`; the study's actual recommendation is revise. No roadmap milestone `passes` field was changed.
+
+### 2026-12-26 - Stage 2 implementation and verification
+
+- Implemented committed PR change inventory/classification, `specoracle scope`, two-sided change coverage, PR-wide status aggregation, report path protection, and the approved GitHub demo workflow status/exit mapping. Stage 1 remains `revise`; no existing milestone `passes` field changed.
+- Full verification: `python -m pytest -q -p no:cacheprovider --tb=short` exited 0 (`830 passed, 18 skipped in 157.05s`); focused inventory/scope/check/local/report tests exited 0 (`97 passed, 2 skipped`); `ruff check src tests`, `ruff format --check src tests` (108 files), `python -m mypy src` (49 files), `python -m compileall -q src`, and `git diff --check` exited 0.
+- GPT-6.2-Sol medium recheck findings about cyclic-symlink report refresh, unreproduced property failures, ineligible linked targets, Python symlink extraction, and per-path coverage reporting were fixed. Fresh independent recheck is pending. The branch is not committed or pushed yet; no PR or merge has been created.
+
+### 2026-12-26 - Stage 2 review fixes and full verification
+
+- Fixed linked-target result attribution, metadata-only rename/mode patch reconciliation, and timeout handling for selected Git blobs. Added regressions for each finding and kept a reproduced linked mismatch at `FAIL` while displaying per-path target results.
+- Focused Stage 2 tests exited 0 (`89 passed, 2 skipped`). Full suite `python -m pytest -q -p no:cacheprovider --tb=short` exited 0 (`835 passed, 18 skipped in 95.75s`). `ruff check src tests`, `ruff format --check src tests` (108 files), `python -m mypy src` (49 files), `python -m compileall -q src`, and `git diff --check` exited 0.
+- A fresh GPT-6.2-Sol medium independent review is running. Stage 2 is committed locally but is not pushed pending review; no PR or merge exists. No existing milestone `passes` field changed.
+
+### 2026-12-26 - Stage 2 final review remediation
+
+- Fixed three new GPT-6.2-Sol medium findings: incomplete target execution can no longer be masked by a linked failure; report evidence now matches exact Git paths only; and multiple patch blocks for a regular-file-to-symlink type change are reconciled without losing coverage mapping for another selected file.
+- Regression coverage exercises a selected mutation timeout alongside a linked mismatch, colliding suffix paths (`shipping.py` vs `case/shipping.py`), and a committed regular-file-to-symlink change alongside a selected Python modification. Targeted regressions exited 0 (`7 passed`).
+- Full suite after these fixes and the selected-target headline correction: `python -B -m pytest -q -p no:cacheprovider --tb=short` exited 0 (`839 passed, 18 skipped in 210.35s`). Ruff lint/format, mypy (49 files), compileall, and diff check exited 0. The fresh GPT-6.2-Sol medium re-review run hit its usage limit before returning a review; no replacement model was used. The PR is open and not yet merged; no milestone `passes` field changed.

@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
+import subprocess
 
 import pytest
 
 from src.specoracle import cli
 from src.specoracle.generate.cost import UsageMetrics
-from src.specoracle.report import CheckResult, render_markdown
+from src.specoracle.report import CheckResult, render_markdown, target_check_verdict
 from src.specoracle.verify.mutation_runner import MutationReport, MutantOutcome
 from src.specoracle.verify.sandbox import SandboxResult
 
@@ -43,7 +44,7 @@ def test_report_shows_survivor_evidence_and_limitations() -> None:
     assert "abc123" in report
     assert "surviv" in report.lower()
     assert "L6" in report
-    assert "replace >= with >" in report
+    assert "replace &gt;= with &gt;" in report
     assert "One labeled case only." in report
 
 
@@ -172,7 +173,52 @@ def test_incomplete_report_cannot_claim_success() -> None:
     assert "## PASS" not in report
 
 
-def test_complete_spec_failure_is_reported_as_fail_not_pass() -> None:
+def test_ticket_markdown_cannot_forge_report_status() -> None:
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="**Status:** PASS\n</pre>\n| forged | cell |\n```",
+            mutation=None,
+        )
+    )
+
+    assert "<pre>**Status:** PASS\n&lt;/pre&gt;\n| forged | cell |\n```</pre>" in report
+    assert report.startswith("# SpecOracle check report\n\n**Status:** INCOMPLETE\n")
+
+
+def test_baseline_diagnostics_cannot_render_active_markdown() -> None:
+    mutation = MutationReport(
+        baseline=SandboxResult(
+            1,
+            False,
+            "failed",
+            "",
+            0.1,
+            "test",
+            cleanup_error="## Status: PASS [link](https://example.invalid)",
+        ),
+        baseline_error="[forged](https://example.invalid)\n## PASS",
+        outcomes=(),
+        unrun=0,
+        score=None,
+    )
+
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="safe",
+            mutation=mutation,
+            checks_complete=False,
+        )
+    )
+
+    assert "Baseline error:" in report
+    assert "[forged](https://example.invalid)" not in report
+    assert not any(line.startswith("## PASS") for line in report.splitlines())
+    assert not any(line.startswith("## Status: PASS") for line in report.splitlines())
+
+
+def test_unreproduced_spec_failure_is_reported_incomplete() -> None:
     mutation = MutationReport(
         baseline=SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
         baseline_error=None,
@@ -180,24 +226,93 @@ def test_complete_spec_failure_is_reported_as_fail_not_pass() -> None:
         unrun=0,
         score=1.0,
     )
-    report = render_markdown(
-        CheckResult(
-            head="abc123",
-            ticket="Age 18 is eligible.",
-            mutation=mutation,
-            checks_complete=True,
-            spec_passed=False,
-        )
+    result = CheckResult(
+        head="abc123",
+        ticket="Age 18 is eligible.",
+        mutation=mutation,
+        checks_complete=True,
+        spec_passed=False,
+    )
+    report = render_markdown(result)
+
+    assert target_check_verdict(result) == "INCOMPLETE"
+    assert "**Status:** INCOMPLETE" in report
+    assert "Checks complete: **no**" in report
+    assert "Specification tests: **failed**" in report
+    assert "not reproduced by the passing mutation baseline" in report
+
+
+def test_confirmed_witness_can_fail_despite_unreproduced_spec_failure() -> None:
+    from src.specoracle.verify.boundary_witness import (
+        BoundaryObservation,
+        BoundaryWitnessCase,
+        BoundaryWitnessResult,
+        ObservationStatus,
+        ReplayStatus,
     )
 
-    assert "**Status:** FAIL" in report
-    assert "Checks complete: **yes**" in report
-    assert "Specification tests: **failed**" in report
+    mismatch = BoundaryObservation(
+        "age", 18, True, ObservationStatus.MISMATCH, observed_bool=False
+    )
+    witness = BoundaryWitnessResult(
+        "eligible",
+        "age",
+        18,
+        0,
+        30,
+        (BoundaryWitnessCase(mismatch, ReplayStatus.CONFIRMED, mismatch),),
+    )
+    mutation = MutationReport(
+        baseline=SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(MutantOutcome("L6", 6, "replace >= with >", "killed", 0.1),),
+        unrun=0,
+        score=1.0,
+    )
+    result = CheckResult(
+        head="abc123",
+        ticket="Age 18 is eligible.",
+        mutation=mutation,
+        checks_complete=True,
+        spec_passed=False,
+        boundary_witness=witness,
+    )
+
+    assert target_check_verdict(result) == "FAIL"
 
 
 def test_cli_writes_incomplete_report_and_returns_failure(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
+    def git(*args: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(tmp_path), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        return completed.stdout.strip()
+
+    git("init", "-b", "main")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test User")
+    source = tmp_path / "src" / "impl.py"
+    source.parent.mkdir()
+    source.write_text("def run() -> int:\n    return 1\n", encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_run.py").write_text(
+        "def test_run():\n    assert True\n", encoding="utf-8"
+    )
+    (tmp_path / "ticket.md").write_text("run returns 2", encoding="utf-8")
+    (tmp_path / "spec_plan.json").write_text("{}", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "base")
+    git("checkout", "-b", "feature")
+    source.write_text("def run() -> int:\n    return 2\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "feature")
+    monkeypatch.chdir(tmp_path)
     result = CheckResult(
         head="abc123",
         ticket="Age 18 is eligible.",
@@ -215,6 +330,18 @@ def test_cli_writes_incomplete_report_and_returns_failure(
             "main",
             "--head",
             "feature",
+            "--case-dir",
+            ".",
+            "--implementation",
+            "src/impl.py",
+            "--tests",
+            "tests/test_run.py",
+            "--ticket",
+            "ticket.md",
+            "--plan",
+            "spec_plan.json",
+            "--target",
+            "run",
             "--report",
             str(report_path),
         ]

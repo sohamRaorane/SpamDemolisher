@@ -9,6 +9,7 @@ interface records that may be serialized for a test generator.
 from __future__ import annotations
 
 import re
+import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,12 +53,26 @@ def is_test_path(path: str) -> bool:
 
 
 def _run_git(repo: Path, *args: str) -> str:
+    env = os.environ.copy()
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["GIT_CONFIG_COUNT"] = "0"
+    for key in tuple(env):
+        if key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            env.pop(key, None)
+    for key in (
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_DIFF_OPTS",
+    ):
+        env.pop(key, None)
     try:
         completed = subprocess.run(
             ["git", "-C", str(repo), *args],
             capture_output=True,
             check=False,
             timeout=60,
+            env=env,
         )
     except OSError as exc:
         raise ExtractError(f"failed to run git: {exc}") from exc
@@ -94,6 +109,22 @@ def _resolve_commit(repo: Path, ref: str, label: str) -> str:
 
 def _read_blob(repo: Path, commit: str, path: str) -> str | None:
     return _run_git_optional(repo, "show", f"{commit}:{path}")
+
+
+def _regular_paths_at_commit(repo: Path, commit: str) -> frozenset[str]:
+    """List committed regular-file paths without following symlinks/gitlinks."""
+    output = _run_git(repo, "ls-tree", "-r", "-z", "--full-tree", commit)
+    paths: set[str] = set()
+    for record in output.split("\x00"):
+        if not record:
+            continue
+        metadata, separator, path = record.partition("\t")
+        if not separator:
+            raise ExtractError("git tree entry is malformed")
+        mode = metadata.split(" ", 1)[0]
+        if mode in {"100644", "100755"}:
+            paths.add(path)
+    return frozenset(paths)
 
 
 @dataclass
@@ -232,12 +263,65 @@ def extract_changes(
     if merge_base is None or not merge_base.strip():
         raise ExtractError(f"no merge base between {base_ref!r} and {head_ref!r}")
     merge_base_sha = merge_base.strip()
+    return _extract_changes_between(
+        repo_path,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        merge_base_sha=merge_base_sha,
+        ticket_text=ticket_text,
+    )
 
+
+def _extract_changes_from_resolved_range(
+    repo: Path,
+    *,
+    base_sha: str,
+    head_sha: str,
+    merge_base_sha: str,
+    ticket_text: str,
+) -> Extraction:
+    """Extract from the exact immutable range already resolved by the CLI."""
+    if any(
+        not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", sha)
+        for sha in (base_sha, head_sha, merge_base_sha)
+    ):
+        raise ExtractError("resolved range must contain valid commit ids")
+    return _extract_changes_between(
+        repo,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        merge_base_sha=merge_base_sha,
+        ticket_text=ticket_text,
+    )
+
+
+def _extract_changes_between(
+    repo_path: Path,
+    *,
+    base_sha: str,
+    head_sha: str,
+    merge_base_sha: str,
+    ticket_text: str,
+) -> Extraction:
+    base_regular_paths = _regular_paths_at_commit(repo_path, merge_base_sha)
+    head_regular_paths = _regular_paths_at_commit(repo_path, head_sha)
     diff_text = _run_git(
         repo_path,
         "diff",
         "--unified=0",
         "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--diff-algorithm=myers",
+        "--no-indent-heuristic",
+        "--inter-hunk-context=0",
+        "--find-renames=50%",
+        "--find-copies=50%",
+        "--find-copies-harder",
+        "-l0",
+        "--ignore-submodules=none",
         merge_base_sha,
         head_sha,
     )
@@ -253,7 +337,7 @@ def extract_changes(
             continue
         entry = entries[path]
         if entry.deleted or entry.new_path is None:
-            if entry.old_path is not None:
+            if entry.old_path is not None and entry.old_path in base_regular_paths:
                 deleted_paths.append(entry.old_path)
                 base_source = _read_blob(repo_path, merge_base_sha, entry.old_path)
                 if base_source is not None:
@@ -264,6 +348,16 @@ def extract_changes(
             continue
 
         head_path = entry.new_path
+        if head_path not in head_regular_paths:
+            base_path = entry.old_path if entry.old_path is not None else head_path
+            if base_path in base_regular_paths:
+                base_source = _read_blob(repo_path, merge_base_sha, base_path)
+                if base_source is not None:
+                    for gone in parse_public_functions(base_source, base_path):
+                        deleted_functions.append(
+                            DeletedFunction(path=head_path, name=gone.name)
+                        )
+            continue
         lines = tuple(sorted(set(entry.lines)))
         changed_lines[head_path] = lines
 
@@ -281,7 +375,11 @@ def extract_changes(
         # lines to the base function that owned them; never to a gap-adjacent
         # next function. Renames must read the base blob at its old path.
         base_path = entry.old_path if entry.old_path is not None else head_path
-        base_source = _read_blob(repo_path, merge_base_sha, base_path)
+        base_source = (
+            _read_blob(repo_path, merge_base_sha, base_path)
+            if base_path in base_regular_paths
+            else None
+        )
         if base_source is not None:
             base_functions = parse_public_functions(base_source, base_path)
             for gone in base_functions:

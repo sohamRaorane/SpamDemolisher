@@ -13,7 +13,9 @@ from pathlib import Path
 from .identity import JobIdentity, validate_repository, validate_sha
 from .publisher import format_replay_command
 
-_STATUS_RE = re.compile(r"^\*\*Status:\*\* (PASS|WARN|FAIL|INCOMPLETE)$", re.MULTILINE)
+_STATUS_RE = re.compile(
+    r"^\*\*Status:\*\* (PASS|WARN|FAIL|INCOMPLETE|NOT CHECKED)$", re.MULTILINE
+)
 _REVISION_RE = re.compile(r"^\*\*Checked revision:\*\* `([0-9a-f]{40})`$", re.MULTILINE)
 _MUTATION_RE = re.compile(
     r"^- (Killed|Survived|Errors|Timeouts|Unrun): (\d+)$", re.MULTILINE
@@ -218,15 +220,21 @@ class CliReviewEvaluator:
                 return self._incomplete(
                     identity, "evaluation report identity is invalid"
                 )
-            status_value = status.group(1)
-            if result.returncode == 0 and status_value not in {"PASS", "WARN"}:
+            reported_status = status.group(1)
+            expected_exit = {
+                "PASS": 0,
+                "FAIL": 1,
+                "INCOMPLETE": 1,
+                "WARN": 2,
+                "NOT CHECKED": 2,
+            }[reported_status]
+            if result.returncode != expected_exit:
                 return self._incomplete(
                     identity, "evaluation exit status disagrees with report"
                 )
-            if result.returncode != 0 and status_value in {"PASS", "WARN"}:
-                return self._incomplete(
-                    identity, "evaluation exit status disagrees with report"
-                )
+            status_value = (
+                "INCOMPLETE" if reported_status == "NOT CHECKED" else reported_status
+            )
             mutation_counts = {
                 name.lower(): int(count) for name, count in _MUTATION_RE.findall(report)
             }
@@ -236,9 +244,9 @@ class CliReviewEvaluator:
                     f"{name}={mutation_counts[name]}"
                     for name in ("killed", "survived", "errors", "timeouts", "unrun")
                 )
-            elif status_value == "INCOMPLETE" and not mutation_counts:
+            elif status_value in {"INCOMPLETE", "NOT CHECKED"} and not mutation_counts:
                 mutation_counts_text = "unavailable"
-            elif status_value == "INCOMPLETE":
+            elif status_value in {"INCOMPLETE", "NOT CHECKED"}:
                 return self._incomplete(identity, "mutation evidence is malformed")
             else:
                 return self._incomplete(identity, "mutation evidence is missing")

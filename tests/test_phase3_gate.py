@@ -345,6 +345,7 @@ def test_multi_target_runtime_error_keeps_prior_target_evidence(
     monkeypatch.setattr(cli, "run_sandbox", sandbox)
     monkeypatch.setattr(cli, "evaluate_mutants", mutants)
     monkeypatch.setattr(cli, "run_boundary_witness", lambda **kwargs: _agreed_witness())
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
     monkeypatch.chdir(repo)
     report = tmp_path / "report.md"
 
@@ -507,6 +508,7 @@ def test_skipped_expected_test_marks_review_incomplete(
     monkeypatch.setattr(cli, "run_sandbox", fake_sandbox)
     monkeypatch.setattr(cli, "evaluate_mutants", fake_mutants)
     monkeypatch.setattr(cli, "run_boundary_witness", fake_witness)
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
     monkeypatch.chdir(repo)
     report = tmp_path / "report.md"
 

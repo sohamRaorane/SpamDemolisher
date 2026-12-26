@@ -1895,6 +1895,182 @@ def test_local_live_cache_hit_skips_inference_and_still_executes(
     assert "- Generated test digest: `sha256:" in second_text
 
 
+def _add_linked_live_callable(repo: Path, ticket_path: Path) -> tuple[str, Path]:
+    other = repo / "case/other.py"
+    other.write_text(
+        "def qualifies(total: int) -> bool:\n"
+        '    """Linked callable interface marker only."""\n'
+        "    implementation_body_marker = 'BODY_MUST_NOT_LEAK'\n"
+        "    return total >= 50\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "case/other.py")
+    _git(repo, "commit", "-m", "add linked callable")
+    head_sha = _git(repo, "rev-parse", "HEAD")
+    map_path = _requirement_map(
+        [
+            {
+                "requirement_id": "R1",
+                "path": "case/shipping.py",
+                "qualified_name": "qualifies",
+            },
+            {
+                "requirement_id": "R1",
+                "path": "case/other.py",
+                "qualified_name": "qualifies",
+            },
+        ],
+        ticket_path.parent,
+    )
+    return head_sha, map_path
+
+
+def test_local_live_generates_distinct_plan_for_each_callable_and_limits_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base_sha, _head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path, head_impl=_CORRECTED_IMPL
+    )
+    _write_numbered_ticket(
+        ticket_path, "shipping is free at 50 or more and paid below 50"
+    )
+    head_sha, map_path = _add_linked_live_callable(repo, ticket_path)
+    requests: list[str] = []
+    order: list[str] = []
+    plans: list[StructuredTestPlan] = []
+
+    class CapturingOllama:
+        model = "qwen3:4b"
+
+        def __init__(self, model: str = "qwen3:4b") -> None:
+            self.model = model
+
+        def complete_metered(
+            self, system_prompt: str, user_json: str
+        ) -> ProviderResponse:
+            requests.append(user_json)
+            order.append("generation")
+            payload = json.loads(user_json)
+            document = dict(_APPROVED_PLAN_DICT)
+            if (
+                payload["interface"]["docstring"]
+                == "Linked callable interface marker only."
+            ):
+                document["input"] = {
+                    "kind": "integer_range",
+                    "argument": "total",
+                    "minimum": 10,
+                    "maximum": 100,
+                }
+            return ProviderResponse(json.dumps(document), 1, 1, 0.01, "qwen3:4b")
+
+        def __call__(self, *_args) -> str:
+            raise AssertionError("complete_metered should be called")
+
+    monkeypatch.setattr(cli, "OllamaProvider", CapturingOllama)
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
+
+    def fake_verification(**kwargs) -> VerificationResult:
+        order.append("sandbox")
+        plans.append(kwargs["plan"])
+        return VerificationResult(
+            StageResult(True, True),
+            StageResult(None, False, ("test mutation unavailable",)),
+            None,
+        )
+
+    monkeypatch.setattr(cli, "run_verification", fake_verification)
+    monkeypatch.chdir(repo)
+    report = tmp_path / "per-callable.md"
+    command = _local_live_command(
+        repo=repo,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        ticket_path=ticket_path,
+        plan_path=plan_path,
+        report_path=report,
+    )
+    command.extend(["--requirement-map", str(map_path)])
+    assert cli.main(command) == 1
+
+    assert len(requests) == 2
+    assert requests[0] != requests[1]
+    for request in requests:
+        assert "BODY_MUST_NOT_LEAK" not in request
+        assert "PR_TESTS_SECRET_MARKER" not in request
+        assert "PR_TEST_MARKER" not in request
+        assert "ticket" in json.loads(request)
+        assert set(json.loads(request)["interface"]) == {
+            "name",
+            "signature",
+            "docstring",
+        }
+    assert len(plans) == 2
+    assert plans[0].input_strategy.maximum == 1000
+    assert plans[1].input_strategy.minimum == 10
+    assert order[:2] == ["generation", "generation"]
+    assert order[2:] == ["sandbox", "sandbox"]
+
+
+def test_local_live_linked_generation_failure_isolated_after_all_preflight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base_sha, _head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path, head_impl=_CORRECTED_IMPL
+    )
+    _write_numbered_ticket(
+        ticket_path, "shipping is free at 50 or more and paid below 50"
+    )
+    head_sha, map_path = _add_linked_live_callable(repo, ticket_path)
+    calls: list[str] = []
+
+    class FailingSecondOllama:
+        model = "qwen3:4b"
+
+        def __init__(self, model: str = "qwen3:4b") -> None:
+            self.model = model
+
+        def complete_metered(
+            self, _system_prompt: str, _user_json: str
+        ) -> ProviderResponse:
+            calls.append("generation")
+            if calls.count("generation") == 2:
+                return ProviderResponse('{"unsupported":true}', 1, 1, 0.01, "qwen3:4b")
+            return ProviderResponse(
+                json.dumps(_APPROVED_PLAN_DICT), 1, 1, 0.01, "qwen3:4b"
+            )
+
+        def __call__(self, *_args) -> str:
+            raise AssertionError("complete_metered should be called")
+
+    monkeypatch.setattr(cli, "OllamaProvider", FailingSecondOllama)
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
+
+    def fake_verification(**_kwargs) -> VerificationResult:
+        calls.append("sandbox")
+        return VerificationResult(
+            StageResult(True, True),
+            StageResult(None, False, ("test mutation unavailable",)),
+            None,
+        )
+
+    monkeypatch.setattr(cli, "run_verification", fake_verification)
+    monkeypatch.chdir(repo)
+    report = tmp_path / "per-callable-generation-failure.md"
+    command = _local_live_command(
+        repo=repo,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        ticket_path=ticket_path,
+        plan_path=plan_path,
+        report_path=report,
+    )
+    command.extend(["--requirement-map", str(map_path)])
+    assert cli.main(command) == 1
+    assert calls == ["generation", "generation", "sandbox"]
+    assert "**Status:** INCOMPLETE" in report.read_text(encoding="utf-8")
+
+
 def test_local_live_cache_hit_replays_with_real_docker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

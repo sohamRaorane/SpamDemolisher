@@ -964,7 +964,9 @@ def _execute_targets(
     budget: ReviewBudget,
     accepted_local_interface: object | None,
     eligible_paths: frozenset[bytes] | None = None,
-) -> list[tuple[str, CompiledTests, VerificationResult]]:
+    target_plans: dict[str, TestPlan] | None = None,
+    generation_failures: dict[str, str] | None = None,
+) -> list[tuple[str, CompiledTests | None, VerificationResult]]:
     targets: list[tuple[ChangedCallable, str, PublicFunction, set[int]]] = []
     if coverage is not None:
         for linked in _linked_execution_targets(
@@ -978,15 +980,32 @@ def _execute_targets(
         raise ValueError("requirement map links too many execution targets")
     # Resolve and compile every target before the first sandbox invocation so
     # malformed late targets cannot leave a partial multi-target review.
-    preflight: list[tuple[str, str, PublicFunction]] = [
-        (primary_path, primary_source, primary_interface)
-    ] + [(target.path, source, interface) for target, source, interface, _ in targets]
-    for relative_path, source, interface in preflight:
-        staged = _build_staged_sources(repo, head, relative_path, source)
-        compile_plan_tests(
-            plan, approved_interface=interface, module_name=staged.module
+    compiled_by_id: dict[str, CompiledTests] = {}
+    target_contexts = [
+        (primary_identifier, primary_path, primary_source, primary_interface)
+    ] + [
+        (target.identifier, target.path, source, interface)
+        for target, source, interface, _ in targets
+    ]
+    for identifier, relative_path, source, interface in target_contexts:
+        if generation_failures and identifier in generation_failures:
+            continue
+        target_plan = (
+            target_plans.get(identifier, plan) if target_plans is not None else plan
         )
-    results: list[tuple[str, CompiledTests, VerificationResult]] = []
+        staged = _build_staged_sources(repo, head, relative_path, source)
+        try:
+            compiled_by_id[identifier] = compile_plan_tests(
+                target_plan, approved_interface=interface, module_name=staged.module
+            )
+        except (PlanValidationError, ValueError) as exc:
+            if identifier == primary_identifier:
+                raise
+            if generation_failures is not None:
+                generation_failures[identifier] = (
+                    f"target preflight failed: {type(exc).__name__}"
+                )
+    results: list[tuple[str, CompiledTests | None, VerificationResult]] = []
     all_targets = [
         (
             primary_identifier,
@@ -1000,10 +1019,25 @@ def _execute_targets(
         for target, source, interface, changed_lines in targets
     ]
     for identifier, relative_path, source, interface, changed_lines in all_targets:
-        staged = _build_staged_sources(repo, head, relative_path, source)
-        compiled = compile_plan_tests(
-            plan, approved_interface=interface, module_name=staged.module
+        if generation_failures and identifier in generation_failures:
+            reason = f"target generation incomplete: {generation_failures[identifier]}"
+            results.append(
+                (
+                    identifier,
+                    None,
+                    VerificationResult(
+                        StageResult[bool](None, False, (reason,)),
+                        StageResult[MutationReport](None, False, (reason,)),
+                        None,
+                    ),
+                )
+            )
+            continue
+        target_plan = (
+            target_plans.get(identifier, plan) if target_plans is not None else plan
         )
+        compiled = compiled_by_id[identifier]
+        staged = _build_staged_sources(repo, head, relative_path, source)
         try:
             _, verification = _verify_one_target(
                 repo=repo,
@@ -1013,7 +1047,7 @@ def _execute_targets(
                 interface=interface,
                 changed_lines=changed_lines,
                 test_source=test_source,
-                plan=plan,
+                plan=target_plan,
                 image=image,
                 timeout=timeout,
                 budget=budget,
@@ -1463,6 +1497,38 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         )
 
     accepted_plan = outcome.plan
+    target_plans = {primary_identifier: accepted_plan}
+    generation_failures: dict[str, str] = {}
+    if requirement_coverage is not None:
+        for linked in _linked_execution_targets(
+            requirement_coverage,
+            accepted_plan,
+            primary_identifier,
+            getattr(args, "_stage2_eligible_paths", None),
+        ):
+            linked_source, linked_interface, linked_lines = _resolve_linked_target(
+                repo, head_sha, extraction, linked
+            )
+            linked_outcome = generate_plan(
+                ticket,
+                linked_interface,
+                provider,
+                max_attempts=1,
+                cache=cache,
+                model=local_model,
+                model_revision=model_revision,
+            )
+            if linked_outcome.disposition != "success" or linked_outcome.plan is None:
+                generation_failures[linked.identifier] = linked_outcome.disposition
+                continue
+            mismatch = _validate_candidate_against_approved(
+                linked_outcome.plan, approved_plan
+            )
+            if mismatch is not None:
+                generation_failures[linked.identifier] = f"unconfirmed: {mismatch}"
+                continue
+            target_plans[linked.identifier] = linked_outcome.plan
+
     target_results = _execute_targets(
         repo=repo,
         head=head_sha,
@@ -1480,8 +1546,11 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         budget=budget,
         accepted_local_interface=interface,
         eligible_paths=getattr(args, "_stage2_eligible_paths", None),
+        target_plans=target_plans,
+        generation_failures=generation_failures,
     )
     primary_compiled = target_results[0][1]
+    assert primary_compiled is not None
     executions = [
         (identifier, verification)
         for identifier, _compiled, verification in target_results

@@ -363,7 +363,10 @@ def test_generated_hypothesis_plan_replays_in_sandbox(tmp_path: Path) -> None:
                 "true_maximum": 65,
             },
             IntervalPlan,
-            ("test_is_eligible_true_in_interval", "test_is_eligible_false_outside_interval"),
+            (
+                "test_is_eligible_true_in_interval",
+                "test_is_eligible_false_outside_interval",
+            ),
             (
                 "import pkg.rules as _specoracle_impl",
                 "@given(age=st.one_of(st.integers(min_value=0, max_value=17), "
@@ -424,8 +427,10 @@ def test_v2_multiple_arguments_compiles_all_threshold_tests() -> None:
         "test_qualifies_false_when_items_below",
     )
     compile(compiled.source, "<generated-v2-multi>", "exec")
-    assert "@given(total=st.integers(min_value=50, max_value=100), " \
+    assert (
+        "@given(total=st.integers(min_value=50, max_value=100), "
         "items=st.integers(min_value=2, max_value=10))" in compiled.source
+    )
     assert "max_value=49" in compiled.source
     assert "max_value=1" in compiled.source
 
@@ -508,9 +513,7 @@ def test_v2_multiple_arguments_compiles_all_threshold_tests() -> None:
         ),
     ],
 )
-def test_v2_invalid_plans_are_rejected(
-    mutate: object, message: str
-) -> None:
+def test_v2_invalid_plans_are_rejected(mutate: object, message: str) -> None:
     plan: dict[str, object] = {
         "version": 2,
         "target": "is_eligible",

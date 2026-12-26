@@ -201,7 +201,10 @@ class ExactExamplesPlan:
     def __post_init__(self) -> None:
         _common_fields(self.target, self.criterion)
         _argument_identifier(self.argument, "argument")
-        if type(self.examples) is not tuple or not 1 <= len(self.examples) <= _MAX_EXAMPLES:
+        if (
+            type(self.examples) is not tuple
+            or not 1 <= len(self.examples) <= _MAX_EXAMPLES
+        ):
             raise PlanValidationError(
                 f"examples must contain between 1 and {_MAX_EXAMPLES} entries"
             )
@@ -295,9 +298,7 @@ class MultipleArgumentsPlan:
             self.arguments
         ):
             raise PlanValidationError("thresholds must align with arguments")
-        for argument, threshold in zip(
-            self.arguments, self.thresholds, strict=True
-        ):
+        for argument, threshold in zip(self.arguments, self.thresholds, strict=True):
             value = _bounded_integer(threshold, "threshold")
             if not argument.minimum <= value <= argument.maximum:
                 raise PlanValidationError(
@@ -348,9 +349,7 @@ def _builtin_exception_name(value: object) -> str:
 
 def _parse_json_value(source: object) -> object:
     if type(source) is not str or len(source) > _MAX_PLAN_LENGTH:
-        raise PlanValidationError(
-            "plan JSON must be a string at most 65536 characters"
-        )
+        raise PlanValidationError("plan JSON must be a string at most 65536 characters")
     try:
         return json.loads(source, object_pairs_hook=_unique_object)
     except json.JSONDecodeError as exc:
@@ -502,9 +501,7 @@ def _parse_v2_mapping(plan: Mapping[str, object]) -> TestPlan:
                 )
             )
         assertion_data = _object(plan["assertion"], "assertion")
-        _require_keys(
-            assertion_data, {"kind", "thresholds"}, "assertion"
-        )
+        _require_keys(assertion_data, {"kind", "thresholds"}, "assertion")
         if assertion_data["kind"] != "true_when_all_at_or_above":
             raise PlanValidationError(
                 "assertion kind must be 'true_when_all_at_or_above'"

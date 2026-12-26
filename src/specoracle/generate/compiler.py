@@ -80,8 +80,7 @@ def expected_test_identities(plan: TestPlan) -> tuple[str, ...]:
         )
     if type(plan) is ExactExamplesPlan:
         return tuple(
-            f"test_{plan.target}_example_{index}"
-            for index in range(len(plan.examples))
+            f"test_{plan.target}_example_{index}" for index in range(len(plan.examples))
         )
     if type(plan) is ExceptionPlan:
         return tuple(
@@ -151,7 +150,10 @@ def _approved_function(
             "plan argument does not match the approved interface parameters"
         )
     if (
-        any(item in {arg.arg for arg in function.args.posonlyargs} for item in plan_arguments)
+        any(
+            item in {arg.arg for arg in function.args.posonlyargs}
+            for item in plan_arguments
+        )
         or any(item in function.args.posonlyargs for item in required_positional)
         or any(item.arg not in plan_arguments for item in required_positional)
         or any(item.arg not in plan_arguments for item in required_keyword_only)
@@ -266,13 +268,11 @@ def _compile_intervals(plan: IntervalPlan, module: str) -> str:
     false_ranges: list[str] = []
     if plan.minimum < plan.true_minimum:
         false_ranges.append(
-            f"st.integers(min_value={plan.minimum}, "
-            f"max_value={plan.true_minimum - 1})"
+            f"st.integers(min_value={plan.minimum}, max_value={plan.true_minimum - 1})"
         )
     if plan.true_maximum < plan.maximum:
         false_ranges.append(
-            f"st.integers(min_value={plan.true_maximum + 1}, "
-            f"max_value={plan.maximum})"
+            f"st.integers(min_value={plan.true_maximum + 1}, max_value={plan.maximum})"
         )
     if len(false_ranges) == 2:
         false_strategy = f"st.one_of({false_ranges[0]}, {false_ranges[1]})"
@@ -318,9 +318,7 @@ def _compile_multiple_arguments(plan: MultipleArgumentsPlan, module: str) -> str
             "",
         )
     )
-    for target_argument, threshold in zip(
-        plan.arguments, plan.thresholds, strict=True
-    ):
+    for target_argument, threshold in zip(plan.arguments, plan.thresholds, strict=True):
         false_test = f"test_{plan.target}_false_when_{target_argument.argument}_below"
         strategies = [
             (

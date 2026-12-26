@@ -38,7 +38,7 @@ from .generate.plan import (
 from .generate.provider import ProviderError
 from .harness.coordinator import StageResult, VerificationResult, run_verification
 from .harness.limits import ReviewBudget
-from .report import CheckResult, render_markdown
+from .report import CheckResult, render_adapter_markdown, render_markdown
 from .requirements import (
     ChangedCallable,
     RequirementCoverage,
@@ -49,11 +49,20 @@ from .requirements import (
     parse_requirement_map,
 )
 from .verify.boundary_witness import BoundaryWitnessResult, run_boundary_witness
+from .verify.adapter_plans import SqlitePlan, WsgiPlan, parse_adapter_plan
+from .verify.adapter_result import (
+    AdapterOutcome,
+    AdapterStatus,
+    classify_adapter_result,
+)
+from .verify.api_adapter import run_wsgi_plan
+from .verify.database_adapter import run_sqlite_plan
 from .verify.mutation_runner import MutationReport, evaluate_mutants
 from .verify.sandbox import (
     DEFAULT_IMAGE,
     SandboxError,
     _resolve_image_id,
+    SandboxLimits,
     run_sandbox,
 )
 from .verify.staging import (
@@ -1356,9 +1365,89 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     return result, exit_code
 
 
+def _run_adapter_check(args: argparse.Namespace) -> int:
+    """Run a strict WSGI or SQLite plan and always write an evidence report."""
+    report_path = Path(args.report).resolve()
+    outcome: AdapterOutcome | None = None
+    kind = "unknown"
+    reason: str | None = None
+    image_id: str | None = None
+    try:
+        plan_path = Path(args.plan).resolve(strict=True)
+        if not plan_path.is_file() or plan_path.stat().st_size > _MAX_PLAN_BYTES:
+            raise ValueError("adapter plan must be a file within the 262144-byte limit")
+        plan = parse_adapter_plan(plan_path.read_text(encoding="utf-8"))
+        kind = "wsgi" if isinstance(plan, WsgiPlan) else "sqlite"
+        if isinstance(plan, WsgiPlan) and not args.app:
+            raise ValueError("--app is required for a WSGI plan")
+        if isinstance(plan, SqlitePlan) and args.app:
+            raise ValueError("--app is not supported for a SQLite plan")
+        image_id = _resolve_image_id(args.image)
+        if image_id is None:
+            raise ValueError("Docker image identity could not be resolved")
+        limits = SandboxLimits(timeout_seconds=args.timeout)
+        if isinstance(plan, WsgiPlan):
+            result = run_wsgi_plan(
+                app_path=Path(args.app),
+                plan=plan,
+                image=image_id,
+                limits=limits,
+            )
+            outcome = classify_adapter_result(
+                result,
+                marker="SPECORACLE_WSGI:passed",
+                mismatch_marker="SPECORACLE_WSGI:mismatch",
+            )
+        else:
+            result = run_sqlite_plan(plan=plan, image=image_id, limits=limits)
+            outcome = classify_adapter_result(
+                result,
+                marker="SPECORACLE_SQLITE:passed",
+                mismatch_marker="SPECORACLE_SQLITE:mismatch",
+            )
+    except (OSError, UnicodeError, ValueError, SandboxError) as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+    report = render_adapter_markdown(
+        outcome,
+        adapter_kind=kind,
+        reason=reason,
+        image=args.image,
+        image_id=image_id,
+    )
+    try:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(report, encoding="utf-8")
+    except OSError as exc:
+        print(f"specoracle adapter report could not be written: {exc}", file=sys.stderr)
+        return 2
+    if outcome is None:
+        print(f"INCOMPLETE: see {report_path}", file=sys.stderr)
+        return 2
+    if outcome.status is AdapterStatus.PASS:
+        print(f"COMPLETE: report written to {report_path}")
+        return 0
+    if outcome.status is AdapterStatus.FAIL:
+        print(f"CHECK FAILED: see {report_path}", file=sys.stderr)
+        return 1
+    print(f"INCOMPLETE: see {report_path}", file=sys.stderr)
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="specoracle")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    adapter_check = subparsers.add_parser(
+        "check-adapter", help="run a validated WSGI or SQLite adapter plan"
+    )
+    adapter_check.add_argument(
+        "--plan", required=True, help="version 1 adapter plan JSON"
+    )
+    adapter_check.add_argument(
+        "--app", help="Python file containing the named WSGI app"
+    )
+    adapter_check.add_argument("--image", default=DEFAULT_IMAGE)
+    adapter_check.add_argument("--timeout", type=float, default=30.0)
+    adapter_check.add_argument("--report", required=True)
     check = subparsers.add_parser("check", help="run the boundary evaluation")
     check.add_argument("--base", required=True, help="base Git ref")
     check.add_argument("--head", required=True, help="head Git ref")
@@ -1402,6 +1491,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     check.add_argument("--report", required=True, help="Markdown report path")
     args = parser.parse_args(argv)
+    if args.command == "check-adapter":
+        return _run_adapter_check(args)
     try:
         mode = _resolve_mode(args)
         # Validate reviewer-owned inputs before probing Docker. Invalid local

@@ -21,7 +21,9 @@ class AdapterOutcome:
     reason: str | None = None
 
 
-def classify_adapter_result(result: SandboxResult, *, marker: str) -> AdapterOutcome:
+def classify_adapter_result(
+    result: SandboxResult, *, marker: str, mismatch_marker: str | None = None
+) -> AdapterOutcome:
     """Return PASS only after a clean sandbox exit and its success marker."""
     if result.timed_out:
         return AdapterOutcome(AdapterStatus.INCOMPLETE, result, "sandbox timed out")
@@ -31,8 +33,11 @@ def classify_adapter_result(result: SandboxResult, *, marker: str) -> AdapterOut
         )
     if result.exit_code == 0 and marker in result.stdout:
         return AdapterOutcome(AdapterStatus.PASS, result)
-    output = result.stdout + "\n" + result.stderr
-    if result.exit_code not in (None, 0) and "AssertionError:" in output:
+    if (
+        result.exit_code not in (None, 0)
+        and mismatch_marker is not None
+        and mismatch_marker in result.stdout
+    ):
         return AdapterOutcome(
             AdapterStatus.FAIL, result, "expected behavior did not match"
         )

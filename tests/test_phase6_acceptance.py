@@ -62,13 +62,26 @@ def test_wsgi_good_fixture_passes_and_labeled_bug_is_caught() -> None:
     }
     good = run_wsgi_plan(app_path=API / "good_app.py", **options)
     buggy = run_wsgi_plan(app_path=API / "buggy_app.py", **options)
+    errored = run_wsgi_plan(app_path=API / "error_app.py", **options)
     assert (
         classify_adapter_result(good, marker="SPECORACLE_WSGI:passed").status
         is AdapterStatus.PASS
     )
     assert (
-        classify_adapter_result(buggy, marker="SPECORACLE_WSGI:passed").status
+        classify_adapter_result(
+            buggy,
+            marker="SPECORACLE_WSGI:passed",
+            mismatch_marker="SPECORACLE_WSGI:mismatch",
+        ).status
         is AdapterStatus.FAIL
+    )
+    assert (
+        classify_adapter_result(
+            errored,
+            marker="SPECORACLE_WSGI:passed",
+            mismatch_marker="SPECORACLE_WSGI:mismatch",
+        ).status
+        is AdapterStatus.INCOMPLETE
     )
 
 
@@ -81,7 +94,11 @@ def test_sqlite_good_fixture_passes_and_labeled_bug_is_caught() -> None:
         is AdapterStatus.PASS
     )
     assert (
-        classify_adapter_result(buggy, marker="SPECORACLE_SQLITE:passed").status
+        classify_adapter_result(
+            buggy,
+            marker="SPECORACLE_SQLITE:passed",
+            mismatch_marker="SPECORACLE_SQLITE:mismatch",
+        ).status
         is AdapterStatus.FAIL
     )
 
@@ -96,7 +113,14 @@ def test_sqlite_runs_are_isolated_after_success_and_failure() -> None:
     marker = "SPECORACLE_SQLITE:passed"
     assert classify_adapter_result(first, marker=marker).status is AdapterStatus.PASS
     assert classify_adapter_result(absent, marker=marker).status is AdapterStatus.PASS
-    assert classify_adapter_result(failed, marker=marker).status is AdapterStatus.FAIL
+    assert (
+        classify_adapter_result(
+            failed,
+            marker=marker,
+            mismatch_marker="SPECORACLE_SQLITE:mismatch",
+        ).status
+        is AdapterStatus.FAIL
+    )
     assert (
         classify_adapter_result(after_failure, marker=marker).status
         is AdapterStatus.PASS

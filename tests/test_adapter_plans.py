@@ -98,9 +98,7 @@ def test_adapter_plan_rejects_unsupported_shapes(raw: dict[str, object]) -> None
 def test_adapter_outcome_requires_clean_exit_and_marker_for_pass() -> None:
     passed = SandboxResult(0, False, "SPECORACLE_WSGI:passed", "", 0.1, "test")
     missing_marker = SandboxResult(0, False, "", "", 0.1, "test")
-    mismatch = SandboxResult(
-        1, False, "", "AssertionError: response mismatch", 0.1, "test"
-    )
+    mismatch = SandboxResult(1, False, "SPECORACLE_WSGI:mismatch", "", 0.1, "test")
     timed_out = SandboxResult(None, True, "", "", 2.0, "test")
     pass_outcome = classify_adapter_result(passed, marker="SPECORACLE_WSGI:passed")
     assert pass_outcome.status is AdapterStatus.PASS
@@ -110,7 +108,11 @@ def test_adapter_outcome_requires_clean_exit_and_marker_for_pass() -> None:
         is AdapterStatus.INCOMPLETE
     )
     assert (
-        classify_adapter_result(mismatch, marker="SPECORACLE_WSGI:passed").status
+        classify_adapter_result(
+            mismatch,
+            marker="SPECORACLE_WSGI:passed",
+            mismatch_marker="SPECORACLE_WSGI:mismatch",
+        ).status
         is AdapterStatus.FAIL
     )
     assert (

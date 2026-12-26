@@ -47,7 +47,8 @@ if state["status"] is None:
 status = int(state["status"].split(" ", 1)[0])
 actual_body = b"".join(chunks).decode("utf-8", errors="strict")
 if status != expected["status"] or actual_body != expected["body"]:
-    raise AssertionError("WSGI response did not match expected status and body")
+    print("SPECORACLE_WSGI:mismatch")
+    raise SystemExit(1)
 print("SPECORACLE_WSGI:passed")
 """
 

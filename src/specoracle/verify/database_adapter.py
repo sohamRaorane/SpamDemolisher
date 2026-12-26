@@ -42,7 +42,8 @@ with tempfile.TemporaryDirectory(prefix="specoracle-db-") as root:
         connection.set_authorizer(None)
         actual = [list(row) for row in connection.execute(query).fetchall()]
     if actual != expected:
-        raise AssertionError("SQLite result did not match the expected rows")
+        print("SPECORACLE_SQLITE:mismatch")
+        raise SystemExit(1)
 print("SPECORACLE_SQLITE:passed")
 """
 

@@ -507,3 +507,9 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Docker acceptance passed for good and labeled-bug API/database fixtures and SQLite isolation after success and failure.
 - Full suite: `766 passed, 2 skipped`; Ruff lint, touched formatting, mypy (47 files), compileall and diff check passed. Repo-wide format check reports only the three inherited files documented in handoff.
 - Independent review remains pending; no milestone `passes`, commit or push changed.
+
+### 2026-12-26 - Phase 6 integrated CLI and review
+
+- Added `specoracle check-adapter` with validated plan dispatch and adapter Markdown reports; mismatch markers distinguish behavior failures from app/setup errors.
+- Independent review findings were addressed and rechecked. Full suite passed (`768 passed, 2 skipped`); Ruff lint, mypy, compileall and diff check passed. Repo format check retains only the three documented inherited findings.
+- Phase 6 implementation is ready for branch push and merge to `origin/main`; no milestone `passes` fields were changed.

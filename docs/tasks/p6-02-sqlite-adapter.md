@@ -3,7 +3,7 @@
 - ID: P6-02
 - Approved spec: [Phase 6 temporary API and database test environments](../specs/p6-api-database-environments.md)
 - Assigned tier: Worker, GPT-6 Luna
-- Status: implementation and local Docker acceptance complete; final integrated verification recorded in handoff; independent review pending
+- Status: implementation, CLI integration, Docker acceptance, and independent review complete
 
 ## Goal
 

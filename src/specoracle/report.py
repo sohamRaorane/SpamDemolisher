@@ -11,6 +11,7 @@ from .generate.cost import UsageMetrics
 from .requirements import RequirementEvidence
 from .verify.boundary_witness import BoundaryWitnessResult
 from .verify.mutation_runner import MutationReport
+from .verify.adapter_result import AdapterOutcome, render_adapter_outcome
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,46 @@ class CheckResult:
     plan_digest: str | None = None
     generated_digest: str | None = None
     requirement_evidence: RequirementEvidence | None = None
+
+
+def render_adapter_markdown(
+    outcome: AdapterOutcome | None,
+    *,
+    adapter_kind: str,
+    reason: str | None = None,
+    image: str | None = None,
+    image_id: str | None = None,
+) -> str:
+    """Render standalone adapter evidence for the `check-adapter` command."""
+    if type(adapter_kind) is not str or adapter_kind not in {
+        "wsgi",
+        "sqlite",
+        "unknown",
+    }:
+        raise ValueError("unsupported adapter kind")
+    status = "INCOMPLETE" if outcome is None else outcome.status.value
+    lines = [
+        "# SpecOracle adapter check",
+        "",
+        f"**Status:** {status}",
+        f"**Adapter:** `{adapter_kind}`",
+        "",
+        "## Evidence",
+        "",
+    ]
+    if outcome is None:
+        lines.append(
+            f"Reason: {_safe_inline(reason or 'adapter plan was not checked')}"
+        )
+    else:
+        lines.extend(render_adapter_outcome(outcome).splitlines())
+    if image is not None or image_id is not None:
+        lines.extend(["", "## Sandbox", ""])
+        if image is not None:
+            lines.append(f"- Image: `{_safe_inline(image)}`")
+        if image_id is not None:
+            lines.append(f"- Docker image ID: `{_safe_inline(image_id)}`")
+    return "\n".join(lines) + "\n"
 
 
 def _safe_inline(value: str) -> str:

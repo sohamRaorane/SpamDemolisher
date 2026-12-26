@@ -26,6 +26,7 @@ SAMPLE_COLUMNS = [
     "created_at_utc",
     "merged_at_utc",
     "issue_urls",
+    "issue_url_scope",
     "changed_paths",
     "path_categories",
     "additions",
@@ -36,6 +37,7 @@ SAMPLE_COLUMNS = [
 PR_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)$")
 WINDOW_START = date(2025, 12, 26)
 WINDOW_END = date(2026, 12, 26)
+DEFAULT_OUTPUT_PATH = Path("artifacts/stage-1/reproduced-selection.csv")
 
 
 def sample_key(pr_url: str) -> bytes:
@@ -51,6 +53,47 @@ def parse_utc_timestamp(value: str, field: str, url: str) -> datetime:
     if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
         raise ValueError(f"{field} must be a UTC timestamp for {url}: {value!r}")
     return parsed
+
+
+def is_test_path(path: str) -> bool:
+    normalized = path.replace("\\", "/").lower()
+    parts = normalized.split("/")
+    name = parts[-1]
+    return (
+        any(part in {"test", "tests", "testdata"} for part in parts[:-1])
+        or name.startswith("test_")
+        or (name.endswith("_test.py") and name.endswith(".py"))
+    )
+
+
+def categories_for_paths(paths: list[str]) -> list[str]:
+    categories: set[str] = set()
+    for path in paths:
+        path_categories: set[str] = set()
+        normalized = path.replace("\\", "/").lower()
+        parts = normalized.split("/")
+        suffix = Path(normalized).suffix
+        if is_test_path(path):
+            path_categories.add("tests")
+        elif suffix in {".py", ".pyi"}:
+            path_categories.add("python")
+        if any(part in {"docs", "documentation"} for part in parts) or suffix in {
+            ".md",
+            ".rst",
+            ".txt",
+        }:
+            path_categories.add("docs")
+        if ".github" in parts or suffix in {
+            ".yaml",
+            ".yml",
+            ".toml",
+            ".ini",
+            ".cfg",
+            ".json",
+        }:
+            path_categories.add("config")
+        categories.update(path_categories or {"other"})
+    return sorted(categories or {"other"})
 
 
 def load_candidates(path: Path) -> list[dict[str, str]]:
@@ -123,6 +166,7 @@ def write_sample(rows: list[dict[str, str]], output: Path) -> None:
                     "created_at_utc": row["created_at_utc"],
                     "merged_at_utc": row["merged_at_utc"],
                     "issue_urls": "unknown",
+                    "issue_url_scope": "unknown",
                     "changed_paths": "unknown",
                     "path_categories": "unknown",
                     "additions": "unknown",
@@ -139,7 +183,9 @@ def main() -> int:
         "--input", type=Path, default=Path("artifacts/stage-1/candidate-frame.csv")
     )
     parser.add_argument(
-        "--output", type=Path, default=Path("artifacts/stage-1/public-pr-sample.csv")
+        "--output",
+        type=Path,
+        default=DEFAULT_OUTPUT_PATH,
     )
     parser.add_argument("--per-repository", type=int, default=5)
     args = parser.parse_args()

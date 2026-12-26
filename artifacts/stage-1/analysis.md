@@ -19,16 +19,30 @@
 | Unique public PR URLs | 50 | 50 sampled | 50/50 URLs match the sampled repository and PR number |
 | Merged PRs | 50 | 50 sampled | All have a public merge timestamp |
 | Created date within approved window | 50 | 50 sampled | 2026-01-05 through 2026-12-25 in captured frame |
-| Explicit issue URLs in PR descriptions | 8 | 50 sampled | 42 rows have no explicit issue URL recorded; this does not prove no task exists |
+| PR descriptions with explicit issue URLs | 8 | 50 sampled | Two rows point to the same repository/project tracker; six contain external dependency issue links, not treated as task evidence |
+| Normalized issue URL references | 83 | 8 PRs | Duplicate links within each PR description were removed; external links remain separate from same-repository links |
 | Changed paths recorded | 50 | 50 sampled | File paths came from public PR patches |
 | Additions and deletions recorded | 50 | 50 sampled | Counts came from public PR metadata |
 | Changed test paths recorded | 18 | 50 sampled | 32 rows have no changed test path; that does not establish lack of tests elsewhere |
 
-Changed path categories are multi-label, so their counts do not sum to 50: Python source paths occurred in 24 PRs, test paths in 18, documentation paths in 28, configuration paths in 12, and other paths in 11. Categories are deterministic path-based proxies, not judgments about requirement quality or testability.
+Changed path categories are multi-label, so their counts do not sum to 50: Python source paths occurred in 24 PRs, test paths in 18, documentation paths in 28, configuration paths in 14, and other paths in 12. Categories are deterministic path-based proxies, not judgments about requirement quality or testability.
+
+| Repository | Candidates captured | Candidate creation-date range | Sampled |
+| --- | ---: | --- | ---: |
+| `django/django` | 100 | 2026-10-12 to 2026-12-19 | 5 |
+| `encode/httpx` | 7 | 2026-02-22 to 2026-11-26 | 5 |
+| `fastapi/fastapi` | 100 | 2026-12-01 to 2026-12-25 | 5 |
+| `numpy/numpy` | 100 | 2026-12-05 to 2026-12-25 | 5 |
+| `pallets/flask` | 15 | 2026-01-25 to 2026-10-30 | 5 |
+| `pandas-dev/pandas` | 100 | 2026-12-04 to 2026-12-24 | 5 |
+| `psf/requests` | 99 | 2026-01-30 to 2026-11-02 | 5 |
+| `pydantic/pydantic` | 100 | 2026-11-29 to 2026-12-25 | 5 |
+| `pytest-dev/pytest` | 100 | 2026-11-08 to 2026-12-23 | 5 |
+| `sqlalchemy/sqlalchemy` | 44 | 2026-01-05 to 2026-12-15 | 5 |
 
 ## Human annotation
 
-**0 of 50 PRs have human annotations.** All subjective fields remain `unknown`: observable behavior, requirement clarity, behavior change judgment, public-interface test feasibility, setup support, evidence sufficiency, and ambiguity. The annotation [form](../../docs/research/stage-1-human-annotation-form.md) and [rubric](../../docs/research/stage-1-annotation-rubric.md) are ready for two independent reviewers. No labels were inferred from PR titles, descriptions, changed paths, or test-file presence.
+**0 of 50 PRs have human annotations, and the planned three-row rubric calibration has not been performed.** All subjective fields remain `unknown`: observable behavior, requirement clarity, behavior change judgment, public-interface test feasibility, setup support, evidence sufficiency, and ambiguity. The annotation [form](../../docs/research/stage-1-human-annotation-form.md) and [rubric](../../docs/research/stage-1-annotation-rubric.md) are ready for two independent reviewers. No labels were inferred from PR titles, descriptions, changed paths, or test-file presence.
 
 ## Team interest
 
@@ -36,7 +50,7 @@ Changed path categories are multi-label, so their counts do not sum to 50: Pytho
 
 ## Findings and limitations
 
-The candidate frame and sample are reproducible from the committed snapshot and hash-selection script. The frame is bounded: six repositories returned the 100-result cap, so older PRs may be omitted; the captured candidates range from 2026-01-05 to 2026-12-25 even though the query window begins 2025-12-26. The repository set is purposive and does not represent all Python teams or PR types. Hash selection removes manual choice within the captured frame but cannot remove these frame and repository-selection biases.
+The sample is reproducible from the committed candidate snapshot and hash-selection script; the extracted enrichment columns are preserved in the separate committed sample artifact and their public metadata/patch source is documented. Six repositories reached the 100-result cap, so older PRs may be omitted; the captured candidates range from 2026-01-05 to 2026-12-25 even though the query window begins 2025-12-26. FastAPI, NumPy, and pandas contributed 300 candidates that were all created in December, and 36/50 sampled PRs were created in November or December. No rows were excluded after retrieval; 715 captured candidates were not selected by the hash rule. The repository set is purposive and does not represent all Python teams or PR types. Hash selection removes manual choice within the captured frame but cannot remove these frame and repository-selection biases.
 
 Objective metadata shows a mix of source, test, documentation, configuration, and other changed paths. These counts do not show that a PR had a clear task, that its behavior could be tested through a public interface, or that teams need the product. The absence of an explicit issue URL or changed test path is not evidence that no requirement or test exists.
 

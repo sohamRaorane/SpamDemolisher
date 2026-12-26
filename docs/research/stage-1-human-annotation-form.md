@@ -47,4 +47,3 @@ For each field, select one value from its rubric. Record evidence URLs and a sho
 
 - Annotation state: `unreviewed` / `in progress` / `complete`
 - Unreviewed or unfinished fields remain `unknown`. Never treat blank cells as negative findings or evidence of absence.
-

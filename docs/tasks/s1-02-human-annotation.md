@@ -3,7 +3,7 @@
 - ID: S1-02
 - Approved spec: [Stage 1: Proof of need](../specs/stage-1-proof-of-need.md)
 - Assigned tier: Worker, GPT-6 Luna, low reasoning effort
-- Status: complete; rubric delivered, no PRs annotated
+- Status: form and rubric delivered; three-row human calibration and PR annotations pending
 
 ## Goal
 
@@ -28,7 +28,7 @@ Create a concise human form and coding guide to assess task clarity and potentia
 
 ## Test commands
 
-- Manual rubric consistency check against three contrasting examples from the sample, without publishing labels before human review.
+- Pending human calibration: two reviewers apply the rubric independently to three sample rows before broader annotation. Do not generate or publish model-assigned labels.
 
 ## Dependencies
 

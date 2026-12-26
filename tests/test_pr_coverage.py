@@ -26,6 +26,7 @@ from src.specoracle.extract.changes import (
     resolve_change_range,
 )
 from src.specoracle.extract.parser import PublicFunction
+from src.specoracle.report import _append_pr_inventory
 
 
 def run_git(repo: Path, *args: str) -> str:
@@ -209,6 +210,35 @@ def test_type_change_does_not_discard_selected_path_coverage(repo: Path) -> None
     )
     assert not pr_complete
     assert selected_path_covered is True
+
+
+def test_target_evidence_requires_exact_inventory_path() -> None:
+    paths = (b"shipping.py", b"case/shipping.py")
+    inventory = ChangeInventory(
+        ResolvedChangeRange("base", "head", "a" * 40, "b" * 40, "a" * 40),
+        tuple(
+            classify_change(
+                GitChange("M", "100644", "100644", "a" * 40, "b" * 40, None, path, path)
+            )
+            for path in paths
+        ),
+    )
+    lines: list[str] = []
+
+    _append_pr_inventory(
+        lines,
+        inventory,
+        selected_path="case/shipping.py",
+        target_verdict="PASS",
+        selected_path_coverage=True,
+        target_statuses=(("case/shipping.py::qualifies", "PASS"),),
+    )
+
+    rows = [line for line in lines if line.startswith("| M |")]
+    assert len(rows) == 2
+    assert "target pass (qualifies)" not in rows[0]
+    assert "| unverified |" in rows[0]
+    assert "target pass (qualifies)" in rows[1]
 
 
 @pytest.mark.parametrize(

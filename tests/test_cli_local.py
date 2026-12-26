@@ -2293,29 +2293,35 @@ def test_local_replay_does_not_execute_ineligible_linked_configuration_target(
     assert "setup.py::qualifies" in report
 
 
-@pytest.mark.parametrize("selected_incomplete", [False, True])
+@pytest.mark.parametrize(
+    ("selected_incomplete", "unmatched_requirement", "status", "selected_status"),
+    [
+        (False, False, "FAIL", "PASS"),
+        (True, False, "INCOMPLETE", "INCOMPLETE"),
+        (False, True, "INCOMPLETE", "PASS"),
+    ],
+)
 def test_linked_target_failure_is_reported_on_linked_path_only(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     selected_incomplete: bool,
+    unmatched_requirement: bool,
+    status: str,
+    selected_status: str,
 ) -> None:
     repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(
         tmp_path, head_impl=_CORRECTED_IMPL
     )
-    _write_numbered_ticket(
-        ticket_path, "shipping is free at 50 or more and paid below 50"
-    )
+    ticket_clauses = ["shipping is free at 50 or more and paid below 50"]
+    if unmatched_requirement:
+        ticket_clauses.append("express shipping remains available")
+    _write_numbered_ticket(ticket_path, *ticket_clauses)
     other = repo / "case/other.py"
     other.write_text(
         "def qualifies(total: int) -> bool:\n    return total >= 100\n",
         encoding="utf-8",
     )
-    root_shipping = repo / "shipping.py"
-    root_shipping.write_text(
-        "def unrelated(total: int) -> int:\n    return total\n",
-        encoding="utf-8",
-    )
-    _git(repo, "add", "case/other.py", "shipping.py")
+    _git(repo, "add", "case/other.py")
     _git(repo, "commit", "-m", "add linked implementation")
     head_sha = _git(repo, "rev-parse", "HEAD")
     map_path = _requirement_map(
@@ -2387,19 +2393,15 @@ def test_linked_target_failure_is_reported_on_linked_path_only(
 
     assert exit_code == 1
     report = report_path.read_text(encoding="utf-8")
+    assert f"**Status:** {status}" in report
+    assert f"**Target status:** {selected_status}" in report
     if selected_incomplete:
-        assert "**Status:** INCOMPLETE" in report
         assert "target incomplete (qualifies) | covered" in report
-    else:
-        assert "**Status:** FAIL" in report
+    elif not unmatched_requirement:
         assert "target pass (qualifies) | covered" in report
+    if unmatched_requirement:
+        assert "### R2: unmatched" in report
     assert "target fail (qualifies) | not assessed" in report
-    root_shipping_row = next(
-        line
-        for line in report.splitlines()
-        if "<code>&quot;shipping.py&quot;</code>" in line
-    )
-    assert "| unverified |" in root_shipping_row
     assert "case/shipping.py" in report
     assert "case/other.py" in report
 

@@ -2015,12 +2015,31 @@ def _run_pr_check(args: argparse.Namespace) -> int:
         return 1
 
     target_verdict = target_check_verdict(target_result)
+    selected_identifier = f"{relative_implementation}::{args.target}"
+    selected_target_verdict = next(
+        (
+            status
+            for identifier, status in target_result.pr_target_statuses
+            if identifier.replace("\\", "/") == selected_identifier.replace("\\", "/")
+        ),
+        target_verdict,
+    )
     confirmed_linked_failure = any(
         status == "FAIL" for _identifier, status in target_result.pr_target_statuses
     )
     all_target_executions_complete = bool(target_result.pr_target_statuses) and all(
         status != "INCOMPLETE"
         for _identifier, status in target_result.pr_target_statuses
+    )
+    requirement_evidence = target_result.requirement_evidence
+    all_required_clauses_accounted = requirement_evidence is None or (
+        bool(requirement_evidence.clauses)
+        and all(
+            clause.state in {"executed", "failed"}
+            for clause in requirement_evidence.clauses
+        )
+        and not requirement_evidence.unmatched_callables
+        and not requirement_evidence.uncertain_links
     )
     if confirmed_linked_failure:
         target_verdict = "FAIL"
@@ -2038,7 +2057,11 @@ def _run_pr_check(args: argparse.Namespace) -> int:
         selected_path=selected_bytes,
         target_verdict=target_verdict,
         checks_complete=target_result.checks_complete
-        or (confirmed_linked_failure and all_target_executions_complete),
+        or (
+            confirmed_linked_failure
+            and all_target_executions_complete
+            and all_required_clauses_accounted
+        ),
         target_selection_valid=True,
         coverage_complete=coverage_complete,
     )
@@ -2051,7 +2074,7 @@ def _run_pr_check(args: argparse.Namespace) -> int:
         image=requested_image,
         image_id=image_id,
         pr_status=decision.status,
-        target_status=target_verdict,
+        target_status=selected_target_verdict,
         pr_reason=reason,
         pr_inventory=inventory,
         pr_revision=revision,

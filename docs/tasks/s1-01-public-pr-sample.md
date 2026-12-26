@@ -13,7 +13,7 @@ Build the public candidate frame and reproducible 50-PR sample using factual fie
 
 - `artifacts/stage-1/candidate-frame.csv`
 - `artifacts/stage-1/public-pr-sample.csv`
-- `artifacts/stage-1/collection-method.md`
+- `docs/research/stage-1-collection-method.md`
 - `scripts/stage1_collect_public_prs.py`
 - `tests/test_stage1_collection.py`
 

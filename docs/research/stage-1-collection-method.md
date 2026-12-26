@@ -2,7 +2,7 @@
 
 ## Scope and source
 
-The candidate frame contains public pull requests returned by GitHub repository-scoped search with query `is:merged created:2025-12-26..2026-12-26`, `state=closed`, `sort=created`, `order=desc`, and `topn=100`. Retrieval used the connected GitHub integration on 2026-12-26. The ten repositories were Django, Flask, FastAPI, Pydantic, Requests, HTTPX, NumPy, pandas, pytest, and SQLAlchemy. This is a bounded convenience frame, not a complete census: repositories with more than 100 matches are truncated at the recent end, and repository choice is purposive.
+The candidate frame contains public pull requests returned by GitHub repository-scoped search with query `is:merged created:2025-12-26..2026-12-26`, `state=closed`, `sort=created`, `order=desc`, and `topn=100`. Retrieval used the connected GitHub integration on 2026-12-26. The ten repositories were Django, Flask, FastAPI, Pydantic, Requests, HTTPX, NumPy, pandas, pytest, and SQLAlchemy. This is a bounded convenience frame, not a complete census: for repositories with more than 100 matches, the newest 100 were retained and older matches were omitted; repository choice is purposive.
 
 The committed `candidate-frame.csv` records every returned row, its canonical public PR URL, title, creation and merge timestamps, and retrieval date. Search result ordering does not determine sample selection. No PR code was run and no private or credentialed repository data was accessed.
 

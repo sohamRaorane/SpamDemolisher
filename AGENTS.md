@@ -33,6 +33,7 @@ Run from the repository root with Python 3.11+ and Git. Use Docker for sandbox-b
 | Build check | `python -m compileall -q src` |
 
 See the [handoff](docs/handoff.md) for the latest commands and results.
+Read the [product vision and roadmap](docs/specs/product-vision-and-roadmap.md) when planning future scope; it is the user's durable product direction and must not be confused with completed features.
 
 ## Never break
 
@@ -65,5 +66,6 @@ Keep existing milestone acceptance criteria and progress history. Record the cur
 ## Links
 
 - [Architecture](docs/architecture.md), [existing rationale](ENGINEERING_DECISIONS.md), [decision template](docs/decisions/0000-template.md)
+- [Product vision and future roadmap](docs/specs/product-vision-and-roadmap.md)
 - [Spec template](docs/specs/_template.md), [task template](docs/tasks/_template.md), [handoff](docs/handoff.md)
 - [Models](docs/models.md), [workflow](docs/workflow.md), [usage log](docs/usage-log.md)

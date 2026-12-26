@@ -427,3 +427,76 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Added focused regressions for each issue, including live Docker acceptance for the multi-process runner and positional-only `**kwargs`. Independent review passed with no P1/P2 findings; a further strict exception-outcome shape check was added after the first review and passed re-review.
 - Final verification: `python -m pytest -q` exited 0 (591 passed, 2 skipped); Docker acceptance `python -m pytest -q tests/test_phase4_probe_acceptance.py` exited 0 (3 passed); `python -m evals.phase4_regression_probes` exited 0 and refreshed the artifact. Ruff check, touched-file format, mypy (33 files), compileall and diff check exited 0. Repo-wide Ruff format check still exits 1 only for inherited `generate/compiler.py`, `generate/plan.py`, and `tests/test_plan.py`.
 - P4-01, P4-02 and P4-03 acceptance criteria are complete. No `.agent/tasks.json` milestone flags, commit, merge or push were changed; existing untracked cache/egg-info outputs remain untouched.
+
+### 2026-12-24 - Phase 5 kickoff
+
+- The user approved the Phase 5 GitHub delivery scope with minimal GitHub write access and identified the existing demo PR #8 in `sohamRaorane/SpamDemolisher`. The PR is currently open; its base SHA is historical, so acceptance must read current PR refs at job time.
+- Spec: `docs/specs/p5-github-review-delivery.md`. Tasks: P5-01 trusted job identity/recovery, P5-02 GitHub fetch/publisher boundary, P5-03 demo/restart acceptance. P5-01 is dispatched in an isolated worktree to OpenCode `opencode/hy4-flash-free`; P5-02/03 depend on its interface.
+- OpenCode discovery used a synthetic prompt only, with no files or shell. Current model terms were checked; Hy4 is listed as free for a limited time with a zero-retention/no-training provider. Only the public repo and synthetic inputs may be sent. No credentials or publishing are included in P5-01.
+
+### 2026-12-24 - Phase 5 integration verification
+
+- Integrated the current job lifecycle, GitHub adapter/publisher, trusted CLI evaluator and fixed-target PR #8 dry-run through `DeliveryWorker`. Review fixes bind the approved base ticket and plan to the identity digest, fence stale completion, recover interrupted jobs on worker startup, and constrain publisher reads/writes to the approved PR and policy.
+- `python -m pytest -q tests/test_delivery_jobs.py tests/test_delivery_github.py tests/test_delivery_worker.py tests/test_delivery_cli_runner.py tests/test_phase5_delivery_acceptance.py` exited 0 (74 passed). `python -m evals.phase5_github_delivery --dry-run` exited 0 against live refs (base `6ca20ef...`, head `c45d389...`), reported WARN and one surviving mutation, and performed no GitHub writes.
+- `python -m pytest -q` exited 0 (665 passed, 2 skipped). Repo Ruff check, touched-file Ruff format check, mypy (41 files), compileall and `git diff --check` exited 0. Repo-wide Ruff format check exits 1 only on inherited `generate/compiler.py`, `generate/plan.py` and `tests/test_plan.py`.
+- Final GPT-6.2-Sol independent review is pending. Phase 5 task files remain in review; no milestone `passes` flags, commits, merges or pushes were changed.
+
+### 2026-12-24 - Phase 5 review-fix verification
+
+- Fixed review blockers for canonical SHA fetch, rate-limit backoff, credential-free evaluator environment, generation recovery, stale child error propagation, superseded verdict visibility, token account identity, post-write ref verification and persistent SHA-bound replay reports.
+- Focused delivery tests: `python -m pytest -q tests/test_delivery_cli_runner.py tests/test_delivery_github.py tests/test_delivery_worker.py tests/test_delivery_publisher_process.py tests/test_phase5_delivery_acceptance.py` exited 0 (40 passed). Full suite: `python -m pytest -q` exited 0 (680 passed, 2 skipped).
+- `python -m ruff check src tests`, `python -m mypy src` (42 files), `python -m compileall -q src`, and `git diff --check` exited 0. Touched-file Ruff format check exited 0. Repo-wide format check still exits 1 only on the three inherited files listed in the handoff.
+- Docker daemon and the pinned acceptance image are available. A first live dry-run attempt received a GitHub transport error; retry exited 0 against base `6ca20ef...` and head `c45d389...`, reported WARN with one surviving mutation, and made no GitHub writes.
+- GPT-6.2-Sol independent review is pending. Replay artifact generation and Phase 5 closure remain pending review; no milestone `passes`, commit, merge or push was changed.
+
+### 2026-12-25 - Phase 5 P2 review remediation (blocked on Docker and GitHub transport)
+
+- Re-audited all five GPT-6.2-Sol P2 findings against the current local tree and hardened remaining edge cases:
+  - `src/specoracle/delivery/store.py`: `next_generation()` now also checks `superseded_job_keys` before reusing a line generation.
+  - `src/specoracle/delivery/worker.py`: persists a fixed sanitized `execution_error` fallback summary when `evaluate()` or `render_summary()` raises (without leaking exception text or rejected fields), preserving already-saved evidence if post-eval `current_refs()` fails.
+  - `src/specoracle/delivery/cli_runner.py` & `evals/phase5_github_delivery.py`: added `last_report_promoted` tracking, avoided fd leak in `_promote_report()`, and prevented `replay()` from returning a stale `report_path` when no report was promoted.
+- Added regressions across `tests/test_delivery_jobs.py`, `tests/test_delivery_github.py`, `tests/test_delivery_worker.py`, `tests/test_delivery_cli_runner.py`, and `tests/test_phase5_delivery_acceptance.py` (including full `A → B → A` generation allocation, pending publish retry clearing old PASS, post-write 503 downgrade + retry reconciliation + double-503 failure, per-attempt sanitized incomplete evidence and error/forbidden-field fallback, invalid replay non-promotion, and `report_path=None` on unpromoted replay).
+- Checks: focused Phase 5 delivery suite passed (exit 0, 104 passed); `python -m ruff check src tests` (exit 0); touched-file `ruff format --check` (exit 0, 17 files); repo-wide `ruff format --check src tests` (exit 1 only on inherited `src/specoracle/generate/compiler.py`, `src/specoracle/generate/plan.py`, `tests/test_plan.py`); `python -m mypy src` (exit 0, 42 files); `python -m compileall -q src` (exit 0); `git diff --check` (exit 0, LF/CRLF warnings only).
+- Blockers: Docker Desktop daemon is not running (`dockerDesktopLinuxEngine` and `docker_engine` pipes missing; no Docker process/service), causing `python -m pytest -q` to exit 1 (`2 failed, 680 passed, 15 skipped in 112.57s` — both failures in `tests/test_phase3_gate.py` due to unresolved Docker image ID). Live no-write `python -m evals.phase5_github_delivery --dry-run` exited 2 twice with `GitHubTransportError` (stopped after 2 attempts).
+- Phase 5 remains open pending Docker availability, passing live no-write dry-run, full pytest with Docker, and independent re-review. No commit, push, merge, GitHub write, or milestone `passes` change was performed.
+
+### 2026-12-25 - Phase 5 remaining three P2 blockers remediation
+
+- Addressed the three concrete P2 blockers from the fresh GPT-6.2-Sol review (fixed approved demo PR #8 only; no commit, push, merge, GitHub write, secret read, or milestone `passes` change):
+  - Blocker 1 (uncertain writes & revision applicability): added `"uncertain_publish_error"` to `PUBLISH_FAILED_CODES`, persisted `reconcile/<line_key>.json` atomically in `JobStore`, added `UncertainPublishError` and explicit exact-revision `Applicability` line in `render_summary()`, propagated `UncertainPublishError` through `publisher_process.py`, and updated `DeliveryWorker` to record `outcome="publish_uncertain"`, keep the obligation across failed pending-publish retries and dry runs, and clear it only after a verified live write.
+  - Blocker 2 (bound offline replay): added `JobStore.find_binding()` (line-indexed jobs only, excluding non-live `OBSOLETE` events), required `--state-dir` / `state_dir` for `evals.phase5_github_delivery.replay()`, verified exact PR #8 binding and base digests before calling `CliReviewEvaluator`, and updated the rendered replay command to require `--state-dir STATE_DIR`.
+  - Blocker 3 (partial `INCOMPLETE` evidence): updated `CliReviewEvaluator` to parse spec tests via `_SPEC_TEST_RE`, preserve validated partial evidence with `mutation_counts="unavailable"` (no fabricated `killed=0`) and promote valid `INCOMPLETE` reports atomically, reject truncated partial mutation count blocks, keep nonzero exit codes, and replace fabricated zeros in `_incomplete()`, `_execution_error_fields()`, and `_pending_fields()`.
+- Added regression tests across `tests/test_delivery_jobs.py`, `tests/test_delivery_github.py`, `tests/test_delivery_publisher_process.py`, `tests/test_delivery_worker.py`, `tests/test_delivery_cli_runner.py`, and `tests/test_phase5_delivery_acceptance.py`.
+- Checks: focused Phase 5 delivery suite exit 0 (`115 passed in 11.43s`); `python -m ruff check src tests` exit 0; touched-file `ruff format --check` exit 0 (`13 files already formatted`); `python -m mypy src` exit 0 (`42 source files`); `python -m compileall -q src` exit 0.
+- Remaining blockers: repo-wide Ruff format still flags three inherited files (`src/specoracle/generate/compiler.py`, `src/specoracle/generate/plan.py`, `tests/test_plan.py`), full suite not re-run here (prior note: `695/2`), live no-write dry-run blocked twice by `GitHubTransportError`, and fresh independent review + acceptance artifact generation remain pending.
+
+### 2026-12-26 - Phase 5 final verification in progress
+
+- Docker Desktop was started by the user; server `29.10.2` and `specoracle-boundary-eligibility:latest` were available.
+- The latest full suite exited 1 with one timing-sensitive failure in `tests/test_ollama_provider.py::test_sends_only_loopback_requests_without_proxies_or_redirects`, alongside 705 passed and 2 skipped. The exact test passed on isolated rerun. Focused Phase 5 delivery tests passed (115).
+- Ruff lint, touched-file formatting, mypy (42 files), compileall, and diff check passed. Repo-wide Ruff format still reports only the same three inherited files.
+- Latest no-write live dry run failed with `GitHubTransportError`; no GitHub writes occurred. Fresh GPT-6.2-Sol re-review is pending. Phase 5 remains open; do not generate the acceptance artifact or change milestone `passes` until the full suite and live dry run pass and review is accepted.
+
+### 2026-12-26 - Publisher recovery remediation and integrated verification
+
+- Completed durable pre-write target recording and recovery for pending/final GitHub comments. Recovery preserves unresolved POST uncertainty, retires exact known comment IDs even when pagination omits them, blocks unsafe duplicate POST retries, and safely retries final intents that were persisted before dispatch.
+- Added crash/restart regressions covering process exit before write, ambiguous POST across restarts, omitted exact target IDs, late stale PASS updates, and dry-run report preservation. The integrated Phase 5 delivery set passed (`143 passed in 21.31s`).
+- Full `python -m pytest -q -p no:cacheprovider`: exit 0 (`734 passed, 2 skipped in 263.33s`). `ruff check src/specoracle/delivery tests/test_delivery_worker.py`: exit 0. Touched-file `ruff format --check`: exit 0 (`7 files already formatted`). `python -m mypy src`: exit 0 (`42 source files`). `python -m compileall -q src`: exit 0. `git diff --check`: exit 0 (existing LF/CRLF warnings only).
+- Independent GPT-6.2-Sol review is in progress. The live no-write demo dry run previously failed twice with `GitHubTransportError`; under the existing stop-after-two policy it was not retried. No GitHub write or acceptance artifact was produced. Phase 5 remains open; do not change milestone `passes` until live dry-run acceptance, review acceptance, and artifact generation are complete.
+
+### 2026-12-26 - Final Phase 5 local verification
+
+- `python -m pytest -q -p no:cacheprovider`: exit 0 (`742 passed, 2 skipped in 225.45s`). Focused Phase 5 delivery tests: exit 0 (`151 passed in 29.53s`).
+- `python -m ruff check src tests`, touched-file `ruff format --check`, `python -m mypy src` (42 files), `python -m compileall -q src`, and `git diff --check`: all exit 0. Final GPT-6.2-Sol review found no P1/P2 blockers in the reviewed publisher/restart paths.
+- Live no-write dry run failed twice with `GitHubTransportError`; no GitHub write occurred and it was not retried. Acceptance artifact is still absent, so Phase 5 remains open pending a successful live dry run and artifact generation. No milestone `passes` change, commit, or push was made.
+
+### 2026-12-26 - Phase 5 live no-write dry run
+
+- `python -m evals.phase5_github_delivery --dry-run` exited 0 against live PR #8 refs with no GitHub writes. It reported WARN because one changed-line mutant survived: changing `>=` to `>` at the inclusive age-18 boundary. The weak PR suite omits age 18; generated specification tests are separate from mutation checks.
+- Detailed evidence: `artifacts/phase-5-github-delivery-dry-run.md`. Phase 5 remains open; no milestone `passes` field was changed.
+
+### 2026-12-26 - Phase 5 mutation gate fixed and rerun
+
+- Generated specification tests now run alongside PR tests during mutation scoring. The age-18 inclusive-boundary mutant is killed.
+- Live no-write PR #8 dry run passed: `killed=1; survived=0; errors=0; timeouts=0; unrun=0`; evidence is `artifacts/phase-5-github-delivery-dry-run.md`.
+- Full suite passed (`750 passed, 2 skipped`); Ruff lint, touched formatting, mypy (43 files), compileall and diff check passed. Repo-wide Ruff format retains three inherited findings. No GitHub writes occurred.

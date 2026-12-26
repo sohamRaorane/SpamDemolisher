@@ -1404,6 +1404,48 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         mode = _resolve_mode(args)
+        # Validate reviewer-owned inputs before probing Docker. Invalid local
+        # paths are argument errors and must not be hidden by an unavailable
+        # sandbox image.
+        cwd = Path.cwd().resolve()
+        repo = _resolve_git_root(cwd) if mode != "legacy" else None
+        protected: tuple[tuple[Path, Path], ...] = ()
+        if mode != "legacy":
+            protected = (
+                _reviewer_path_pair(args.local_ticket, base_dir=cwd),
+                _reviewer_path_pair(args.approved_plan, base_dir=cwd),
+            )
+            if getattr(args, "requirement_map", None) is not None:
+                protected = (
+                    *protected,
+                    _reviewer_path_pair(args.requirement_map, base_dir=cwd),
+                )
+            assert repo is not None
+            _read_reviewer_file(
+                repo,
+                args.local_ticket,
+                max_bytes=_MAX_TICKET_BYTES,
+                max_chars=_MAX_TICKET_CHARS,
+                label="local ticket",
+                base_dir=cwd,
+            )
+            _read_reviewer_file(
+                repo,
+                args.approved_plan,
+                max_bytes=_MAX_PLAN_BYTES,
+                max_chars=_MAX_PLAN_CHARS,
+                label="approved plan",
+                base_dir=cwd,
+            )
+            if getattr(args, "requirement_map", None) is not None:
+                _read_reviewer_file(
+                    repo,
+                    args.requirement_map,
+                    max_bytes=_MAX_PLAN_BYTES,
+                    max_chars=_MAX_PLAN_CHARS,
+                    label="requirement map",
+                    base_dir=cwd,
+                )
         requested_image = args.image
         image_id = _resolve_image_id(requested_image)
         if image_id is None:
@@ -1435,17 +1477,7 @@ def main(argv: list[str] | None = None) -> int:
             report_path.parent.mkdir(parents=True, exist_ok=True)
             report_path.write_text(report, encoding="utf-8")
         else:
-            cwd = Path.cwd().resolve()
-            repo = _resolve_git_root(cwd)
-            protected: tuple[tuple[Path, Path], ...] = (
-                _reviewer_path_pair(args.local_ticket, base_dir=cwd),
-                _reviewer_path_pair(args.approved_plan, base_dir=cwd),
-            )
-            if getattr(args, "requirement_map", None) is not None:
-                protected = (
-                    *protected,
-                    _reviewer_path_pair(args.requirement_map, base_dir=cwd),
-                )
+            assert repo is not None
             _write_local_report_atomic(
                 repo=repo,
                 raw_report=args.report,

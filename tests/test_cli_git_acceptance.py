@@ -113,7 +113,7 @@ def test_check_uses_committed_snapshot_and_fails_closed(tmp_path: Path) -> None:
     if "INCOMPLETE" in output:
         assert "**Status:** INCOMPLETE" in output, output
         assert "Checks complete: **no**" in output, output
-        assert "Specification tests: **unknown**" in output, output
+        assert "Specification tests: **failed**" in output, output
     else:
         assert "**Status:** FAIL" in output
         assert "0.0%" in output

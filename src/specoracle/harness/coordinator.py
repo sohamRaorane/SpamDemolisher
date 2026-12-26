@@ -158,6 +158,7 @@ def _property_check(
 def _mutation_check(
     source: str,
     test_source: str,
+    generated: str,
     changed_lines: set[int],
     image: str,
     limits: SandboxLimits,
@@ -171,7 +172,9 @@ def _mutation_check(
             scratch = Path(directory)
             staged_sources = staged if staged is not None else flat_sources(source)
             staged_paths = _stage_sources(
-                scratch, staged_sources, {"pr_tests.py": test_source}
+                scratch,
+                staged_sources,
+                {"pr_tests.py": f"{generated}\n\n{test_source}"},
             )
             implementation = staged_paths[staged_sources.target_path]
             tests = staged_paths["pr_tests.py"]
@@ -371,6 +374,7 @@ def run_verification(
     mutation_result = _mutation_check(
         source,
         test_source,
+        generated,
         changed_lines,
         image,
         limits,

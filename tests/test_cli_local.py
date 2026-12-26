@@ -1939,7 +1939,7 @@ def test_local_live_cache_hit_replays_with_real_docker(
     second = reports[1].read_text(encoding="utf-8")
     assert "Cache: miss" in first
     assert "Cache: hit" in second
-    assert "**Status:** WARN" in second
+    assert "**Status:** PASS" in second
     assert "- Docker image ID: `sha256:" in second
     assert "`property`: `complete`" in second
     assert "`mutation`: `complete`" in second

@@ -82,7 +82,7 @@ def test_coordinator_preserves_other_stages(failure, local, complete):
 
     def mutation_runner(_implementation, tests, _changed_lines, **_kwargs):
         calls.append("mutation")
-        assert tests.read_text(encoding="utf-8") == "test marker"
+        assert tests.read_text(encoding="utf-8") == "generated marker\n\ntest marker"
         if failure == "mutation":
             raise OSError("mutation stopped")
         return mutation
@@ -308,3 +308,58 @@ def test_invalid_expected_test_identities_fail_before_execution(expected):
     assert result.checks_complete is False
     assert result.exit_code == 1
     assert "compiler-declared test identities are invalid" in result.limitations
+
+
+def test_generated_specification_tests_are_included_in_mutation_baseline():
+    generated = "generated specification tests"
+    submitted = "submitted PR tests"
+    captured: dict[str, str] = {}
+
+    def mutation_runner(implementation, tests, changed_lines, **_kwargs):
+        captured["tests"] = tests.read_text(encoding="utf-8")
+        return MutationReport(
+            baseline=SandboxResult(0, False, "", "", 0.0, "test"),
+            baseline_error=None,
+            outcomes=(),
+            unrun=0,
+            score=1.0,
+        )
+
+    def property_runner(*_args, **_kwargs):
+        return SandboxResult(
+            0,
+            False,
+            "",
+            _SPEC_RESULT_PREFIX
+            + json.dumps(
+                {
+                    f"test_spec.py::{name}": dict.fromkeys(
+                        ("setup", "call", "teardown"), "passed"
+                    )
+                    for name in (
+                        "test_qualifies_true_from_boundary",
+                        "test_qualifies_false_below_boundary",
+                    )
+                }
+            ),
+            0.0,
+            "test",
+        )
+
+    result = run_verification(
+        source="def qualifies(total):\n    return total >= 50\n",
+        test_source=submitted,
+        generated=generated,
+        plan=_PLAN,
+        changed_lines={2},
+        image="synthetic",
+        timeout=5,
+        run_sandbox=property_runner,
+        evaluate_mutants=mutation_runner,
+        run_boundary_witness=lambda **_kwargs: BoundaryWitnessResult(
+            "qualifies", "total", 50, 49, 51, ()
+        ),
+    )
+
+    assert result.mutation.complete is True
+    assert captured["tests"] == f"{generated}\n\n{submitted}"

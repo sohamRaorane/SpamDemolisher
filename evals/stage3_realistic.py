@@ -257,7 +257,9 @@ def run_evaluation(
         for item in outcomes
     )
     return {
-        "status": "INCOMPLETE" if fixture_error or unexpected_incomplete else "COMPLETE",
+        "status": "INCOMPLETE"
+        if fixture_error or unexpected_incomplete
+        else "COMPLETE",
         "detection": detection,
         "false_alarms": false_alarms,
         "callable_coverage": coverage,

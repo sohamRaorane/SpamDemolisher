@@ -715,7 +715,7 @@ def _verify_one_target(
     image: str,
     timeout: float,
     budget: ReviewBudget,
-    accepted_local_interface: object | None,
+    accepted_local_interface: PublicFunction | None,
 ) -> tuple[CompiledTests, VerificationResult]:
     staged = _build_staged_sources(repo, head, relative_path, source)
     compiled = compile_plan_tests(
@@ -732,7 +732,7 @@ def _verify_one_target(
         run_sandbox=run_sandbox,
         evaluate_mutants=evaluate_mutants,
         run_boundary_witness=run_boundary_witness,
-        accepted_local_interface=accepted_local_interface,  # type: ignore[arg-type]
+        accepted_local_interface=accepted_local_interface,
         budget=budget,
         expected_tests=compiled.expected_tests,
         staged=staged,
@@ -767,11 +767,7 @@ def _resolve_linked_target(
 ) -> tuple[str, PublicFunction, set[int]]:
     source = _head_blob(repo, head, target.path)
     changed_lines_map = getattr(extraction, "changed_lines", {})
-    changed_lines = set(changed_lines_map.get(target.path, ()))
-    if not changed_lines:
-        raise ValueError(
-            f"head diff contains no changed lines for linked callable {target.identifier}"
-        )
+    file_changed_lines = set(changed_lines_map.get(target.path, ()))
     matching = [
         item
         for item in parse_public_functions(source, target.path)
@@ -782,7 +778,17 @@ def _resolve_linked_target(
             "linked callable is absent or ambiguous in the head snapshot: "
             f"{target.identifier}"
         )
-    return source, matching[0], changed_lines
+    interface = matching[0]
+    changed_lines = {
+        line
+        for line in file_changed_lines
+        if interface.line_start <= line <= interface.line_end
+    }
+    if not changed_lines:
+        raise ValueError(
+            f"head diff contains no changed lines for linked callable {target.identifier}"
+        )
+    return source, interface, changed_lines
 
 
 def _combine_verifications(
@@ -949,9 +955,13 @@ def _requirement_evidence(
     *,
     primary_identifier: str,
     criterion: str | None = None,
+    criteria: tuple[str, ...] = (),
 ) -> RequirementEvidence | None:
     if coverage is None:
         return None
+    confirmed_criteria = frozenset(criteria) | (
+        frozenset({criterion}) if criterion is not None else frozenset()
+    )
     return assess_requirement_coverage(
         coverage,
         executed_outcomes=outcomes
@@ -961,9 +971,9 @@ def _requirement_evidence(
             frozenset(
                 clause.clause.requirement_id
                 for clause in coverage.clause_coverages
-                if criterion is not None and criterion in clause.clause.text
+                if any(item in clause.clause.text for item in confirmed_criteria)
             )
-            if criterion is not None
+            if confirmed_criteria
             else frozenset()
         ),
     )
@@ -988,7 +998,6 @@ def _execute_targets(
     image: str,
     timeout: float,
     budget: ReviewBudget,
-    accepted_local_interface: object | None,
     eligible_paths: frozenset[bytes] | None = None,
     target_plans: dict[str, TestPlan] | None = None,
     generation_failures: dict[str, str] | None = None,
@@ -1143,7 +1152,7 @@ def _execute_targets(
                 image=image,
                 timeout=timeout,
                 budget=budget,
-                accepted_local_interface=accepted_local_interface,
+                accepted_local_interface=interface,
             )
         except (SandboxError, ValueError, OSError, RuntimeError) as exc:
             reason = f"target execution could not be completed: {type(exc).__name__}"
@@ -1156,6 +1165,27 @@ def _execute_targets(
     return results
 
 
+def _approved_target_plan_paths(args: argparse.Namespace) -> dict[str, str]:
+    raw_specs = getattr(args, "approved_target_plan", None)
+    if raw_specs is None:
+        return {}
+    if type(raw_specs) is not list or any(type(item) is not str for item in raw_specs):
+        raise ValueError("--approved-target-plan must use ID=PATH values")
+    parsed: dict[str, str] = {}
+    for raw in raw_specs:
+        identifier, separator, path = raw.partition("=")
+        if not separator or not identifier or not path.strip():
+            raise ValueError("--approved-target-plan must use ID=PATH values")
+        if identifier != identifier.strip():
+            raise ValueError(
+                "approved target identifiers cannot have surrounding whitespace"
+            )
+        if identifier in parsed:
+            raise ValueError(f"duplicate approved target plan for {identifier}")
+        parsed[identifier] = path
+    return parsed
+
+
 def _resolve_mode(args: argparse.Namespace) -> str:
     """Validate CLI flag combinations and return legacy, local_live, or local_replay."""
     local_ticket = getattr(args, "local_ticket", None)
@@ -1164,6 +1194,7 @@ def _resolve_mode(args: argparse.Namespace) -> str:
     local_model = getattr(args, "local_model", None)
     plan_cache_dir = getattr(args, "plan_cache_dir", None)
     requirement_map = getattr(args, "requirement_map", None)
+    approved_target_plan_paths = _approved_target_plan_paths(args)
 
     if (
         local_ticket is None
@@ -1172,6 +1203,7 @@ def _resolve_mode(args: argparse.Namespace) -> str:
         and local_model is None
         and plan_cache_dir is None
         and requirement_map is None
+        and not approved_target_plan_paths
     ):
         return "legacy"
 
@@ -1179,6 +1211,8 @@ def _resolve_mode(args: argparse.Namespace) -> str:
         type(requirement_map) is not str or not requirement_map.strip()
     ):
         raise ValueError("--requirement-map must be a non-empty path")
+    if approved_target_plan_paths and requirement_map is None:
+        raise ValueError("--approved-target-plan requires --requirement-map")
 
     if plan_cache_dir is not None:
         if type(plan_cache_dir) is not str or not plan_cache_dir.strip():
@@ -1307,10 +1341,26 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         label="approved plan",
         base_dir=cwd,
     )
+    approved_target_plan_paths = _approved_target_plan_paths(args)
+    approved_target_plan_sources = {
+        identifier: _read_reviewer_file(
+            repo,
+            path,
+            max_bytes=_MAX_PLAN_BYTES,
+            max_chars=_MAX_PLAN_CHARS,
+            label=f"approved target plan for {identifier}",
+            base_dir=cwd,
+        )
+        for identifier, path in approved_target_plan_paths.items()
+    }
     requirement_map_source = getattr(args, "requirement_map", None)
     protected_paths: tuple[tuple[Path, Path], ...] = (
         _reviewer_path_pair(args.local_ticket, base_dir=cwd),
         _reviewer_path_pair(args.approved_plan, base_dir=cwd),
+        *(
+            _reviewer_path_pair(path, base_dir=cwd)
+            for path in approved_target_plan_paths.values()
+        ),
     )
     if requirement_map_source is not None:
         protected_paths = (
@@ -1353,6 +1403,15 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     if len(matching) != 1:
         raise ValueError("target interface is absent or ambiguous in the head snapshot")
     interface = matching[0]
+    changed_lines = {
+        line
+        for line in changed_lines
+        if interface.line_start <= line <= interface.line_end
+    }
+    if not changed_lines:
+        raise ValueError(
+            f"head diff contains no changed lines for target {interface.name}"
+        )
     primary_identifier = f"{relative_implementation}::{interface.name}"
     approved_plan = parse_plan_json(approved_plan_source)
     requirement_coverage: RequirementCoverage | None = None
@@ -1373,6 +1432,35 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             ),
             parse_requirement_map(requirement_map_text),
         )
+    linked_targets = (
+        _linked_execution_targets(
+            requirement_coverage,
+            primary_identifier,
+            getattr(args, "_stage2_eligible_paths", None),
+        )
+        if requirement_coverage is not None
+        else ()
+    )
+    linked_by_id = {target.identifier: target for target in linked_targets}
+    unknown_approved_targets = set(approved_target_plan_sources) - set(linked_by_id)
+    if unknown_approved_targets:
+        names = ", ".join(sorted(unknown_approved_targets))
+        raise ValueError(
+            f"approved target plan has no selected linked callable: {names}"
+        )
+    approved_target_plans: dict[str, TestPlan] = {}
+    for identifier, plan_source in approved_target_plan_sources.items():
+        target_plan = parse_plan_json(plan_source)
+        linked_target = linked_by_id[identifier]
+        if target_plan.target != linked_target.qualified_name:
+            raise PlanValidationError(
+                f"approved target plan target does not match {identifier}"
+            )
+        if target_plan.criterion not in ticket:
+            raise PlanValidationError(
+                f"approved target plan criterion for {identifier} is not an exact ticket substring"
+            )
+        approved_target_plans[identifier] = target_plan
     requirement_evidence = _requirement_evidence(
         requirement_coverage,
         primary_identifier=primary_identifier,
@@ -1404,8 +1492,8 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             image=args.image,
             timeout=args.timeout,
             budget=budget,
-            accepted_local_interface=interface,
             eligible_paths=getattr(args, "_stage2_eligible_paths", None),
+            target_plans=approved_target_plans,
         )
         primary_compiled = target_results[0][1]
         if primary_compiled is None:
@@ -1422,6 +1510,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             outcomes,
             primary_identifier=primary_identifier,
             criterion=accepted_plan.criterion,
+            criteria=tuple(plan.criterion for plan in approved_target_plans.values()),
         )
         checks_complete = verification.checks_complete
         limitations = verification.limitations
@@ -1643,7 +1732,9 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             if linked_outcome.disposition != "success" or linked_outcome.plan is None:
                 generation_failures[linked.identifier] = linked_outcome.disposition
                 continue
-            linked_approved = replace(approved_plan, target=linked_interface.name)
+            linked_approved = approved_target_plans.get(
+                linked.identifier, replace(approved_plan, target=linked_interface.name)
+            )
             mismatch = _validate_candidate_against_approved(
                 linked_outcome.plan, linked_approved
             )
@@ -1667,7 +1758,6 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         image=args.image,
         timeout=args.timeout,
         budget=budget,
-        accepted_local_interface=interface,
         eligible_paths=getattr(args, "_stage2_eligible_paths", None),
         target_plans=target_plans,
         generation_failures=generation_failures,
@@ -1693,6 +1783,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         outcomes,
         primary_identifier=primary_identifier,
         criterion=accepted_plan.criterion,
+        criteria=tuple(plan.criterion for plan in target_plans.values()),
     )
     checks_complete = verification.checks_complete
     limitations = verification.limitations
@@ -2342,6 +2433,16 @@ def main(argv: list[str] | None = None) -> int:
         "--approved-plan",
         default=None,
         help="reviewer-owned approved v1 plan JSON outside evaluated checkout",
+    )
+    check.add_argument(
+        "--approved-target-plan",
+        action="append",
+        default=[],
+        metavar="CALLABLE_ID=PATH",
+        help=(
+            "reviewer-owned approved plan JSON for a linked callable; repeat as "
+            "needed using path::function=plan.json"
+        ),
     )
     check.add_argument(
         "--replay-approved-plan",

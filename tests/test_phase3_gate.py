@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from src.specoracle import cli
+from src.specoracle.generate.generator import GenerationOutcome
 from src.specoracle.generate.plan import StructuredTestPlan
 from src.specoracle.verify.boundary_witness import (
     BoundaryObservation,
@@ -232,6 +234,140 @@ def _stage_repo(
         encoding="utf-8",
     )
     return repo, base_sha, head_sha, ticket, plan, req_map
+
+
+def _stage_repo_three_callables(
+    tmp_path: Path,
+) -> tuple[Path, str, str, Path, Path, Path, Path, Path]:
+    repo = tmp_path / "three-callables"
+    for package in ("pkg",):
+        (repo / package).mkdir(parents=True)
+        (repo / package / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "pkg" / "pricing.py").write_text(
+        "def shipping_cost(weight_kg: int) -> bool:\n"
+        "    return weight_kg >= 0\n\n"
+        "def discount_rate(total_cents: int) -> bool:\n"
+        "    return total_cents >= 0\n",
+        encoding="utf-8",
+    )
+    (repo / "pkg" / "eligibility.py").write_text(
+        "def is_eligible(age: int) -> bool:\n    return age >= 0\n",
+        encoding="utf-8",
+    )
+    (repo / "pr_tests.py").write_text(
+        "from pkg.pricing import shipping_cost\n\n"
+        "def test_shipping_examples():\n"
+        "    assert shipping_cost(8) is True\n",
+        encoding="utf-8",
+    )
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.invalid")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    (repo / "pkg" / "pricing.py").write_text(
+        "def shipping_cost(weight_kg: int) -> bool:\n"
+        "    return weight_kg >= 6\n\n"
+        "def discount_rate(total_cents: int) -> bool:\n"
+        "    return total_cents >= 5000\n",
+        encoding="utf-8",
+    )
+    (repo / "pkg" / "eligibility.py").write_text(
+        "def is_eligible(age: int) -> bool:\n    return age >= 18\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "head")
+    head_sha = _git(repo, "rev-parse", "HEAD")
+
+    reviewer = tmp_path / "three-callable-reviewer"
+    reviewer.mkdir()
+    ticket = reviewer / "ticket.md"
+    criteria = (
+        "Shipping cost is paid at or above 6 kg.",
+        "Discount rate applies at 5000 cents or more.",
+        "Eligibility begins inclusively at age 18.",
+    )
+    ticket.write_text("\n".join(f"{i}. {text}" for i, text in enumerate(criteria, 1)))
+
+    def save_plan(
+        filename: str,
+        target: str,
+        argument: str,
+        maximum: int,
+        threshold: int,
+        criterion: str,
+    ) -> Path:
+        path = reviewer / filename
+        path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "target": target,
+                    "criterion": criterion,
+                    "input": {
+                        "kind": "integer_range",
+                        "argument": argument,
+                        "minimum": 0,
+                        "maximum": maximum,
+                    },
+                    "assertion": {
+                        "kind": "true_at_or_above",
+                        "argument": argument,
+                        "threshold": threshold,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    primary_plan = save_plan(
+        "shipping-plan.json", "shipping_cost", "weight_kg", 20, 6, criteria[0]
+    )
+    discount_plan = save_plan(
+        "discount-plan.json", "discount_rate", "total_cents", 20000, 5000, criteria[1]
+    )
+    eligibility_plan = save_plan(
+        "eligibility-plan.json", "is_eligible", "age", 100, 18, criteria[2]
+    )
+    requirement_map = reviewer / "requirement-map.json"
+    requirement_map.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "links": [
+                    {
+                        "requirement_id": "R1",
+                        "path": "pkg/pricing.py",
+                        "qualified_name": "shipping_cost",
+                    },
+                    {
+                        "requirement_id": "R2",
+                        "path": "pkg/pricing.py",
+                        "qualified_name": "discount_rate",
+                    },
+                    {
+                        "requirement_id": "R3",
+                        "path": "pkg/eligibility.py",
+                        "qualified_name": "is_eligible",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return (
+        repo,
+        base_sha,
+        head_sha,
+        ticket,
+        requirement_map,
+        primary_plan,
+        discount_plan,
+        eligibility_plan,
+    )
 
 
 def test_phase3_gate_multi_target_same_name_spanning_absent_and_contradiction(
@@ -544,3 +680,148 @@ def test_skipped_expected_test_marks_review_incomplete(
     assert "**Status:** INCOMPLETE" in md
     assert "Checks complete: **no**" in md
     assert "skipped, missing, or did not complete cleanly" in md
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live: bool
+) -> None:
+    from src.specoracle.verify import boundary_witness
+
+    (
+        repo,
+        base,
+        head,
+        ticket,
+        requirement_map,
+        shipping_plan,
+        discount_plan,
+        eligibility_plan,
+    ) = _stage_repo_three_callables(tmp_path)
+    approved_by_name = {
+        "shipping_cost": StructuredTestPlan.from_json(
+            shipping_plan.read_text(encoding="utf-8")
+        ),
+        "discount_rate": StructuredTestPlan.from_json(
+            discount_plan.read_text(encoding="utf-8")
+        ),
+        "is_eligible": StructuredTestPlan.from_json(
+            eligibility_plan.read_text(encoding="utf-8")
+        ),
+    }
+    generation_calls: list[str] = []
+    witness_calls: list[tuple[str, str]] = []
+    mutation_runs: list[tuple[str, frozenset[int]]] = []
+
+    def fake_sandbox(command, *, files, source_root, image, limits, **kwargs):
+        spec_source = files["test_spec.py"].read_text(encoding="utf-8")
+        tree = ast.parse(spec_source)
+        reports = {
+            f"test_spec.py::{node.name}": {
+                "setup": "passed",
+                "call": "passed",
+                "teardown": "passed",
+            }
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+        }
+        return SandboxResult(
+            0,
+            False,
+            "",
+            _SPEC_RESULT_PREFIX + json.dumps(reports, sort_keys=True),
+            0.1,
+            "specoracle-test",
+        )
+
+    def fake_mutants(implementation, tests, changed_lines, **kwargs):
+        mutation_runs.append(
+            (
+                implementation.read_text(encoding="utf-8"),
+                frozenset(changed_lines),
+            )
+        )
+        return MutationReport(
+            SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+            None,
+            (),
+            0,
+            1.0,
+        )
+
+    def matching_point(*, target, argument, value, expected_bool, **kwargs):
+        witness_calls.append((target, argument))
+        return BoundaryObservation(
+            argument=argument,
+            value=value,
+            expected_bool=expected_bool,
+            status=ObservationStatus.MATCH,
+            observed_bool=expected_bool,
+            exit_code=0,
+        )
+
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
+    monkeypatch.setattr(cli, "run_sandbox", fake_sandbox)
+    monkeypatch.setattr(cli, "evaluate_mutants", fake_mutants)
+    monkeypatch.setattr(boundary_witness, "_run_single_point", matching_point)
+    if live:
+
+        def fake_generate(ticket_text, approved_interface, provider, **kwargs):
+            generation_calls.append(approved_interface.name)
+            return GenerationOutcome(
+                "success", approved_by_name[approved_interface.name], 1, ()
+            )
+
+        monkeypatch.setattr(cli, "generate_plan", fake_generate)
+    monkeypatch.chdir(repo)
+    report = tmp_path / "three-callable-report.md"
+
+    command = [
+        "check",
+        "--base",
+        base,
+        "--head",
+        head,
+        "--case-dir",
+        str(repo),
+        "--implementation",
+        "pkg/pricing.py",
+        "--tests",
+        "pr_tests.py",
+        "--target",
+        "shipping_cost",
+        "--local-ticket",
+        str(ticket),
+        "--approved-plan",
+        str(shipping_plan),
+        "--approved-target-plan",
+        f"pkg/pricing.py::discount_rate={discount_plan}",
+        "--approved-target-plan",
+        f"pkg/eligibility.py::is_eligible={eligibility_plan}",
+        "--requirement-map",
+        str(requirement_map),
+        "--report",
+        str(report),
+    ]
+    command.extend(
+        ["--local-model", "fixture-model"] if live else ["--replay-approved-plan"]
+    )
+    code = cli.main(command)
+
+    assert code == 2
+    markdown = report.read_text(encoding="utf-8")
+    assert "**Status:** WARN" in markdown
+    assert "**Target status:** PASS" in markdown
+    assert set(witness_calls) == {
+        ("shipping_cost", "weight_kg"),
+        ("discount_rate", "total_cents"),
+        ("is_eligible", "age"),
+    }
+    if live:
+        assert generation_calls == ["shipping_cost", "discount_rate", "is_eligible"]
+    pricing_mutations = [
+        changed_lines
+        for source, changed_lines in mutation_runs
+        if "def shipping_cost" in source and "def discount_rate" in source
+    ]
+    assert set(pricing_mutations) == {frozenset({2}), frozenset({5})}

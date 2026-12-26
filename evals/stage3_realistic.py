@@ -116,9 +116,13 @@ def run_evaluation(
     coverage = {"supported": 0, "eligible": 0}
     outcomes: list[dict[str, object]] = []
     fixture_error = False
+    expected_partial_target: str | None = None
     try:
         case_dir = cases / "multi_callable"
         manifest = json.loads((case_dir / "case.json").read_text(encoding="utf-8"))
+        expected_partial_target = manifest.get("partial_failure", {}).get(
+            "incomplete_target"
+        )
         clean = manifest["targets"]
         for target in clean:
             coverage["eligible"] += 1
@@ -244,8 +248,16 @@ def run_evaluation(
             }
         )
     incomplete = sum(item["status"] == "INCOMPLETE" for item in outcomes)
+    unexpected_incomplete = any(
+        item["status"] == "INCOMPLETE"
+        and not (
+            item.get("case") == "partial_target"
+            and item.get("target") == expected_partial_target
+        )
+        for item in outcomes
+    )
     return {
-        "status": "INCOMPLETE" if fixture_error else "COMPLETE",
+        "status": "INCOMPLETE" if fixture_error or unexpected_incomplete else "COMPLETE",
         "detection": detection,
         "false_alarms": false_alarms,
         "callable_coverage": coverage,

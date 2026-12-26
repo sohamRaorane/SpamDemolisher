@@ -141,4 +141,4 @@ Verification on 2026-12-27:
 - `python -m compileall -q src evals`: exit 0.
 - `git diff --check`: exit 0 (line-ending warnings only).
 
-A fresh GPT-6.2-Sol medium review is running. The implementation branch has not yet been pushed or merged; its PR and merge remain the final delivery step. See the Stage 3 task files for scope and acceptance detail.
+A fresh GPT-6.2-Sol medium review is running. Stage 3 was pushed and merged through [PR #11](https://github.com/sohamRaorane/SpamDemolisher/pull/11) into `main` at merge commit `497180f`. See the Stage 3 task files for scope and acceptance detail.

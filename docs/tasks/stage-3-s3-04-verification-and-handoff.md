@@ -36,7 +36,7 @@ Verify Stage 3 against its acceptance criteria, obtain the requested independent
 - [ ] A fresh independent GPT-6.2-Sol medium review reports no unresolved serious finding, or the quota block is disclosed and review remains pending.
 - [x] Task statuses and handoff reflect actual evidence and branch state.
 
-Verification recorded in [the handoff](../handoff.md). Full suite passed (866 passed, 2 skipped); focused Stage 3 tests passed (7 passed); Ruff, mypy, compileall, diff check, and deterministic repeat check passed. Fresh independent review is running. Branch push and merge are pending.
+Verification recorded in [the handoff](../handoff.md). Full suite passed (866 passed, 2 skipped); focused Stage 3 tests passed (7 passed); Ruff, mypy, compileall, diff check, and deterministic repeat check passed. Fresh independent review is running. PR #11 is merged into `main`.
 
 ## Test commands
 

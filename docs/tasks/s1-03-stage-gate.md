@@ -3,7 +3,7 @@
 - ID: S1-03
 - Approved spec: [Stage 1: Proof of need](../specs/stage-1-proof-of-need.md)
 - Assigned tier: Lead, GPT-6 Luna, low reasoning effort
-- Status: planned
+- Status: complete; recommendation is revise because human annotations and team feedback are absent
 
 ## Goal
 

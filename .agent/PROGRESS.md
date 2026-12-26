@@ -513,3 +513,11 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Added `specoracle check-adapter` with validated plan dispatch and adapter Markdown reports; mismatch markers distinguish behavior failures from app/setup errors.
 - Independent review findings were addressed and rechecked. Full suite passed (`768 passed, 2 skipped`); Ruff lint, mypy, compileall and diff check passed. Repo format check retains only the three documented inherited findings.
 - Phase 6 implementation is ready for branch push and merge to `origin/main`; no milestone `passes` fields were changed.
+
+### 2026-12-26 - Stage 1 public proof-of-need study
+
+- Created the Stage 1 spec and tasks on `product/stage-1-proof-of-need`. GPT-6 Luna low supplied the independent public-data collection task (GitHub API rate limit prevented its unauthenticated collector; the lead then used the connected GitHub public-data integration) and the human form/rubric. No model-assisted labels were used.
+- Captured a 765-row candidate frame across 10 repositories, then selected 50 PRs by stable SHA-256 ranking (five per repository). All 50 have verified public URLs, merge/create dates, changed paths, additions and deletions; 8 have an explicit issue URL and 18 include a changed test path.
+- Added a local deterministic selector, schema/date/uniqueness checks, tests and a collection method. `python -m pytest -q tests/test_stage1_collection.py` passed (6 tests); no PR code was run.
+- No human annotations or team feedback were collected. Stage 1 analysis recommends revise; testability prevalence and product demand remain unknown. Candidate-frame truncation (six repos at the 100-result cap) and purposive repo selection limit generalization.
+- Fresh GPT-6.2-Sol medium review, review fixes, branch push and merge remain pending. No roadmap milestone `passes` field was changed.

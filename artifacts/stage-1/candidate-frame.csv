@@ -1,0 +1,766 @@
+repository,pr_number,pr_url,title,created_at_utc,merged_at_utc,retrieved_at_utc
+django/django,22500,https://github.com/django/django/pull/22500,Fixed incorrect imports in doc examples.,2026-12-19T01:17:00Z,2026-12-22T17:42:48Z,2026-12-26
+django/django,22485,https://github.com/django/django/pull/22485,Fixed #37511 -- Updated admin's jQuery to 3.8.0.,2026-12-17T11:28:59Z,2026-12-18T08:44:50Z,2026-12-26
+django/django,22467,https://github.com/django/django/pull/22467,Updated asgiref dependency.,2026-12-15T08:18:34Z,2026-12-15T13:03:14Z,2026-12-26
+django/django,22464,https://github.com/django/django/pull/22464,Refs #37255 -- Added a pragma in test_sqlite to reverse unordered selects.,2026-12-14T20:23:02Z,2026-12-15T15:23:36Z,2026-12-26
+django/django,22462,https://github.com/django/django/pull/22462,Refs #37608 -- Skipped some live server tests on Oracle RAC.,2026-12-14T18:16:21Z,2026-12-14T22:11:15Z,2026-12-26
+django/django,22456,https://github.com/django/django/pull/22456,Fixed #37604 -- Fixed bound method paths in listurls.,2026-12-14T08:45:21Z,2026-12-18T08:44:06Z,2026-12-26
+django/django,22452,https://github.com/django/django/pull/22452,Fixed outdated PostgreSQL setting name in docs.,2026-12-14T01:46:07Z,2026-12-16T13:47:14Z,2026-12-26
+django/django,22443,https://github.com/django/django/pull/22443,Refs #37600 -- Documented installation of documentation requirements.,2026-12-12T14:27:52Z,2026-12-12T14:53:48Z,2026-12-26
+django/django,22427,https://github.com/django/django/pull/22427,Fixed #37574 -- Handled a missing package in DJANGO_SETTINGS_MODULE.,2026-12-10T08:02:03Z,2026-12-10T14:32:35Z,2026-12-26
+django/django,22422,https://github.com/django/django/pull/22422,Revealed tracebacks in servers.LiveServerBase tests.,2026-12-09T21:11:05Z,2026-12-10T12:51:57Z,2026-12-26
+django/django,22421,https://github.com/django/django/pull/22421,Adjusted docs linter to cope with sphinx-lint 1.1.0.,2026-12-09T20:48:21Z,2026-12-10T15:10:54Z,2026-12-26
+django/django,22417,https://github.com/django/django/pull/22417,Fixed #37590 -- Removed outdated timedelta mention from Task.run_after docs.,2026-12-08T11:50:59Z,2026-12-08T20:04:39Z,2026-12-26
+django/django,22414,https://github.com/django/django/pull/22414,Refs #37372 -- Adjusted Lookup bilateral batch handling test.,2026-12-07T20:00:42Z,2026-12-07T22:33:14Z,2026-12-26
+django/django,22413,https://github.com/django/django/pull/22413,Fixed #37565 -- Standardized doc bullet lists to use '*' instead of '-'.,2026-12-07T18:30:59Z,2026-12-15T10:57:24Z,2026-12-26
+django/django,22410,https://github.com/django/django/pull/22410,Fixed #37525 -- Stopped resolving annotation names after relations.,2026-12-07T16:27:12Z,2026-12-09T15:49:19Z,2026-12-26
+django/django,22409,https://github.com/django/django/pull/22409,"Fixed #37519, Refs #31317 -- Preserved unrelated deferred SQL when removing unique_together.",2026-12-07T16:27:07Z,2026-12-11T13:04:03Z,2026-12-26
+django/django,22404,https://github.com/django/django/pull/22404,Fixed #37578 -- Fixed timesince() and timeuntil() when the pivot falls in February of a leap year.,2026-12-06T13:21:33Z,2026-12-11T09:54:40Z,2026-12-26
+django/django,22394,https://github.com/django/django/pull/22394,Refs #36022 -- Used the django-admin alias in release verification script.,2026-12-03T17:51:43Z,2026-12-04T12:50:00Z,2026-12-26
+django/django,22385,https://github.com/django/django/pull/22385,Added PostgreSQL 19 to GitHub action builds.,2026-12-02T06:34:26Z,2026-12-02T17:59:14Z,2026-12-26
+django/django,22384,https://github.com/django/django/pull/22384,Fixed #37520 -- Preserved NULL when negating nullable boolean expressions.,2026-12-02T03:33:38Z,2026-12-02T05:02:00Z,2026-12-26
+django/django,22381,https://github.com/django/django/pull/22381,"Reverted ""Fixed #37536, Refs #36593 -- Skipped deferred foreign keys in automatic admin changelist joins.""",2026-12-01T17:37:13Z,2026-12-01T20:48:34Z,2026-12-26
+django/django,22380,https://github.com/django/django/pull/22380,Fixed #37506 -- Fixed crash in executemany() on Oracle when some params are LOBs.,2026-12-01T15:25:36Z,2026-12-01T23:41:44Z,2026-12-26
+django/django,22374,https://github.com/django/django/pull/22374,"Reverted ""Fixed #37531, Refs #37004 -- Preserved ordering of sliced querysets in model formsets.""",2026-11-30T20:45:13Z,2026-12-01T17:27:52Z,2026-12-26
+django/django,22372,https://github.com/django/django/pull/22372,Refs #37505 -- Skipped test_combined_default_ordering_by_related_fields on Oracle.,2026-11-30T17:06:42Z,2026-11-30T20:07:50Z,2026-12-26
+django/django,22370,https://github.com/django/django/pull/22370,Fixed #37555 -- Fixed handling of CSRF + non UTF-8 encodings.,2026-11-30T15:29:07Z,2026-12-09T18:55:09Z,2026-12-26
+django/django,22362,https://github.com/django/django/pull/22362,Fixed failing docs checks with blacken-docs 1.21.0.,2026-11-28T23:06:08Z,2026-11-30T00:12:00Z,2026-12-26
+django/django,22350,https://github.com/django/django/pull/22350,Fixed #37352 -- Made ServerFormatter.uses_server_time() style-agnostic.,2026-11-27T21:55:38Z,2026-12-07T19:17:48Z,2026-12-26
+django/django,22348,https://github.com/django/django/pull/22348,"Fixed #37521, Refs #36496 -- Prevented the SQLite backend from creating directories for URI database names.",2026-11-27T16:35:00Z,2026-12-10T08:13:26Z,2026-12-26
+django/django,22345,https://github.com/django/django/pull/22345,[6.1.x] Refs #37536 -- Added the missing GrandChild.sibling field to admin changelist tests.,2026-11-27T10:12:42Z,2026-11-27T10:25:49Z,2026-12-26
+django/django,22340,https://github.com/django/django/pull/22340,"Fixed #37538, Refs CVE-2026-84429 -- Ignored unparsable media ranges in Accept headers.",2026-11-25T23:43:06Z,2026-11-27T08:37:29Z,2026-12-26
+django/django,22338,https://github.com/django/django/pull/22338,[6.1.x] Removed UbuntuGIS Unstable PPA from postgis.yml.,2026-11-25T13:18:18Z,2026-11-26T13:57:34Z,2026-12-26
+django/django,22335,https://github.com/django/django/pull/22335,Refs CVE-2026-15830 -- Fixed GEOSLimitTest failures on GEOS 3.11.,2026-11-24T19:42:11Z,2026-11-25T12:49:52Z,2026-12-26
+django/django,22333,https://github.com/django/django/pull/22333,Fixed #37536 -- Skipped deferred foreign keys in automatic admin changelist joins.,2026-11-24T12:41:48Z,2026-11-26T10:41:24Z,2026-12-26
+django/django,22332,https://github.com/django/django/pull/22332,Fixed #37531 -- Preserved ordering of sliced querysets in model formsets.,2026-11-24T12:41:43Z,2026-11-26T14:11:53Z,2026-12-26
+django/django,22331,https://github.com/django/django/pull/22331,Fixed #37479 -- Made async signal receivers run sequentially.,2026-11-24T00:26:53Z,2026-12-07T12:48:29Z,2026-12-26
+django/django,22328,https://github.com/django/django/pull/22328,[6.0.x] Refs #37529 -- Doc'd that pylibmc < 1.8.0 is required.,2026-11-23T14:47:42Z,2026-11-23T14:56:14Z,2026-12-26
+django/django,22326,https://github.com/django/django/pull/22326,Fixed #37480 -- Corrected FieldError for annotations masked by values().,2026-11-22T04:20:58Z,2026-12-07T16:58:41Z,2026-12-26
+django/django,22323,https://github.com/django/django/pull/22323,Fixed test_rs_driver_instantiated_from_index on Windows.,2026-11-21T16:00:09Z,2026-11-21T16:52:56Z,2026-12-26
+django/django,22322,https://github.com/django/django/pull/22322,"Fixed #37530, #37518 -- Fixed raw block closing tag matching for comment and verbatim tags.",2026-11-21T12:01:23Z,2026-11-23T14:43:19Z,2026-12-26
+django/django,22320,https://github.com/django/django/pull/22320,Refs #32831 -- Made memcached tests run sequentially.,2026-11-20T17:03:16Z,2026-11-23T18:39:57Z,2026-12-26
+django/django,22319,https://github.com/django/django/pull/22319,Fixed #37529 -- Added compatibility with pylibmc 1.8.0. ,2026-11-20T16:19:55Z,2026-11-23T14:37:15Z,2026-12-26
+django/django,22308,https://github.com/django/django/pull/22308,Fixed #37517 -- Corrected parameter names in password hashers docs.,2026-11-19T12:27:57Z,2026-11-26T13:39:13Z,2026-12-26
+django/django,22302,https://github.com/django/django/pull/22302,[6.1.x] Updated translations from Transifex.,2026-11-18T11:12:21Z,2026-11-19T10:52:44Z,2026-12-26
+django/django,22296,https://github.com/django/django/pull/22296,Fixed #37505 -- Fixed crash when combining querysets with Meta.ordering referencing related fields.,2026-11-16T14:32:24Z,2026-11-23T12:30:24Z,2026-12-26
+django/django,22294,https://github.com/django/django/pull/22294,Fixed #37499 -- Clarified QuerySet.contains() error for unset primary keys,2026-11-16T10:33:12Z,2026-11-17T20:07:14Z,2026-12-26
+django/django,22286,https://github.com/django/django/pull/22286,Refs #37498 -- Moved GEOSGeometryBase._GEOS_CLASSES set up to a staticmethod.,2026-11-13T15:16:11Z,2026-11-13T17:06:51Z,2026-12-26
+django/django,22285,https://github.com/django/django/pull/22285,Removed functions deprecated on Python 3.15 or lower.,2026-11-13T15:09:10Z,2026-11-13T15:20:37Z,2026-12-26
+django/django,22282,https://github.com/django/django/pull/22282,Added a cooldown for JavaScript dependencies.,2026-11-13T02:01:09Z,2026-11-13T17:02:47Z,2026-12-26
+django/django,22281,https://github.com/django/django/pull/22281,Fixed release script to raise AssertionError for missing DEST_FOLDER.,2026-11-12T20:59:28Z,2026-11-13T12:10:21Z,2026-12-26
+django/django,22280,https://github.com/django/django/pull/22280,Added tests for gdal.Driver instantiation.,2026-11-12T19:33:10Z,2026-11-13T12:59:34Z,2026-12-26
+django/django,22279,https://github.com/django/django/pull/22279,Fixed #37491 -- Fixed GeometryField crash on deeply nested GeoJSON.,2026-11-12T08:46:04Z,2026-11-16T16:15:24Z,2026-12-26
+django/django,22277,https://github.com/django/django/pull/22277,Bumped minimum Playwright version to 1.65.0.,2026-11-11T13:36:53Z,2026-11-11T17:52:42Z,2026-12-26
+django/django,22274,https://github.com/django/django/pull/22274,Clarified AUTHORS guidance for trivial contributions.,2026-11-10T12:50:10Z,2026-11-11T07:21:16Z,2026-12-26
+django/django,22269,https://github.com/django/django/pull/22269,Fixed #37489 -- Added comment documenting Field.template_name.,2026-11-09T14:58:59Z,2026-11-10T12:53:01Z,2026-12-26
+django/django,22262,https://github.com/django/django/pull/22262,Fixed #37498 -- Improved GEOSGeometry.tuple performance.,2026-11-07T08:27:26Z,2026-12-09T23:04:48Z,2026-12-26
+django/django,22258,https://github.com/django/django/pull/22258,Fixed #36307 -- Added a depth argument to the naturaltime template filter.,2026-11-06T16:05:34Z,2026-12-10T15:05:00Z,2026-12-26
+django/django,22257,https://github.com/django/django/pull/22257,Fixed #37482 -- Corrected parse_time() docs about UTC offsets.,2026-11-06T13:58:18Z,2026-11-06T14:38:17Z,2026-12-26
+django/django,22255,https://github.com/django/django/pull/22255,Fixed #37317 -- Deprecated passing table names to createcachetable.,2026-11-05T19:39:50Z,2026-11-12T11:01:57Z,2026-12-26
+django/django,22250,https://github.com/django/django/pull/22250,Fixed #37471 -- Made models.E050 detect generic relations with database-level on_delete.,2026-11-05T07:19:16Z,2026-11-12T08:53:38Z,2026-12-26
+django/django,22248,https://github.com/django/django/pull/22248,Refs #37212 -- Fixed outdated change note reference.,2026-11-04T22:03:50Z,2026-11-05T01:17:54Z,2026-12-26
+django/django,22247,https://github.com/django/django/pull/22247,Fixed #37474 -- Fixed crash of cloned combined queries ordered by unselected fields.,2026-11-04T16:42:32Z,2026-11-23T14:44:44Z,2026-12-26
+django/django,22245,https://github.com/django/django/pull/22245,Added reporter's right of first refusal to contributing docs.,2026-11-04T14:11:48Z,2026-11-04T19:02:26Z,2026-12-26
+django/django,22244,https://github.com/django/django/pull/22244,Fixed #37442 -- Fixed JSONL deserialization of Unicode line separators.,2026-11-04T12:18:45Z,2026-11-13T16:46:15Z,2026-12-26
+django/django,22241,https://github.com/django/django/pull/22241,Fixed #37469 -- Made psycopg adapter UTF8Dumper handle None,2026-11-03T20:21:03Z,2026-11-03T21:03:16Z,2026-12-26
+django/django,22238,https://github.com/django/django/pull/22238,Added requirement for a single vulnerability per email,2026-11-03T17:03:17Z,2026-11-03T17:32:16Z,2026-12-26
+django/django,22235,https://github.com/django/django/pull/22235,Fixed #36670 -- Improved selector colors in admin m2m filter_vertical widget.,2026-11-03T00:26:49Z,2026-11-13T08:01:56Z,2026-12-26
+django/django,22233,https://github.com/django/django/pull/22233,Fixed #37468 -- Clarified the effects of changing primary keys to existing values.,2026-11-02T13:57:52Z,2026-11-02T16:59:37Z,2026-12-26
+django/django,22230,https://github.com/django/django/pull/22230,Fixed #37467 -- Fixed deletion of cookies with __Http- and __Host-Http- prefixes.,2026-11-01T18:37:29Z,2026-11-02T10:25:27Z,2026-12-26
+django/django,22225,https://github.com/django/django/pull/22225,"Refs #35514, #37293 -- Corrected removal version for EMAIL_* settings in 6.1 release notes.",2026-10-31T01:57:47Z,2026-10-31T02:48:02Z,2026-12-26
+django/django,22223,https://github.com/django/django/pull/22223,Refs CVE-2026-15307 -- Optimized lookup preparation of GeoJSON geometries.,2026-10-30T18:22:01Z,2026-11-05T13:17:19Z,2026-12-26
+django/django,22222,https://github.com/django/django/pull/22222,Fixed #37138 -- Changed docs to use lightly customized pydata-sphinx-theme.,2026-10-30T18:13:27Z,2026-10-30T22:37:23Z,2026-12-26
+django/django,22218,https://github.com/django/django/pull/22218,"Refs #37271, #37272 -- Doc'd remaining DEP 20 changes for users and releasers.",2026-10-30T13:42:47Z,2026-10-30T15:57:28Z,2026-12-26
+django/django,22210,https://github.com/django/django/pull/22210,Fixed #18543 -- Corrected ImageField validation documentation.,2026-10-29T00:11:56Z,2026-11-09T09:16:52Z,2026-12-26
+django/django,22209,https://github.com/django/django/pull/22209,Fixed #37463 -- Fixed attrs mutation in legend_tag().,2026-10-28T21:05:01Z,2026-10-29T12:01:02Z,2026-12-26
+django/django,22208,https://github.com/django/django/pull/22208,"Fixed #36067 -- Removed ""Delete?"" in admin TabularInline when deletion is not allowed.",2026-10-28T18:50:52Z,2026-11-16T16:13:58Z,2026-12-26
+django/django,22206,https://github.com/django/django/pull/22206,Fixed #37456 -- Converted contribution process diagram to plain SVG.,2026-10-27T17:43:52Z,2026-10-27T19:34:16Z,2026-12-26
+django/django,22204,https://github.com/django/django/pull/22204,Fixed #35225 -- Skipped JSONObject ordering tests on Oracle 21c.,2026-10-27T16:17:10Z,2026-10-27T16:31:31Z,2026-12-26
+django/django,22203,https://github.com/django/django/pull/22203,Fixed #37452 -- Made virtual environment activation cross-shell compatible for Windows users in docs.,2026-10-27T15:11:41Z,2026-11-04T21:23:48Z,2026-12-26
+django/django,22198,https://github.com/django/django/pull/22198,Refs #35874 -- Fixed problems in accessible console tabs.,2026-10-26T00:49:39Z,2026-10-28T01:29:44Z,2026-12-26
+django/django,22196,https://github.com/django/django/pull/22196,Refs #36664 -- Fixed python version labels in GeoDjango CI workflow.,2026-10-25T19:21:28Z,2026-10-25T20:10:52Z,2026-12-26
+django/django,22191,https://github.com/django/django/pull/22191,Updated asgiref dependency.,2026-10-23T08:19:01Z,2026-10-23T17:20:30Z,2026-12-26
+django/django,22189,https://github.com/django/django/pull/22189,Fixed #37450 -- Fixed parsing of comment and verbatim tags without spaces.,2026-10-22T16:24:02Z,2026-10-26T12:45:32Z,2026-12-26
+django/django,22187,https://github.com/django/django/pull/22187,Fixed #37449 -- Corrected local name for Punjabi in django/conf/locale/__init__.py.,2026-10-22T16:12:07Z,2026-10-23T12:54:23Z,2026-12-26
+django/django,22186,https://github.com/django/django/pull/22186,Fixed #37447 -- Fixed makemessages with non-ASCII file names on Windows.,2026-10-22T13:31:33Z,2026-10-22T17:44:31Z,2026-12-26
+django/django,22184,https://github.com/django/django/pull/22184,Refs #34865 -- Cleared gc.garbage in test_release_memory_without_garbage_collection().,2026-10-21T16:18:11Z,2026-10-21T21:29:42Z,2026-12-26
+django/django,22180,https://github.com/django/django/pull/22180,"Documented the ""Low"" ticket severity in triaging docs.",2026-10-20T11:00:23Z,2026-10-22T14:47:12Z,2026-12-26
+django/django,22179,https://github.com/django/django/pull/22179,Fixed #37395 -- Emitted 'none' for CSP directives left empty by an unused nonce.,2026-10-20T08:56:01Z,2026-10-22T15:18:09Z,2026-12-26
+django/django,22177,https://github.com/django/django/pull/22177,Fixed #37436 -- Avoided overwriting when FETCH_PEERS fetches deferred fields.,2026-10-20T05:10:25Z,2026-11-02T16:12:29Z,2026-12-26
+django/django,22176,https://github.com/django/django/pull/22176,Fixed #37433 -- Escaped database error messages logged by Q.check().,2026-10-19T21:46:31Z,2026-10-22T14:40:28Z,2026-12-26
+django/django,22172,https://github.com/django/django/pull/22172,Fixed #37426 -- Added a pull request limit for new contributors.,2026-10-19T11:50:42Z,2026-10-20T06:59:07Z,2026-12-26
+django/django,22171,https://github.com/django/django/pull/22171,Fixed #37432 -- Made `select_for_update` raise after combined queries,2026-10-19T10:59:54Z,2026-10-27T10:01:16Z,2026-12-26
+django/django,22169,https://github.com/django/django/pull/22169,Fixed #37438 -- Fixed join promotion for XOR conditions.,2026-10-19T02:50:35Z,2026-10-27T07:52:13Z,2026-12-26
+django/django,22158,https://github.com/django/django/pull/22158,Fixed #37431 -- Preserved frozendict values in migration serialization.,2026-10-16T02:23:10Z,2026-10-20T18:44:10Z,2026-12-26
+django/django,22155,https://github.com/django/django/pull/22155,Fixed #36664 -- Doc'd Python 3.15 compatibility.,2026-10-15T16:44:46Z,2026-10-20T05:55:24Z,2026-12-26
+django/django,22154,https://github.com/django/django/pull/22154,Fixed #37427 -- Kept generic relation queryset routing lazy.,2026-10-15T10:00:58Z,2026-10-26T08:23:54Z,2026-12-26
+django/django,22149,https://github.com/django/django/pull/22149,Pinned Playwright below 1.64.0 to avoid false WebKit CSP violation.,2026-10-14T15:11:47Z,2026-10-15T06:51:05Z,2026-12-26
+django/django,22144,https://github.com/django/django/pull/22144,Fixed #37424 -- Fixed whitespace handling when parsing max-age directives.,2026-10-13T15:37:05Z,2026-10-14T12:29:10Z,2026-12-26
+django/django,22143,https://github.com/django/django/pull/22143,Fixed #37423 -- Enforced integer expiry times for file-based sessions.,2026-10-13T13:04:55Z,2026-11-17T08:04:13Z,2026-12-26
+django/django,22141,https://github.com/django/django/pull/22141,Fixed #32980 -- Reduced cost of building M2M related managers.,2026-10-12T19:07:31Z,2026-10-14T01:04:35Z,2026-12-26
+django/django,22139,https://github.com/django/django/pull/22139,Skipped 1-element geometry collection tests on all Oracle versions.,2026-10-12T12:09:47Z,2026-10-12T15:02:32Z,2026-12-26
+pallets/flask,6176,https://github.com/pallets/flask/pull/6176,add `versionchanged` for ctx signature change,2026-10-30T15:04:26Z,2026-10-30T15:05:21Z,2026-12-26
+pallets/flask,6168,https://github.com/pallets/flask/pull/6168,drop support for Python 3.10,2026-10-07T13:48:01Z,2026-10-07T13:56:06Z,2026-12-26
+pallets/flask,6133,https://github.com/pallets/flask/pull/6133,add `app.query` route decorator,2026-08-11T20:17:29Z,2026-08-11T20:19:14Z,2026-12-26
+pallets/flask,6096,https://github.com/pallets/flask/pull/6096,"Fix `.partition("":"")` usage on potential IPv6 addresses",2026-07-14T15:30:46Z,2026-08-11T19:48:41Z,2026-12-26
+pallets/flask,6095,https://github.com/pallets/flask/pull/6095,Replace the use of private `monkeypatch` fixture API,2026-07-14T10:21:31Z,2026-07-30T17:05:05Z,2026-12-26
+pallets/flask,6013,https://github.com/pallets/flask/pull/6013,autoescape selection uses case-insensitive comparison,2026-05-02T03:56:17Z,2026-05-02T03:58:57Z,2026-12-26
+pallets/flask,5962,https://github.com/pallets/flask/pull/5962,remove unicode host test,2026-03-24T13:54:00Z,2026-03-24T13:55:57Z,2026-12-26
+pallets/flask,5945,https://github.com/pallets/flask/pull/5945,add zizmor to scan workflows,2026-03-08T23:11:47Z,2026-03-08T23:15:00Z,2026-12-26
+pallets/flask,5928,https://github.com/pallets/flask/pull/5928,all teardown callbacks are called despite errors,2026-02-20T03:51:07Z,2026-02-20T04:00:34Z,2026-12-26
+pallets/flask,5924,https://github.com/pallets/flask/pull/5924,release version 3.1.3,2026-02-19T03:42:42Z,2026-02-19T05:01:53Z,2026-12-26
+pallets/flask,5917,https://github.com/pallets/flask/pull/5917,fix provide_automatic_options override,2026-02-12T21:06:34Z,2026-02-12T21:07:51Z,2026-12-26
+pallets/flask,5903,https://github.com/pallets/flask/pull/5903,Abort if the instance folder cannot be created,2026-01-27T08:24:02Z,2026-01-28T15:43:01Z,2026-12-26
+pallets/flask,5900,https://github.com/pallets/flask/pull/5900,document using gevent for async,2026-01-25T18:34:37Z,2026-01-25T18:35:12Z,2026-12-26
+pallets/flask,5899,https://github.com/pallets/flask/pull/5899,deprecate `should_ignore_error`,2026-01-25T03:51:26Z,2026-01-25T03:53:12Z,2026-12-26
+pallets/flask,5898,https://github.com/pallets/flask/pull/5898,redirect defaults to 303,2026-01-25T00:51:47Z,2026-01-25T01:18:35Z,2026-12-26
+fastapi/fastapi,17022,https://github.com/fastapi/fastapi/pull/17022,🔖 Release version 0.168.5,2026-12-25T15:10:38Z,2026-12-25T15:25:12Z,2026-12-26
+fastapi/fastapi,17020,https://github.com/fastapi/fastapi/pull/17020,"📝 Add `rel=""sponsored""` to paid links in the docs",2026-12-25T13:26:13Z,2026-12-25T13:41:00Z,2026-12-26
+fastapi/fastapi,17019,https://github.com/fastapi/fastapi/pull/17019,👷 Run routing benchmarks in CodSpeed memory mode,2026-12-25T12:47:40Z,2026-12-25T13:05:34Z,2026-12-26
+fastapi/fastapi,17017,https://github.com/fastapi/fastapi/pull/17017,👷 Exclude allocation time from CodSpeed CPU Simulation,2026-12-25T10:21:27Z,2026-12-25T12:19:06Z,2026-12-26
+fastapi/fastapi,17016,https://github.com/fastapi/fastapi/pull/17016,👷 Add routing benchmarks for 404s within matching prefixes,2026-12-25T09:41:33Z,2026-12-25T09:50:09Z,2026-12-26
+fastapi/fastapi,17015,https://github.com/fastapi/fastapi/pull/17015,⚡️ Speed up route cache invalidation for included routers,2026-12-25T09:23:12Z,2026-12-25T09:31:33Z,2026-12-26
+fastapi/fastapi,17011,https://github.com/fastapi/fastapi/pull/17011,⚡️ Build included route handlers on demand,2026-12-24T22:45:59Z,2026-12-25T08:48:48Z,2026-12-26
+fastapi/fastapi,17010,https://github.com/fastapi/fastapi/pull/17010,👷 Expand first-request routing benchmarks and isolate the regex cache,2026-12-24T21:46:34Z,2026-12-24T22:00:12Z,2026-12-26
+fastapi/fastapi,17009,https://github.com/fastapi/fastapi/pull/17009,⚡️ Reuse the selected route in included routers,2026-12-24T20:27:19Z,2026-12-24T21:29:28Z,2026-12-26
+fastapi/fastapi,17008,https://github.com/fastapi/fastapi/pull/17008,⚡️ Skip routes whose regex does not match the request path,2026-12-24T16:45:28Z,2026-12-24T20:14:37Z,2026-12-26
+fastapi/fastapi,17005,https://github.com/fastapi/fastapi/pull/17005,👷 Add CodSpeed Walltime benchmarks on Ryzen runners,2026-12-24T11:18:39Z,2026-12-24T13:03:09Z,2026-12-26
+fastapi/fastapi,17002,https://github.com/fastapi/fastapi/pull/17002,⚡️ Skip unrelated routers with dynamic path prefixes,2026-12-22T18:17:30Z,2026-12-22T21:11:43Z,2026-12-26
+fastapi/fastapi,17001,https://github.com/fastapi/fastapi/pull/17001,👷 Add routing benchmarks for dynamic prefixes,2026-12-22T17:20:16Z,2026-12-22T17:36:09Z,2026-12-26
+fastapi/fastapi,17000,https://github.com/fastapi/fastapi/pull/17000,⚡️ Use common path prefixes to skip unrelated routers,2026-12-22T16:40:59Z,2026-12-22T17:07:34Z,2026-12-26
+fastapi/fastapi,16999,https://github.com/fastapi/fastapi/pull/16999,👷 Add routing benchmarks,2026-12-22T12:42:19Z,2026-12-22T15:46:08Z,2026-12-26
+fastapi/fastapi,16992,https://github.com/fastapi/fastapi/pull/16992,🔖 Release version 0.168.4,2026-12-21T07:36:57Z,2026-12-21T14:33:45Z,2026-12-26
+fastapi/fastapi,16991,https://github.com/fastapi/fastapi/pull/16991,✅ Fix telemetry tests with OpenTelemetry 1.46,2026-12-21T07:12:55Z,2026-12-21T07:22:21Z,2026-12-26
+fastapi/fastapi,16990,https://github.com/fastapi/fastapi/pull/16990,🐛 Exclude route caches from `repr()` and equality for included routers,2026-12-21T07:02:04Z,2026-12-21T07:34:09Z,2026-12-26
+fastapi/fastapi,16975,https://github.com/fastapi/fastapi/pull/16975,🔖 Release version 0.168.3,2026-12-17T21:30:54Z,2026-12-17T21:42:54Z,2026-12-26
+fastapi/fastapi,16974,https://github.com/fastapi/fastapi/pull/16974,🐛 Fix `Depends(max_concurrency=...)` with postponed annotations,2026-12-17T21:21:30Z,2026-12-17T21:29:31Z,2026-12-26
+fastapi/fastapi,16973,https://github.com/fastapi/fastapi/pull/16973,🔧 Remove MicroAuth from FastAPI sponsors,2026-12-17T17:23:45Z,2026-12-17T17:25:50Z,2026-12-26
+fastapi/fastapi,16971,https://github.com/fastapi/fastapi/pull/16971,🔖 Release version 0.168.2,2026-12-17T15:02:42Z,2026-12-17T15:16:09Z,2026-12-26
+fastapi/fastapi,16970,https://github.com/fastapi/fastapi/pull/16970,📝 Document how to upgrade an existing app with the FastAPI skill,2026-12-17T14:57:01Z,2026-12-17T15:00:42Z,2026-12-26
+fastapi/fastapi,16968,https://github.com/fastapi/fastapi/pull/16968,✨ Include FastAPI Cloud and Pydantic skills when available,2026-12-17T13:52:17Z,2026-12-17T14:00:54Z,2026-12-26
+fastapi/fastapi,16967,https://github.com/fastapi/fastapi/pull/16967,📝 Update installation and app factory guidance in the FastAPI skill,2026-12-17T13:35:15Z,2026-12-17T13:42:37Z,2026-12-26
+fastapi/fastapi,16954,https://github.com/fastapi/fastapi/pull/16954,🌐 Update translations for all languages,2026-12-15T10:28:43Z,2026-12-15T10:31:32Z,2026-12-26
+fastapi/fastapi,16952,https://github.com/fastapi/fastapi/pull/16952,🌐 Update translations for ru (update-outdated),2026-12-15T05:27:45Z,2026-12-15T09:13:47Z,2026-12-26
+fastapi/fastapi,16951,https://github.com/fastapi/fastapi/pull/16951,🌐 Update translations for tr (update-outdated),2026-12-15T05:26:43Z,2026-12-15T10:17:25Z,2026-12-26
+fastapi/fastapi,16950,https://github.com/fastapi/fastapi/pull/16950,🌐 Update translations for uk (remove-removable),2026-12-15T05:23:53Z,2026-12-15T09:12:42Z,2026-12-26
+fastapi/fastapi,16949,https://github.com/fastapi/fastapi/pull/16949,🌐 Update translations for zh (update-outdated),2026-12-15T05:23:22Z,2026-12-15T09:24:57Z,2026-12-26
+fastapi/fastapi,16948,https://github.com/fastapi/fastapi/pull/16948,🌐 Update translations for pt (add-missing),2026-12-15T05:23:15Z,2026-12-15T09:05:09Z,2026-12-26
+fastapi/fastapi,16947,https://github.com/fastapi/fastapi/pull/16947,🌐 Update translations for ja (add-missing),2026-12-15T05:23:03Z,2026-12-15T08:55:43Z,2026-12-26
+fastapi/fastapi,16946,https://github.com/fastapi/fastapi/pull/16946,🌐 Update translations for zh-hant (add-missing),2026-12-15T05:23:02Z,2026-12-15T08:54:32Z,2026-12-26
+fastapi/fastapi,16945,https://github.com/fastapi/fastapi/pull/16945,🌐 Update translations for zh-hant (remove-removable),2026-12-15T05:20:15Z,2026-12-15T09:12:07Z,2026-12-26
+fastapi/fastapi,16944,https://github.com/fastapi/fastapi/pull/16944,🌐 Update translations for pt (update-outdated),2026-12-15T05:19:07Z,2026-12-15T09:23:40Z,2026-12-26
+fastapi/fastapi,16943,https://github.com/fastapi/fastapi/pull/16943,🌐 Update translations for uk (update-outdated),2026-12-15T05:17:57Z,2026-12-15T09:26:18Z,2026-12-26
+fastapi/fastapi,16942,https://github.com/fastapi/fastapi/pull/16942,🌐 Update translations for hi (add-missing),2026-12-15T05:16:29Z,2026-12-15T09:04:59Z,2026-12-26
+fastapi/fastapi,16941,https://github.com/fastapi/fastapi/pull/16941,🌐 Update translations for tr (add-missing),2026-12-15T05:16:28Z,2026-12-15T09:04:49Z,2026-12-26
+fastapi/fastapi,16940,https://github.com/fastapi/fastapi/pull/16940,🌐 Update translations for ru (remove-removable),2026-12-15T05:16:09Z,2026-12-15T07:51:31Z,2026-12-26
+fastapi/fastapi,16939,https://github.com/fastapi/fastapi/pull/16939,🌐 Update translations for uk (add-missing),2026-12-15T05:16:03Z,2026-12-15T09:03:30Z,2026-12-26
+fastapi/fastapi,16938,https://github.com/fastapi/fastapi/pull/16938,🌐 Update translations for de (add-missing),2026-12-15T05:15:37Z,2026-12-15T09:02:42Z,2026-12-26
+fastapi/fastapi,16937,https://github.com/fastapi/fastapi/pull/16937,🌐 Update translations for ja (update-outdated),2026-12-15T05:15:23Z,2026-12-15T09:34:46Z,2026-12-26
+fastapi/fastapi,16936,https://github.com/fastapi/fastapi/pull/16936,🌐 Update translations for de (update-outdated),2026-12-15T05:15:04Z,2026-12-15T09:36:04Z,2026-12-26
+fastapi/fastapi,16935,https://github.com/fastapi/fastapi/pull/16935,🌐 Update translations for ko (update-outdated),2026-12-15T05:15:02Z,2026-12-15T09:35:33Z,2026-12-26
+fastapi/fastapi,16934,https://github.com/fastapi/fastapi/pull/16934,🌐 Update translations for es (update-outdated),2026-12-15T05:14:52Z,2026-12-15T09:37:16Z,2026-12-26
+fastapi/fastapi,16933,https://github.com/fastapi/fastapi/pull/16933,🌐 Update translations for hi (update-outdated),2026-12-15T05:14:46Z,2026-12-15T09:37:56Z,2026-12-26
+fastapi/fastapi,16932,https://github.com/fastapi/fastapi/pull/16932,🌐 Update translations for fr (update-outdated),2026-12-15T05:14:46Z,2026-12-15T09:38:55Z,2026-12-26
+fastapi/fastapi,16931,https://github.com/fastapi/fastapi/pull/16931,🌐 Update translations for zh-hant (update-outdated),2026-12-15T05:14:40Z,2026-12-15T09:40:25Z,2026-12-26
+fastapi/fastapi,16930,https://github.com/fastapi/fastapi/pull/16930,🌐 Update translations for ja (remove-removable),2026-12-15T05:12:42Z,2026-12-15T09:11:31Z,2026-12-26
+fastapi/fastapi,16929,https://github.com/fastapi/fastapi/pull/16929,🌐 Update translations for ru (add-missing),2026-12-15T05:11:56Z,2026-12-15T08:53:07Z,2026-12-26
+fastapi/fastapi,16928,https://github.com/fastapi/fastapi/pull/16928,🌐 Update translations for fr (add-missing),2026-12-15T05:11:52Z,2026-12-15T09:01:27Z,2026-12-26
+fastapi/fastapi,16927,https://github.com/fastapi/fastapi/pull/16927,🌐 Update translations for es (remove-removable),2026-12-15T05:11:47Z,2026-12-15T09:10:53Z,2026-12-26
+fastapi/fastapi,16926,https://github.com/fastapi/fastapi/pull/16926,🌐 Update translations for ko (add-missing),2026-12-15T05:11:46Z,2026-12-15T09:01:39Z,2026-12-26
+fastapi/fastapi,16925,https://github.com/fastapi/fastapi/pull/16925,🌐 Update translations for zh (add-missing),2026-12-15T05:11:43Z,2026-12-15T08:59:40Z,2026-12-26
+fastapi/fastapi,16924,https://github.com/fastapi/fastapi/pull/16924,🌐 Update translations for es (add-missing),2026-12-15T05:11:41Z,2026-12-15T08:59:23Z,2026-12-26
+fastapi/fastapi,16923,https://github.com/fastapi/fastapi/pull/16923,🌐 Update translations for fr (remove-removable),2026-12-15T05:11:41Z,2026-12-15T09:10:22Z,2026-12-26
+fastapi/fastapi,16922,https://github.com/fastapi/fastapi/pull/16922,🌐 Update translations for zh (remove-removable),2026-12-15T05:11:40Z,2026-12-15T09:09:05Z,2026-12-26
+fastapi/fastapi,16920,https://github.com/fastapi/fastapi/pull/16920,🌐 Update translations for hi (remove-removable),2026-12-15T05:11:38Z,2026-12-15T09:08:42Z,2026-12-26
+fastapi/fastapi,16921,https://github.com/fastapi/fastapi/pull/16921,🌐 Update translations for tr (remove-removable),2026-12-15T05:11:38Z,2026-12-15T09:07:53Z,2026-12-26
+fastapi/fastapi,16919,https://github.com/fastapi/fastapi/pull/16919,🌐 Update translations for de (remove-removable),2026-12-15T05:11:37Z,2026-12-15T09:07:09Z,2026-12-26
+fastapi/fastapi,16917,https://github.com/fastapi/fastapi/pull/16917,🌐 Update translations for pt (remove-removable),2026-12-15T05:11:35Z,2026-12-15T09:06:08Z,2026-12-26
+fastapi/fastapi,16918,https://github.com/fastapi/fastapi/pull/16918,🌐 Update translations for ko (remove-removable),2026-12-15T05:11:35Z,2026-12-15T09:06:41Z,2026-12-26
+fastapi/fastapi,16916,https://github.com/fastapi/fastapi/pull/16916,🔖 Release version 0.168.1,2026-12-14T17:58:28Z,2026-12-14T18:07:53Z,2026-12-26
+fastapi/fastapi,16915,https://github.com/fastapi/fastapi/pull/16915,📝 Add an upgrade guide to the FastAPI skill,2026-12-14T17:48:19Z,2026-12-14T17:57:10Z,2026-12-26
+fastapi/fastapi,16905,https://github.com/fastapi/fastapi/pull/16905,🔖 Release version 0.168.0,2026-12-11T22:33:20Z,2026-12-11T22:44:10Z,2026-12-26
+fastapi/fastapi,16904,https://github.com/fastapi/fastapi/pull/16904,✨ Support `@contextmanager` and `@asynccontextmanager` dependencies,2026-12-11T22:16:31Z,2026-12-11T22:31:30Z,2026-12-26
+fastapi/fastapi,16901,https://github.com/fastapi/fastapi/pull/16901,🔖 Release version 0.167.0,2026-12-10T17:50:10Z,2026-12-10T18:06:03Z,2026-12-26
+fastapi/fastapi,16900,https://github.com/fastapi/fastapi/pull/16900,✨ Support `Annotated` dependencies in `dependencies=` lists,2026-12-10T17:35:05Z,2026-12-10T17:47:24Z,2026-12-26
+fastapi/fastapi,16895,https://github.com/fastapi/fastapi/pull/16895,🔨 Get rid of `pull_request_target` trigger in GH workflows,2026-12-09T13:27:40Z,2026-12-19T13:31:59Z,2026-12-26
+fastapi/fastapi,16894,https://github.com/fastapi/fastapi/pull/16894,📝 Show how to share an HTTP client with lifespan dependencies,2026-12-09T10:53:57Z,2026-12-09T10:56:36Z,2026-12-26
+fastapi/fastapi,16893,https://github.com/fastapi/fastapi/pull/16893,🔖 Release version 0.166.0,2026-12-09T00:07:17Z,2026-12-09T00:19:14Z,2026-12-26
+fastapi/fastapi,16891,https://github.com/fastapi/fastapi/pull/16891,✨ Add lifespan dependencies,2026-12-08T18:56:55Z,2026-12-09T00:04:53Z,2026-12-26
+fastapi/fastapi,16882,https://github.com/fastapi/fastapi/pull/16882,🔖 Release version 0.165.2,2026-12-05T12:12:18Z,2026-12-05T12:23:58Z,2026-12-26
+fastapi/fastapi,16881,https://github.com/fastapi/fastapi/pull/16881,🐛 Fix OpenTelemetry 1.46 logging compatibility,2026-12-05T11:38:56Z,2026-12-05T12:11:07Z,2026-12-26
+fastapi/fastapi,16880,https://github.com/fastapi/fastapi/pull/16880,🔧 Publish coverage reports with Artifact Viewer,2026-12-05T00:42:38Z,2026-12-05T01:07:53Z,2026-12-26
+fastapi/fastapi,16866,https://github.com/fastapi/fastapi/pull/16866,📝 Document CSRF risks when using Pydantic's `Json` type,2026-12-03T16:45:27Z,2026-12-03T16:55:17Z,2026-12-26
+fastapi/fastapi,16862,https://github.com/fastapi/fastapi/pull/16862,🔖 Release version 0.165.1,2026-12-03T12:57:42Z,2026-12-03T13:10:02Z,2026-12-26
+fastapi/fastapi,16861,https://github.com/fastapi/fastapi/pull/16861,🐛 Fix multiple file upload pickers in Swagger UI,2026-12-03T12:34:11Z,2026-12-03T12:56:06Z,2026-12-26
+fastapi/fastapi,16856,https://github.com/fastapi/fastapi/pull/16856,🔧 Update sponsors: remove SerpApi,2026-12-01T18:55:20Z,2026-12-01T18:58:24Z,2026-12-26
+fastapi/fastapi,16855,https://github.com/fastapi/fastapi/pull/16855,👥 Update FastAPI GitHub topic repositories,2026-12-01T12:28:14Z,2026-12-01T13:18:55Z,2026-12-26
+fastapi/fastapi,16854,https://github.com/fastapi/fastapi/pull/16854,⬆ Bump pre-commit hooks,2026-12-01T12:22:39Z,2026-12-02T11:48:56Z,2026-12-26
+fastapi/fastapi,16853,https://github.com/fastapi/fastapi/pull/16853,⬆ Bump annotated-doc from 0.0.5 to 0.0.7,2026-12-01T12:18:47Z,2026-12-02T12:06:21Z,2026-12-26
+fastapi/fastapi,16852,https://github.com/fastapi/fastapi/pull/16852,⬆ Bump typing-inspection from 0.4.4 to 0.4.5,2026-12-01T12:18:36Z,2026-12-02T11:53:21Z,2026-12-26
+fastapi/fastapi,16851,https://github.com/fastapi/fastapi/pull/16851,⬆ Bump python-multipart from 0.0.32 to 0.0.34,2026-12-01T12:18:27Z,2026-12-02T12:19:25Z,2026-12-26
+fastapi/fastapi,16850,https://github.com/fastapi/fastapi/pull/16850,⬆ Bump anyio from 4.14.2 to 4.16.0,2026-12-01T12:18:17Z,2026-12-02T12:04:54Z,2026-12-26
+fastapi/fastapi,16849,https://github.com/fastapi/fastapi/pull/16849,⬆ Bump the python-packages group across 1 directory with 24 updates,2026-12-01T12:18:06Z,2026-12-02T13:48:55Z,2026-12-26
+fastapi/fastapi,16848,https://github.com/fastapi/fastapi/pull/16848,⬆ Bump the github-actions group with 4 updates,2026-12-01T12:10:40Z,2026-12-02T11:52:04Z,2026-12-26
+fastapi/fastapi,16845,https://github.com/fastapi/fastapi/pull/16845,👥 Update FastAPI People - Sponsors,2026-12-01T06:11:46Z,2026-12-01T11:24:09Z,2026-12-26
+fastapi/fastapi,16844,https://github.com/fastapi/fastapi/pull/16844,🌐 Update translations for tr (add-missing),2026-12-01T05:14:14Z,2026-12-01T10:53:18Z,2026-12-26
+fastapi/fastapi,16843,https://github.com/fastapi/fastapi/pull/16843,🌐 Update translations for zh-hant (add-missing),2026-12-01T05:13:46Z,2026-12-01T11:19:13Z,2026-12-26
+fastapi/fastapi,16842,https://github.com/fastapi/fastapi/pull/16842,🌐 Update translations for uk (add-missing),2026-12-01T05:13:44Z,2026-12-01T10:53:39Z,2026-12-26
+fastapi/fastapi,16841,https://github.com/fastapi/fastapi/pull/16841,🌐 Update translations for zh (add-missing),2026-12-01T05:13:44Z,2026-12-01T10:54:03Z,2026-12-26
+fastapi/fastapi,16840,https://github.com/fastapi/fastapi/pull/16840,🌐 Update translations for pt (add-missing),2026-12-01T05:13:32Z,2026-12-01T10:52:53Z,2026-12-26
+fastapi/fastapi,16839,https://github.com/fastapi/fastapi/pull/16839,🌐 Update translations for hi (add-missing),2026-12-01T05:13:24Z,2026-12-01T11:21:38Z,2026-12-26
+fastapi/fastapi,16838,https://github.com/fastapi/fastapi/pull/16838,🌐 Update translations for de (add-missing),2026-12-01T05:13:20Z,2026-12-01T11:21:17Z,2026-12-26
+fastapi/fastapi,16837,https://github.com/fastapi/fastapi/pull/16837,🌐 Update translations for ko (add-missing),2026-12-01T05:12:55Z,2026-12-01T11:20:04Z,2026-12-26
+fastapi/fastapi,16836,https://github.com/fastapi/fastapi/pull/16836,🌐 Update translations for fr (add-missing),2026-12-01T05:12:52Z,2026-12-01T10:54:55Z,2026-12-26
+fastapi/fastapi,16835,https://github.com/fastapi/fastapi/pull/16835,🌐 Update translations for ru (add-missing),2026-12-01T05:12:47Z,2026-12-01T11:20:35Z,2026-12-26
+fastapi/fastapi,16834,https://github.com/fastapi/fastapi/pull/16834,🌐 Update translations for ja (add-missing),2026-12-01T05:12:42Z,2026-12-01T10:54:31Z,2026-12-26
+fastapi/fastapi,16833,https://github.com/fastapi/fastapi/pull/16833,🌐 Update translations for es (add-missing),2026-12-01T05:12:42Z,2026-12-01T11:19:40Z,2026-12-26
+pydantic/pydantic,14663,https://github.com/pydantic/pydantic/pull/14663,[2.14] Fix false `recursion_loop` errors after the recursion depth is exceeded in a union (#14659),2026-12-25T19:02:03Z,2026-12-25T19:02:26Z,2026-12-26
+pydantic/pydantic,14662,https://github.com/pydantic/pydantic/pull/14662,[2.14] Fix `UnicodeEncodeError` raised when a validator error message contains a lone surrogate (#14660),2026-12-25T18:58:58Z,2026-12-25T19:01:05Z,2026-12-26
+pydantic/pydantic,14661,https://github.com/pydantic/pydantic/pull/14661,Fix signature using `alias` instead of `validation_alias` when both are set,2026-12-25T18:54:29Z,2026-12-25T19:18:00Z,2026-12-26
+pydantic/pydantic,14660,https://github.com/pydantic/pydantic/pull/14660,Fix `UnicodeEncodeError` raised when a validator error message contains a lone surrogate,2026-12-25T18:45:52Z,2026-12-25T18:55:34Z,2026-12-26
+pydantic/pydantic,14659,https://github.com/pydantic/pydantic/pull/14659,Fix false `recursion_loop` errors after the recursion depth is exceeded in a union,2026-12-25T18:05:17Z,2026-12-25T19:00:40Z,2026-12-26
+pydantic/pydantic,14658,https://github.com/pydantic/pydantic/pull/14658,[2.14] Correct typos and float predicates in documentation (#14657),2026-12-25T18:03:26Z,2026-12-25T18:04:35Z,2026-12-26
+pydantic/pydantic,14657,https://github.com/pydantic/pydantic/pull/14657,Correct typos and float predicates in documentation,2026-12-25T17:54:28Z,2026-12-25T18:02:21Z,2026-12-26
+pydantic/pydantic,14655,https://github.com/pydantic/pydantic/pull/14655,[2.14] Fix use-after-free when serializing `bytearray` dictionary keys on free-threaded builds (#14647),2026-12-25T13:43:45Z,2026-12-25T17:56:20Z,2026-12-26
+pydantic/pydantic,14654,https://github.com/pydantic/pydantic/pull/14654,[2.14] Fix typos in documentation (#14653),2026-12-25T13:35:26Z,2026-12-25T13:41:15Z,2026-12-26
+pydantic/pydantic,14653,https://github.com/pydantic/pydantic/pull/14653,Fix typos in documentation,2026-12-25T13:16:34Z,2026-12-25T13:33:45Z,2026-12-26
+pydantic/pydantic,14647,https://github.com/pydantic/pydantic/pull/14647,Fix use-after-free when serializing `bytearray` dictionary keys on free-threaded builds,2026-12-24T12:37:05Z,2026-12-25T12:16:40Z,2026-12-26
+pydantic/pydantic,14646,https://github.com/pydantic/pydantic/pull/14646,[2.14] Tweak security threat model around memory safety (#14645),2026-12-24T12:34:32Z,2026-12-25T12:08:38Z,2026-12-26
+pydantic/pydantic,14645,https://github.com/pydantic/pydantic/pull/14645,Tweak security threat model around memory safety,2026-12-24T12:23:41Z,2026-12-24T12:33:28Z,2026-12-26
+pydantic/pydantic,14628,https://github.com/pydantic/pydantic/pull/14628,[2.14] Fix `multiple_of` constraint accepting infinity and NaN for `float` (#14627),2026-12-22T17:14:01Z,2026-12-22T17:16:42Z,2026-12-26
+pydantic/pydantic,14627,https://github.com/pydantic/pydantic/pull/14627,Fix `multiple_of` constraint accepting infinity and NaN for `float`,2026-12-22T16:55:42Z,2026-12-22T17:12:42Z,2026-12-26
+pydantic/pydantic,14626,https://github.com/pydantic/pydantic/pull/14626,[2.14] Fix quadratic behavior of `to_camel()` on long lowercase sequences (#14625),2026-12-22T16:44:20Z,2026-12-22T16:44:42Z,2026-12-26
+pydantic/pydantic,14625,https://github.com/pydantic/pydantic/pull/14625,Fix quadratic behavior of `to_camel()` on long lowercase sequences,2026-12-22T16:30:03Z,2026-12-22T16:42:32Z,2026-12-26
+pydantic/pydantic,14624,https://github.com/pydantic/pydantic/pull/14624,[2.14] Do not include non-finite `float` defaults in the JSON Schema (#14622),2026-12-22T16:26:25Z,2026-12-22T16:30:07Z,2026-12-26
+pydantic/pydantic,14623,https://github.com/pydantic/pydantic/pull/14623,Fix line break in the checklist of the pull request template,2026-12-22T16:07:11Z,2026-12-22T16:19:46Z,2026-12-26
+pydantic/pydantic,14622,https://github.com/pydantic/pydantic/pull/14622,Do not include non-finite `float` defaults in the JSON Schema,2026-12-22T16:05:43Z,2026-12-22T16:25:02Z,2026-12-26
+pydantic/pydantic,14621,https://github.com/pydantic/pydantic/pull/14621,Fix `minLength` and `maxLength` of `bytes` JSON schemas ignoring the bytes encoding,2026-12-22T16:00:27Z,2026-12-22T16:35:45Z,2026-12-26
+pydantic/pydantic,14597,https://github.com/pydantic/pydantic/pull/14597,[2.14] Fix inherited frozen fields not being read-only in the mypy plugin (#14595),2026-12-18T15:00:39Z,2026-12-18T16:23:13Z,2026-12-26
+pydantic/pydantic,14596,https://github.com/pydantic/pydantic/pull/14596,[2.14] Fix order of inherited fields depending on the mypy cache in the mypy plugin (#14594),2026-12-18T15:00:27Z,2026-12-18T16:22:57Z,2026-12-26
+pydantic/pydantic,14595,https://github.com/pydantic/pydantic/pull/14595,Fix inherited frozen fields not being read-only in the mypy plugin,2026-12-18T14:35:21Z,2026-12-18T14:59:33Z,2026-12-26
+pydantic/pydantic,14594,https://github.com/pydantic/pydantic/pull/14594,Fix order of inherited fields depending on the mypy cache in the mypy plugin,2026-12-18T14:35:19Z,2026-12-18T14:59:18Z,2026-12-26
+pydantic/pydantic,14593,https://github.com/pydantic/pydantic/pull/14593,[2.14] List the dependencies for the queue documentation examples (#14589),2026-12-18T14:06:48Z,2026-12-18T14:10:13Z,2026-12-26
+pydantic/pydantic,14589,https://github.com/pydantic/pydantic/pull/14589,List the dependencies for the queue documentation examples,2026-12-17T20:54:18Z,2026-12-18T14:05:30Z,2026-12-26
+pydantic/pydantic,14585,https://github.com/pydantic/pydantic/pull/14585,[2.14] Fix `model_construct()` return type and instance calls with the mypy plugin (#14584),2026-12-17T15:11:41Z,2026-12-17T15:18:24Z,2026-12-26
+pydantic/pydantic,14584,https://github.com/pydantic/pydantic/pull/14584,Fix `model_construct()` return type and instance calls with the mypy plugin,2026-12-17T13:24:50Z,2026-12-17T15:10:31Z,2026-12-26
+pydantic/pydantic,14583,https://github.com/pydantic/pydantic/pull/14583,[2.14] Handle `OnErrorOmit` on extra values (#14582),2026-12-17T12:54:36Z,2026-12-17T13:16:05Z,2026-12-26
+pydantic/pydantic,14582,https://github.com/pydantic/pydantic/pull/14582,Handle `OnErrorOmit` on extra values,2026-12-17T12:18:56Z,2026-12-17T12:53:38Z,2026-12-26
+pydantic/pydantic,14581,https://github.com/pydantic/pydantic/pull/14581,[2.14] Fix missing `preserve_empty_path` argument in `Url` and `MultiHostUrl` type definitions (#14579),2026-12-17T12:18:35Z,2026-12-17T12:19:18Z,2026-12-26
+pydantic/pydantic,14580,https://github.com/pydantic/pydantic/pull/14580,[2.14] Reject paths whose parent is not a directory in `NewPath` (#14578),2026-12-17T12:15:08Z,2026-12-17T12:19:06Z,2026-12-26
+pydantic/pydantic,14579,https://github.com/pydantic/pydantic/pull/14579,Fix missing `preserve_empty_path` argument in `Url` and `MultiHostUrl` type definitions,2026-12-17T12:10:35Z,2026-12-17T12:17:27Z,2026-12-26
+pydantic/pydantic,14578,https://github.com/pydantic/pydantic/pull/14578,Reject paths whose parent is not a directory in `NewPath`,2026-12-17T12:06:14Z,2026-12-17T12:14:09Z,2026-12-26
+pydantic/pydantic,14576,https://github.com/pydantic/pydantic/pull/14576,Mark the discriminator as `required` in the JSON Schema of discriminated unions,2026-12-17T11:44:59Z,2026-12-17T12:06:41Z,2026-12-26
+pydantic/pydantic,14575,https://github.com/pydantic/pydantic/pull/14575,[2.14] Drop the settings-sources fragment that does not exist in migration guide (#14562),2026-12-17T11:37:38Z,2026-12-17T11:42:02Z,2026-12-26
+pydantic/pydantic,14562,https://github.com/pydantic/pydantic/pull/14562,Drop the settings-sources fragment that does not exist in migration guide,2026-12-16T03:02:37Z,2026-12-17T11:36:33Z,2026-12-26
+pydantic/pydantic,14555,https://github.com/pydantic/pydantic/pull/14555,[2.14] Correct the mypy plugin test example in the contributor guide (#14543),2026-12-14T18:09:49Z,2026-12-14T18:17:20Z,2026-12-26
+pydantic/pydantic,14554,https://github.com/pydantic/pydantic/pull/14554,[2.14] Correct the strict mode example for `model_validate_json()` (#14553),2026-12-14T18:05:43Z,2026-12-14T18:17:27Z,2026-12-26
+pydantic/pydantic,14553,https://github.com/pydantic/pydantic/pull/14553,Correct the strict mode example for `model_validate_json()`,2026-12-14T17:51:21Z,2026-12-14T18:04:12Z,2026-12-26
+pydantic/pydantic,14546,https://github.com/pydantic/pydantic/pull/14546,[2.14] Use `X | None` syntax in the README example (#14545),2026-12-13T18:29:03Z,2026-12-13T20:12:44Z,2026-12-26
+pydantic/pydantic,14545,https://github.com/pydantic/pydantic/pull/14545,Use `X | None` syntax in the README example,2026-12-13T17:55:17Z,2026-12-13T18:28:05Z,2026-12-26
+pydantic/pydantic,14543,https://github.com/pydantic/pydantic/pull/14543,Correct the mypy plugin test example in the contributor guide,2026-12-13T13:27:02Z,2026-12-14T18:07:10Z,2026-12-26
+pydantic/pydantic,14538,https://github.com/pydantic/pydantic/pull/14538,[2.14] Avoid repeatedly fetching dataclasses annotations (#14537),2026-12-11T19:54:55Z,2026-12-11T19:59:06Z,2026-12-26
+pydantic/pydantic,14537,https://github.com/pydantic/pydantic/pull/14537,Avoid repeatedly fetching dataclasses annotations,2026-12-11T18:03:01Z,2026-12-11T19:53:47Z,2026-12-26
+pydantic/pydantic,14536,https://github.com/pydantic/pydantic/pull/14536,[2.14] Correct the documented default of `allow_inf_nan` for decimal fields (#14521),2026-12-11T17:47:31Z,2026-12-11T17:58:33Z,2026-12-26
+pydantic/pydantic,14535,https://github.com/pydantic/pydantic/pull/14535,[2.14] Correct the documented strict JSON inputs for `timedelta` (#14524),2026-12-11T14:26:34Z,2026-12-11T14:32:54Z,2026-12-26
+pydantic/pydantic,14534,https://github.com/pydantic/pydantic/pull/14534,[2.14] Publish attestations with `uv` (#14533),2026-12-11T14:26:26Z,2026-12-11T14:33:13Z,2026-12-26
+pydantic/pydantic,14533,https://github.com/pydantic/pydantic/pull/14533,Publish attestations with `uv`,2026-12-11T14:01:16Z,2026-12-11T14:24:21Z,2026-12-26
+pydantic/pydantic,14531,https://github.com/pydantic/pydantic/pull/14531,[2.14] Sign `pydantic-core` Windows wheels (#14530),2026-12-11T10:54:29Z,2026-12-11T10:55:44Z,2026-12-26
+pydantic/pydantic,14530,https://github.com/pydantic/pydantic/pull/14530,Sign `pydantic-core` Windows wheels,2026-12-11T09:59:55Z,2026-12-11T10:53:25Z,2026-12-26
+pydantic/pydantic,14528,https://github.com/pydantic/pydantic/pull/14528,Test Windows signing,2026-12-11T09:24:59Z,2026-12-11T09:34:44Z,2026-12-26
+pydantic/pydantic,14525,https://github.com/pydantic/pydantic/pull/14525,Bump `speedate` to v0.19.0 to upport seconds in timezone offets,2026-12-10T14:12:48Z,2026-12-10T14:21:14Z,2026-12-26
+pydantic/pydantic,14524,https://github.com/pydantic/pydantic/pull/14524,Correct the documented strict JSON inputs for `timedelta`,2026-12-10T08:37:55Z,2026-12-11T14:25:21Z,2026-12-26
+pydantic/pydantic,14523,https://github.com/pydantic/pydantic/pull/14523,Fix typo in contribution guide,2026-12-10T05:31:32Z,2026-12-10T07:59:46Z,2026-12-26
+pydantic/pydantic,14521,https://github.com/pydantic/pydantic/pull/14521,Correct the documented default of `allow_inf_nan` for decimal fields,2026-12-10T03:57:37Z,2026-12-11T17:46:30Z,2026-12-26
+pydantic/pydantic,14518,https://github.com/pydantic/pydantic/pull/14518,[2.14] Clarify how bytes validation handles `bytearray` inputs (#14449),2026-12-08T11:29:30Z,2026-12-08T11:48:56Z,2026-12-26
+pydantic/pydantic,14517,https://github.com/pydantic/pydantic/pull/14517,[2.14] Correct the documented timestamp cutoff for `val_temporal_unit` (#14498),2026-12-08T11:25:50Z,2026-12-08T11:28:01Z,2026-12-26
+pydantic/pydantic,14516,https://github.com/pydantic/pydantic/pull/14516,[2.14] Document numeric units for `ser_json_temporal` (#14499),2026-12-08T11:18:05Z,2026-12-08T11:20:02Z,2026-12-26
+pydantic/pydantic,14513,https://github.com/pydantic/pydantic/pull/14513,[2.14] Bump the github-actions group with 3 updates (#14486),2026-12-07T13:45:49Z,2026-12-07T14:15:26Z,2026-12-26
+pydantic/pydantic,14512,https://github.com/pydantic/pydantic/pull/14512,[2.14] Bump the rust-deps group in /pydantic-core with 8 updates (#14485),2026-12-07T13:43:28Z,2026-12-07T14:14:49Z,2026-12-26
+pydantic/pydantic,14511,https://github.com/pydantic/pydantic/pull/14511,[2.14] Bump the pre-commit-hooks group with 2 updates (#14483),2026-12-07T13:40:59Z,2026-12-07T13:42:17Z,2026-12-26
+pydantic/pydantic,14510,https://github.com/pydantic/pydantic/pull/14510,[2.14] Handle `RecursionError` and `OverflowError` during pattern validation (#14503),2026-12-07T13:39:56Z,2026-12-07T13:42:03Z,2026-12-26
+pydantic/pydantic,14509,https://github.com/pydantic/pydantic/pull/14509,[2.14] Bump filelock from 4.2.1 to 4.3.0 (#14500),2026-12-07T13:39:37Z,2026-12-07T13:41:51Z,2026-12-26
+pydantic/pydantic,14508,https://github.com/pydantic/pydantic/pull/14508,[2.14] Remove unsused `iterate_attributes()` function (#14493),2026-12-07T13:39:29Z,2026-12-07T13:41:38Z,2026-12-26
+pydantic/pydantic,14507,https://github.com/pydantic/pydantic/pull/14507,[2.14] Fix typos in comments and internal function names (#14488),2026-12-07T13:36:33Z,2026-12-07T13:39:18Z,2026-12-26
+pydantic/pydantic,14505,https://github.com/pydantic/pydantic/pull/14505,"[2.14] Fix incorrect ""a""/""an"" articles in docstrings (#14487)",2026-12-07T13:00:38Z,2026-12-07T13:39:01Z,2026-12-26
+pydantic/pydantic,14503,https://github.com/pydantic/pydantic/pull/14503,Handle `RecursionError` and `OverflowError` during pattern validation,2026-12-07T09:50:51Z,2026-12-07T13:38:49Z,2026-12-26
+pydantic/pydantic,14500,https://github.com/pydantic/pydantic/pull/14500,Bump filelock from 4.2.1 to 4.3.0,2026-12-06T21:35:40Z,2026-12-07T13:38:32Z,2026-12-26
+pydantic/pydantic,14499,https://github.com/pydantic/pydantic/pull/14499,Document numeric units for `ser_json_temporal`,2026-12-06T12:55:00Z,2026-12-08T11:16:56Z,2026-12-26
+pydantic/pydantic,14498,https://github.com/pydantic/pydantic/pull/14498,Correct the documented timestamp cutoff for `val_temporal_unit`,2026-12-06T12:44:42Z,2026-12-08T11:24:47Z,2026-12-26
+pydantic/pydantic,14493,https://github.com/pydantic/pydantic/pull/14493,Remove unsused `iterate_attributes()` function,2026-12-05T12:19:37Z,2026-12-07T13:35:54Z,2026-12-26
+pydantic/pydantic,14488,https://github.com/pydantic/pydantic/pull/14488,Fix typos in comments and internal function names,2026-12-03T16:49:18Z,2026-12-07T13:35:31Z,2026-12-26
+pydantic/pydantic,14487,https://github.com/pydantic/pydantic/pull/14487,"Fix incorrect ""a""/""an"" articles in docstrings",2026-12-03T15:43:38Z,2026-12-07T12:59:22Z,2026-12-26
+pydantic/pydantic,14486,https://github.com/pydantic/pydantic/pull/14486,Bump the github-actions group with 3 updates,2026-12-03T15:33:42Z,2026-12-07T13:43:18Z,2026-12-26
+pydantic/pydantic,14485,https://github.com/pydantic/pydantic/pull/14485,Bump the rust-deps group in /pydantic-core with 8 updates,2026-12-03T15:31:56Z,2026-12-07T13:42:21Z,2026-12-26
+pydantic/pydantic,14484,https://github.com/pydantic/pydantic/pull/14484,Bump @anthropic-ai/claude-code from 2.1.331 to 2.1.332 in /ci/backport in the backport-deps group,2026-12-03T15:31:31Z,2026-12-07T13:26:17Z,2026-12-26
+pydantic/pydantic,14483,https://github.com/pydantic/pydantic/pull/14483,Bump the pre-commit-hooks group with 2 updates,2026-12-03T15:31:30Z,2026-12-07T13:39:49Z,2026-12-26
+pydantic/pydantic,14476,https://github.com/pydantic/pydantic/pull/14476,"Add `actions.lock`, dependabot for pre-commit, group updates, and fix backport dependabot",2026-12-02T11:34:41Z,2026-12-03T15:30:21Z,2026-12-26
+pydantic/pydantic,14475,https://github.com/pydantic/pydantic/pull/14475,[2.14] Bump py-cov-action/python-coverage-comment-action from 4.5 to 4.7 (#14468),2026-12-02T09:33:57Z,2026-12-02T10:45:39Z,2026-12-26
+pydantic/pydantic,14474,https://github.com/pydantic/pydantic/pull/14474,[2.14] Bump actions/create-github-app-token from 3.2.0 to 3.4.0 (#14469),2026-12-02T09:33:50Z,2026-12-02T10:46:50Z,2026-12-26
+pydantic/pydantic,14473,https://github.com/pydantic/pydantic/pull/14473,[2.14] Bump dtolnay/rust-toolchain from fa04a1451ff1842e2626ccb99004d0195b455a88 to df2a88e9fe4098bad09cb42c3dec7187f15861fc (#14467),2026-12-02T09:32:38Z,2026-12-02T10:46:12Z,2026-12-26
+pydantic/pydantic,14472,https://github.com/pydantic/pydantic/pull/14472,[2.14] Bump CodSpeedHQ/action from 4.18.5 to 5.8.0 (#14466),2026-12-02T09:31:05Z,2026-12-02T10:46:38Z,2026-12-26
+pydantic/pydantic,14471,https://github.com/pydantic/pydantic/pull/14471,[2.14] Bump uraimo/run-on-arch-action from 3.2.0 to 3.2.1 (#14465),2026-12-02T09:30:47Z,2026-12-02T10:45:50Z,2026-12-26
+pydantic/pydantic,14469,https://github.com/pydantic/pydantic/pull/14469,Bump actions/create-github-app-token from 3.2.0 to 3.4.0,2026-12-01T21:58:55Z,2026-12-02T09:31:57Z,2026-12-26
+pydantic/pydantic,14468,https://github.com/pydantic/pydantic/pull/14468,Bump py-cov-action/python-coverage-comment-action from 4.5 to 4.7,2026-12-01T21:58:51Z,2026-12-02T09:31:37Z,2026-12-26
+pydantic/pydantic,14467,https://github.com/pydantic/pydantic/pull/14467,Bump dtolnay/rust-toolchain from fa04a1451ff1842e2626ccb99004d0195b455a88 to df2a88e9fe4098bad09cb42c3dec7187f15861fc,2026-12-01T21:58:43Z,2026-12-02T09:30:26Z,2026-12-26
+pydantic/pydantic,14466,https://github.com/pydantic/pydantic/pull/14466,Bump CodSpeedHQ/action from 4.18.5 to 5.8.0,2026-12-01T21:58:39Z,2026-12-02T09:30:02Z,2026-12-26
+pydantic/pydantic,14465,https://github.com/pydantic/pydantic/pull/14465,Bump uraimo/run-on-arch-action from 3.2.0 to 3.2.1,2026-12-01T21:58:30Z,2026-12-02T09:29:36Z,2026-12-26
+pydantic/pydantic,14462,https://github.com/pydantic/pydantic/pull/14462,[2.14] 👥 Update Pydantic People (#14460),2026-12-01T15:01:35Z,2026-12-01T15:02:08Z,2026-12-26
+pydantic/pydantic,14460,https://github.com/pydantic/pydantic/pull/14460,👥 Update Pydantic People,2026-12-01T12:11:42Z,2026-12-01T14:57:08Z,2026-12-26
+pydantic/pydantic,14449,https://github.com/pydantic/pydantic/pull/14449,Clarify how bytes validation handles `bytearray` inputs,2026-11-29T17:58:30Z,2026-12-08T11:28:34Z,2026-12-26
+pydantic/pydantic,14447,https://github.com/pydantic/pydantic/pull/14447,[2.14] Use a named direct reference for Git installs with extras (#14422),2026-11-29T16:12:09Z,2026-11-29T16:14:00Z,2026-12-26
+pydantic/pydantic,14446,https://github.com/pydantic/pydantic/pull/14446,[2.14] Remove redundant global pre-commit installation (#14423),2026-11-29T16:11:20Z,2026-11-29T16:14:08Z,2026-12-26
+pydantic/pydantic,14444,https://github.com/pydantic/pydantic/pull/14444,[2.14] Fix quadratic behavior of `to_snake()` on long uppercase sequences (#14441),2026-11-29T15:12:16Z,2026-11-29T16:09:27Z,2026-12-26
+pydantic/pydantic,14443,https://github.com/pydantic/pydantic/pull/14443,[2.14] Bump filelock from 3.32.7 to 4.2.1 (#14439),2026-11-29T15:08:10Z,2026-11-29T15:09:10Z,2026-12-26
+pydantic/pydantic,14442,https://github.com/pydantic/pydantic/pull/14442,[2.14] Fix `str()` errors being swallowed when serializing `Decimal` and `Fraction` in JSON mode (#14440),2026-11-29T15:06:26Z,2026-11-29T15:09:21Z,2026-12-26
+pydantic/pydantic,14441,https://github.com/pydantic/pydantic/pull/14441,Fix quadratic behavior of `to_snake()` on long uppercase sequences,2026-11-29T15:03:34Z,2026-11-29T15:11:20Z,2026-12-26
+pydantic/pydantic,14440,https://github.com/pydantic/pydantic/pull/14440,Fix `str()` errors being swallowed when serializing `Decimal` and `Fraction` in JSON mode,2026-11-29T14:37:49Z,2026-11-29T15:05:19Z,2026-12-26
+psf/requests,7640,https://github.com/psf/requests/pull/7640,Bump the actions group with 2 updates,2026-11-02T16:53:16Z,2026-12-03T22:56:06Z,2026-12-26
+psf/requests,7636,https://github.com/psf/requests/pull/7636,Bump the actions group with 4 updates,2026-10-26T16:56:37Z,2026-10-26T17:14:42Z,2026-12-26
+psf/requests,7628,https://github.com/psf/requests/pull/7628,Bump the actions group with 3 updates,2026-09-21T16:56:09Z,2026-09-21T20:22:33Z,2026-12-26
+psf/requests,7616,https://github.com/psf/requests/pull/7616,Bump https://github.com/astral-sh/ruff-pre-commit from v0.16.3 to 0.16.4 in the pre-commit group,2026-08-31T16:55:53Z,2026-09-02T18:15:53Z,2026-12-26
+psf/requests,7609,https://github.com/psf/requests/pull/7609,Update lock-issues.yml to latest dependencies,2026-08-25T00:34:49Z,2026-08-25T00:45:57Z,2026-12-26
+psf/requests,7608,https://github.com/psf/requests/pull/7608,Bump https://github.com/astral-sh/ruff-pre-commit from v0.16.2 to 0.16.3 in the pre-commit group,2026-08-24T16:54:28Z,2026-08-24T17:33:15Z,2026-12-26
+psf/requests,7606,https://github.com/psf/requests/pull/7606,Bump https://github.com/astral-sh/ruff-pre-commit from v0.16.1 to 0.16.2 in the pre-commit group,2026-08-17T18:41:18Z,2026-08-17T19:03:13Z,2026-12-26
+psf/requests,7603,https://github.com/psf/requests/pull/7603,Bump https://github.com/astral-sh/ruff-pre-commit from v0.16.0 to 0.16.1 in the pre-commit group,2026-08-10T16:55:26Z,2026-08-11T16:14:27Z,2026-12-26
+psf/requests,7598,https://github.com/psf/requests/pull/7598,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.22 to 0.16.0 in the pre-commit group,2026-08-03T16:54:57Z,2026-08-03T17:52:45Z,2026-12-26
+psf/requests,7597,https://github.com/psf/requests/pull/7597,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.21 to 0.15.22 in the pre-commit group,2026-07-27T16:55:13Z,2026-07-27T17:18:18Z,2026-12-26
+psf/requests,7596,https://github.com/psf/requests/pull/7596,Bump the actions group with 2 updates,2026-07-27T16:53:09Z,2026-07-27T17:25:09Z,2026-12-26
+psf/requests,7591,https://github.com/psf/requests/pull/7591,Bump the actions group with 3 updates,2026-07-20T16:56:49Z,2026-07-20T18:41:17Z,2026-12-26
+psf/requests,7590,https://github.com/psf/requests/pull/7590,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.20 to 0.15.21 in the pre-commit group,2026-07-20T16:55:13Z,2026-07-20T17:55:27Z,2026-12-26
+psf/requests,7576,https://github.com/psf/requests/pull/7576,Fix link to AI Policy in CONTRIBUTING.md,2026-07-09T14:39:41Z,2026-07-09T15:10:39Z,2026-12-26
+psf/requests,7562,https://github.com/psf/requests/pull/7562,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.18 to 0.15.20 in the pre-commit group,2026-07-06T16:55:11Z,2026-07-09T15:12:41Z,2026-12-26
+psf/requests,7561,https://github.com/psf/requests/pull/7561,Bump actions/setup-python from 6.2.0 to 6.3.0 in the actions group,2026-07-06T16:53:20Z,2026-07-06T17:32:30Z,2026-12-26
+psf/requests,7551,https://github.com/psf/requests/pull/7551,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.17 to 0.15.18 in the pre-commit group,2026-06-29T16:54:51Z,2026-06-29T17:37:19Z,2026-12-26
+psf/requests,7540,https://github.com/psf/requests/pull/7540,Bump actions/checkout from 6.0.2 to 7.0.0 in the actions group,2026-06-24T22:41:17Z,2026-06-24T22:47:15Z,2026-12-26
+psf/requests,7539,https://github.com/psf/requests/pull/7539,Inline pre-commit linting,2026-06-24T21:45:29Z,2026-06-24T22:40:13Z,2026-12-26
+psf/requests,7536,https://github.com/psf/requests/pull/7536,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.16 to 0.15.17 in the pre-commit group,2026-06-22T16:54:42Z,2026-06-24T22:40:30Z,2026-12-26
+psf/requests,7515,https://github.com/psf/requests/pull/7515,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.15 to 0.15.16 in the pre-commit group,2026-06-15T16:55:51Z,2026-06-15T18:12:28Z,2026-12-26
+psf/requests,7505,https://github.com/psf/requests/pull/7505,Add hasattr checks for remaining protocol isinstance checks,2026-06-08T22:33:15Z,2026-06-09T15:45:59Z,2026-12-26
+psf/requests,7503,https://github.com/psf/requests/pull/7503,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.14 to 0.15.15 in the pre-commit group,2026-06-08T16:55:11Z,2026-06-08T17:04:24Z,2026-12-26
+psf/requests,7502,https://github.com/psf/requests/pull/7502,Fix `_encode_files` detection for `__getattr__`-based file wrappers,2026-06-08T09:49:14Z,2026-06-08T20:52:51Z,2026-12-26
+psf/requests,7498,https://github.com/psf/requests/pull/7498,Add type annotation for `Request.hooks`,2026-06-04T19:50:10Z,2026-06-04T21:43:21Z,2026-12-26
+psf/requests,7497,https://github.com/psf/requests/pull/7497,Disable commonly ignored Pyright linting rules,2026-06-04T19:16:53Z,2026-06-08T17:33:26Z,2026-12-26
+psf/requests,7496,https://github.com/psf/requests/pull/7496,Improve static typing of 3rd party imports ,2026-06-04T14:37:56Z,2026-06-04T17:20:34Z,2026-12-26
+psf/requests,7493,https://github.com/psf/requests/pull/7493,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.12 to 0.15.14 in the pre-commit group,2026-06-03T00:38:13Z,2026-06-03T00:45:34Z,2026-12-26
+psf/requests,7492,https://github.com/psf/requests/pull/7492,Bump github/codeql-action from 4.35.1 to 4.36.0 in the actions group,2026-06-03T00:27:12Z,2026-06-03T00:44:54Z,2026-12-26
+psf/requests,7490,https://github.com/psf/requests/pull/7490,Add AI Policy,2026-05-31T12:33:53Z,2026-05-31T13:35:05Z,2026-12-26
+psf/requests,7460,https://github.com/psf/requests/pull/7460,docs: indent continuation line in Session.get :param params:,2026-05-18T08:53:23Z,2026-05-18T15:02:36Z,2026-12-26
+psf/requests,7445,https://github.com/psf/requests/pull/7445,v2.34.2,2026-05-14T16:33:15Z,2026-05-14T19:21:53Z,2026-12-26
+psf/requests,7441,https://github.com/psf/requests/pull/7441,Move Request.headers back to Mapping,2026-05-13T21:23:44Z,2026-05-14T16:16:26Z,2026-12-26
+psf/requests,7440,https://github.com/psf/requests/pull/7440,v2.34.1,2026-05-13T15:19:49Z,2026-05-13T19:17:24Z,2026-12-26
+psf/requests,7437,https://github.com/psf/requests/pull/7437,Constrain Response.reason to str,2026-05-12T17:19:32Z,2026-05-13T14:42:43Z,2026-12-26
+psf/requests,7436,https://github.com/psf/requests/pull/7436,Update JsonType containers to read-based collections,2026-05-12T16:53:40Z,2026-05-13T14:43:17Z,2026-12-26
+psf/requests,7433,https://github.com/psf/requests/pull/7433,Fix `prepare_body` stream detection for `__getattr__`-based file wrappers,2026-05-12T13:46:08Z,2026-05-12T17:51:02Z,2026-12-26
+psf/requests,7431,https://github.com/psf/requests/pull/7431,Fix mutability issues with headers input types,2026-05-11T20:37:26Z,2026-05-13T19:16:50Z,2026-12-26
+psf/requests,7429,https://github.com/psf/requests/pull/7429,Align Session.get parameters with requests.get,2026-05-11T17:37:12Z,2026-05-11T19:24:34Z,2026-12-26
+psf/requests,7428,https://github.com/psf/requests/pull/7428,v2.34.0,2026-05-11T16:58:05Z,2026-05-11T19:24:57Z,2026-12-26
+psf/requests,7427,https://github.com/psf/requests/pull/7427,Port bpo-39057 to Requests,2026-05-11T16:43:07Z,2026-05-11T19:24:21Z,2026-12-26
+psf/requests,7426,https://github.com/psf/requests/pull/7426,Parameterize SupportsItems to handle Mapping key invariance,2026-05-11T16:31:48Z,2026-05-11T17:33:18Z,2026-12-26
+psf/requests,7425,https://github.com/psf/requests/pull/7425,sessions: fix hooks type,2026-05-11T14:54:28Z,2026-05-11T16:14:13Z,2026-12-26
+psf/requests,7423,https://github.com/psf/requests/pull/7423,Clear *_PROXY env vars during test runs,2026-05-10T21:24:53Z,2026-05-11T02:05:15Z,2026-12-26
+psf/requests,7422,https://github.com/psf/requests/pull/7422,Formalize 3.15 support,2026-05-10T20:01:09Z,2026-05-11T02:05:35Z,2026-12-26
+psf/requests,7421,https://github.com/psf/requests/pull/7421,docs: Fix missing hook output in hook example,2026-05-09T09:39:16Z,2026-05-09T18:51:50Z,2026-12-26
+psf/requests,7419,https://github.com/psf/requests/pull/7419,Add 3.14t support to CI,2026-05-08T18:57:33Z,2026-05-08T20:18:00Z,2026-12-26
+psf/requests,7416,https://github.com/psf/requests/pull/7416,docs: update stale Sphinx link in contributing guide,2026-05-07T21:29:15Z,2026-05-07T22:27:47Z,2026-12-26
+psf/requests,7411,https://github.com/psf/requests/pull/7411,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.11 to 0.15.12 in the pre-commit group,2026-05-04T21:31:45Z,2026-05-04T21:42:07Z,2026-12-26
+psf/requests,7408,https://github.com/psf/requests/pull/7408,v2.34.0.dev1,2026-05-03T19:46:22Z,2026-05-03T19:51:27Z,2026-12-26
+psf/requests,7401,https://github.com/psf/requests/pull/7401,Add tests for hasattr/getattr usage on LookupDict,2026-04-30T02:51:46Z,2026-04-30T17:05:38Z,2026-12-26
+psf/requests,7395,https://github.com/psf/requests/pull/7395,Fix typos,2026-04-26T14:53:55Z,2026-04-30T14:35:13Z,2026-12-26
+psf/requests,7393,https://github.com/psf/requests/pull/7393,Ruff rule UP038 has been removed,2026-04-26T14:42:00Z,2026-04-27T15:08:18Z,2026-12-26
+psf/requests,7390,https://github.com/psf/requests/pull/7390,Bump https://github.com/astral-sh/ruff-pre-commit from v0.15.9 to 0.15.11 in the pre-commit group,2026-04-24T10:52:54Z,2026-04-24T14:19:25Z,2026-12-26
+psf/requests,7387,https://github.com/psf/requests/pull/7387,Create groups for GHA and pre-commit dependabot PRs,2026-04-24T03:45:47Z,2026-04-24T10:52:02Z,2026-12-26
+psf/requests,7386,https://github.com/psf/requests/pull/7386,Update index.rst to match README info,2026-04-23T20:44:37Z,2026-04-23T20:53:48Z,2026-12-26
+psf/requests,7378,https://github.com/psf/requests/pull/7378,Bump pypa/gh-action-pypi-publish from 1.13.0 to 1.14.0,2026-04-20T19:19:35Z,2026-04-20T19:32:32Z,2026-12-26
+psf/requests,7376,https://github.com/psf/requests/pull/7376,Consider urllib3 version has 3 numbers at most (#7375),2026-04-20T13:24:54Z,2026-04-20T16:24:32Z,2026-12-26
+psf/requests,7371,https://github.com/psf/requests/pull/7371,Fix typo discovered by codespell,2026-04-18T19:51:30Z,2026-04-19T18:34:20Z,2026-12-26
+psf/requests,7366,https://github.com/psf/requests/pull/7366,Update README and remove extraneous images,2026-04-15T18:25:28Z,2026-04-15T18:30:58Z,2026-12-26
+psf/requests,7365,https://github.com/psf/requests/pull/7365,"Clarify decode_unicode behaviour in iter_{content,lines} docstrings",2026-04-15T09:47:32Z,2026-04-15T15:06:46Z,2026-12-26
+psf/requests,7364,https://github.com/psf/requests/pull/7364,Move pytest pin to support 9.x series,2026-04-15T02:52:30Z,2026-04-15T03:04:47Z,2026-12-26
+psf/requests,7360,https://github.com/psf/requests/pull/7360,Don't hide navigation on mobile webpage,2026-04-14T17:26:46Z,2026-04-14T17:58:29Z,2026-12-26
+psf/requests,7354,https://github.com/psf/requests/pull/7354,Cleanup docs and add i18n wrappers,2026-04-10T21:34:10Z,2026-04-11T19:39:24Z,2026-12-26
+psf/requests,7348,https://github.com/psf/requests/pull/7348,Update pre-commit versions,2026-04-09T02:10:21Z,2026-04-12T00:05:37Z,2026-12-26
+psf/requests,7328,https://github.com/psf/requests/pull/7328,Prevent Response self-reference in redirect history,2026-04-05T02:27:21Z,2026-04-05T15:31:02Z,2026-12-26
+psf/requests,7315,https://github.com/psf/requests/pull/7315,Preserve leading slashes in request path_url,2026-03-31T22:38:22Z,2026-05-10T21:41:25Z,2026-12-26
+psf/requests,7314,https://github.com/psf/requests/pull/7314,Add Zizmor workflow and make initial updates,2026-03-31T22:25:39Z,2026-04-01T02:28:16Z,2026-12-26
+psf/requests,7312,https://github.com/psf/requests/pull/7312,Bump github/codeql-action from 4.34.1 to 4.35.1,2026-03-30T18:25:43Z,2026-03-30T18:33:03Z,2026-12-26
+psf/requests,7311,https://github.com/psf/requests/pull/7311,v2.33.1,2026-03-30T16:01:49Z,2026-03-30T16:07:00Z,2026-12-26
+psf/requests,7310,https://github.com/psf/requests/pull/7310,Move DigestAuth hash algorithms to use usedforsecurity=False,2026-03-30T15:46:26Z,2026-04-15T14:56:38Z,2026-12-26
+psf/requests,7309,https://github.com/psf/requests/pull/7309,Fix malformed value parsing for Content-Type,2026-03-30T15:12:53Z,2026-03-30T15:27:35Z,2026-12-26
+psf/requests,7308,https://github.com/psf/requests/pull/7308,Fix cosmetic header validity parsing regex,2026-03-30T15:12:38Z,2026-03-30T15:24:49Z,2026-12-26
+psf/requests,7306,https://github.com/psf/requests/pull/7306,"Fix unintended ""test"" extra",2026-03-30T04:13:52Z,2026-03-30T15:23:01Z,2026-12-26
+psf/requests,7305,https://github.com/psf/requests/pull/7305,Cleanup extracted file after extract_zipped_path test,2026-03-29T21:54:27Z,2026-03-30T15:21:39Z,2026-12-26
+psf/requests,7294,https://github.com/psf/requests/pull/7294,v2.33.0,2026-03-25T15:00:58Z,2026-03-25T15:06:17Z,2026-12-26
+psf/requests,7293,https://github.com/psf/requests/pull/7293,Move badges to top of README,2026-03-25T05:11:20Z,2026-03-25T05:18:39Z,2026-12-26
+psf/requests,7292,https://github.com/psf/requests/pull/7292,Remove unused extraction call,2026-03-25T05:10:22Z,2026-03-25T05:15:21Z,2026-12-26
+psf/requests,7290,https://github.com/psf/requests/pull/7290,Bump github/codeql-action from 4.33.0 to 4.34.1,2026-03-23T17:26:07Z,2026-03-23T17:43:09Z,2026-12-26
+psf/requests,7277,https://github.com/psf/requests/pull/7277,Packaging: DRY out extras definition,2026-03-21T00:29:01Z,2026-03-30T04:07:31Z,2026-12-26
+psf/requests,7272,https://github.com/psf/requests/pull/7272,Add inline types to Requests,2026-03-18T01:01:09Z,2026-05-03T19:38:48Z,2026-12-26
+psf/requests,7270,https://github.com/psf/requests/pull/7270,Bump github/codeql-action from 4.32.0 to 4.33.0,2026-03-16T17:38:51Z,2026-03-19T18:44:23Z,2026-12-26
+psf/requests,7244,https://github.com/psf/requests/pull/7244,docs: hide Response.is_permanent_redirect from API reference,2026-03-05T19:55:58Z,2026-03-05T20:14:30Z,2026-12-26
+psf/requests,7239,https://github.com/psf/requests/pull/7239,Increase chardet limit again to prepare for 7.0.0 release,2026-03-02T23:00:26Z,2026-03-03T18:46:41Z,2026-12-26
+psf/requests,7238,https://github.com/psf/requests/pull/7238,Bump actions/download-artifact from 7.0.0 to 8.0.0,2026-03-02T18:43:44Z,2026-03-02T20:45:20Z,2026-12-26
+psf/requests,7237,https://github.com/psf/requests/pull/7237,Bump actions/upload-artifact from 6.0.0 to 7.0.0,2026-03-02T18:43:40Z,2026-03-02T20:33:25Z,2026-12-26
+psf/requests,7227,https://github.com/psf/requests/pull/7227,docs: fix FAQ grammar in httplib2 example,2026-02-27T09:31:45Z,2026-03-25T01:36:48Z,2026-12-26
+psf/requests,7220,https://github.com/psf/requests/pull/7220,Increase chardet upper limit to 7,2026-02-22T16:08:41Z,2026-02-22T22:02:38Z,2026-12-26
+psf/requests,7208,https://github.com/psf/requests/pull/7208,Add CODEOWNERS file to repo,2026-02-13T22:51:29Z,2026-02-14T00:06:57Z,2026-12-26
+psf/requests,7207,https://github.com/psf/requests/pull/7207,Remove harden runner from publish workflow,2026-02-13T22:37:31Z,2026-02-13T22:48:20Z,2026-12-26
+psf/requests,7206,https://github.com/psf/requests/pull/7206,Update publish workflow,2026-02-13T19:43:30Z,2026-02-13T20:23:44Z,2026-12-26
+psf/requests,7205,https://github.com/psf/requests/pull/7205,Fix empty netrc entry usage,2026-02-13T02:01:37Z,2026-02-13T02:07:05Z,2026-12-26
+psf/requests,7200,https://github.com/psf/requests/pull/7200,Bump step-security/harden-runner from 2.13.0 to 2.14.2,2026-02-09T20:14:22Z,2026-02-11T00:29:35Z,2026-12-26
+psf/requests,7199,https://github.com/psf/requests/pull/7199,Bump dessant/lock-threads from 5.0.0 to 6.0.0,2026-02-09T20:14:17Z,2026-02-11T00:22:16Z,2026-12-26
+psf/requests,7196,https://github.com/psf/requests/pull/7196,Drop support for Python 3.9,2026-02-05T16:30:31Z,2026-02-06T15:02:46Z,2026-12-26
+psf/requests,7195,https://github.com/psf/requests/pull/7195,Start testing Python 3.15 Alpha,2026-02-04T17:49:29Z,2026-02-05T01:01:16Z,2026-12-26
+psf/requests,7191,https://github.com/psf/requests/pull/7191,Update maintainers in the AUTHORS.rst,2026-01-30T22:52:33Z,2026-01-31T02:12:41Z,2026-12-26
+psf/requests,7190,https://github.com/psf/requests/pull/7190,Fix CI and build failures,2026-01-30T19:43:14Z,2026-01-30T21:10:28Z,2026-12-26
+psf/requests,7189,https://github.com/psf/requests/pull/7189,Update floors for certifi and urllib3 to something more reasonable,2026-01-30T18:45:06Z,2026-02-10T23:36:31Z,2026-12-26
+encode/httpx,3872,https://github.com/encode/httpx/pull/3872,Fix Python version in publish.yml,2026-11-26T15:36:11Z,2026-11-26T15:49:12Z,2026-12-26
+encode/httpx,3871,https://github.com/encode/httpx/pull/3871,Release 0.29,2026-11-26T14:58:00Z,2026-11-26T15:11:53Z,2026-12-26
+encode/httpx,3836,https://github.com/encode/httpx/pull/3836,Add Python 3.14 to the test matrix,2026-11-16T17:27:38Z,2026-11-16T19:43:15Z,2026-12-26
+encode/httpx,3834,https://github.com/encode/httpx/pull/3834,Update PR template,2026-11-16T13:57:48Z,2026-11-16T14:04:31Z,2026-12-26
+encode/httpx,3832,https://github.com/encode/httpx/pull/3832,Version 1.0,2026-11-16T12:14:32Z,2026-11-16T13:02:14Z,2026-12-26
+encode/httpx,3831,https://github.com/encode/httpx/pull/3831,Revise contributing guidelines for HTTPX,2026-11-16T11:58:52Z,2026-11-16T13:36:52Z,2026-12-26
+encode/httpx,3773,https://github.com/encode/httpx/pull/3773,Adapt test_response_decode_text_using_autodetect for chardet 6.0,2026-02-22T11:16:23Z,2026-02-23T10:40:42Z,2026-12-26
+numpy/numpy,33841,https://github.com/numpy/numpy/pull/33841,BUG: Warn when the deprecated `typing.NBitBase` is accessed (#33836),2026-12-25T21:55:02Z,2026-12-25T22:40:54Z,2026-12-26
+numpy/numpy,33840,https://github.com/numpy/numpy/pull/33840,BUG: fft: return a copy and honor out for empty axes (#33654),2026-12-25T21:51:52Z,2026-12-25T22:40:28Z,2026-12-26
+numpy/numpy,33836,https://github.com/numpy/numpy/pull/33836,BUG: Warn when the deprecated `typing.NBitBase` is accessed,2026-12-24T21:25:03Z,2026-12-25T17:34:53Z,2026-12-26
+numpy/numpy,33834,https://github.com/numpy/numpy/pull/33834,ENH: Enable Highway baseline fallback for quicksort (#33807),2026-12-24T18:17:16Z,2026-12-24T19:28:23Z,2026-12-26
+numpy/numpy,33833,https://github.com/numpy/numpy/pull/33833,BUG: Fix missing implied feature definitions with cpu-baseline=none (#33792),2026-12-24T18:14:09Z,2026-12-24T19:28:03Z,2026-12-26
+numpy/numpy,33832,https://github.com/numpy/numpy/pull/33832,BUG: Do not release the base of a non-writeback view in setflags (#33744),2026-12-24T18:09:54Z,2026-12-24T19:27:43Z,2026-12-26
+numpy/numpy,33831,https://github.com/numpy/numpy/pull/33831,BUG: make SeedSequence.spawn thread safe using critical section (#33569),2026-12-24T18:06:40Z,2026-12-24T19:27:12Z,2026-12-26
+numpy/numpy,33822,https://github.com/numpy/numpy/pull/33822,MAINT: bump openblas version,2026-12-24T00:30:16Z,2026-12-24T03:16:32Z,2026-12-26
+numpy/numpy,33820,https://github.com/numpy/numpy/pull/33820,MAINT: Bump the github-actions group across 1 directory with 5 updates,2026-12-23T17:55:48Z,2026-12-23T19:52:07Z,2026-12-26
+numpy/numpy,33819,https://github.com/numpy/numpy/pull/33819,TYP: remove `from __future__ import annotations`,2026-12-23T15:12:48Z,2026-12-23T15:37:21Z,2026-12-26
+numpy/numpy,33813,https://github.com/numpy/numpy/pull/33813,BUG: Match CPython type-slot signatures for seven core callbacks,2026-12-22T22:27:45Z,2026-12-26T04:24:53Z,2026-12-26
+numpy/numpy,33812,https://github.com/numpy/numpy/pull/33812,TYP: ``void``: preserve the ``dtype`` scalar type in constructor call (#33796),2026-12-22T21:17:45Z,2026-12-23T15:34:41Z,2026-12-26
+numpy/numpy,33810,https://github.com/numpy/numpy/pull/33810,BUG: avoid freeing uninitialized pointer when tokenizer init fails (#33805),2026-12-22T19:30:09Z,2026-12-22T20:17:52Z,2026-12-26
+numpy/numpy,33809,https://github.com/numpy/numpy/pull/33809,BUG: raise MemoryError when iterator allocation fails (#33790),2026-12-22T19:26:00Z,2026-12-22T20:18:44Z,2026-12-26
+numpy/numpy,33807,https://github.com/numpy/numpy/pull/33807,ENH: Enable Highway baseline fallback for quicksort,2026-12-22T17:52:05Z,2026-12-23T15:32:56Z,2026-12-26
+numpy/numpy,33805,https://github.com/numpy/numpy/pull/33805,BUG: avoid freeing uninitialized pointer when tokenizer init fails,2026-12-22T13:33:23Z,2026-12-22T18:37:56Z,2026-12-26
+numpy/numpy,33796,https://github.com/numpy/numpy/pull/33796,TYP: ``void``: preserve the ``dtype`` scalar type in constructor calls,2026-12-21T22:01:17Z,2026-12-22T19:31:43Z,2026-12-26
+numpy/numpy,33792,https://github.com/numpy/numpy/pull/33792,BUG: Fix missing implied feature definitions with cpu-baseline=none,2026-12-21T11:39:08Z,2026-12-22T19:34:33Z,2026-12-26
+numpy/numpy,33791,https://github.com/numpy/numpy/pull/33791,DOC: Adjust note on heap type support for user DTypes,2026-12-21T10:40:34Z,2026-12-21T13:15:52Z,2026-12-26
+numpy/numpy,33790,https://github.com/numpy/numpy/pull/33790,BUG: raise MemoryError when iterator allocation fails,2026-12-21T10:01:59Z,2026-12-21T14:41:34Z,2026-12-26
+numpy/numpy,33784,https://github.com/numpy/numpy/pull/33784,DOC: fix documented default of encoding in genfromtxt,2026-12-20T17:35:05Z,2026-12-22T18:29:18Z,2026-12-26
+numpy/numpy,33783,https://github.com/numpy/numpy/pull/33783,PERF: speed up np.bincount by computing only the maximum of its input and releasing the GIL,2026-12-20T16:07:06Z,2026-12-23T19:19:33Z,2026-12-26
+numpy/numpy,33777,https://github.com/numpy/numpy/pull/33777,MAINT: bump openblas version,2026-12-20T02:06:50Z,2026-12-21T03:31:13Z,2026-12-26
+numpy/numpy,33773,https://github.com/numpy/numpy/pull/33773,MAINT: Revert conversion of built-in DTypes to heap types (#33763),2026-12-19T18:41:00Z,2026-12-20T02:50:56Z,2026-12-26
+numpy/numpy,33763,https://github.com/numpy/numpy/pull/33763,MAINT: Revert conversion of built-in DTypes to heap types,2026-12-19T00:06:58Z,2026-12-19T15:03:49Z,2026-12-26
+numpy/numpy,33762,https://github.com/numpy/numpy/pull/33762,PERF: Share scalar assignment buffers and avoid 0-D temporaries,2026-12-18T23:59:32Z,2026-12-19T14:54:00Z,2026-12-26
+numpy/numpy,33758,https://github.com/numpy/numpy/pull/33758,BUG: Fix small regressions in current NumPy 2.6 rc (#33749),2026-12-18T18:37:46Z,2026-12-18T19:27:48Z,2026-12-26
+numpy/numpy,33757,https://github.com/numpy/numpy/pull/33757,BUG: fix lexsort of byte-swapped unicode arrays (#33748),2026-12-18T18:34:22Z,2026-12-18T19:28:14Z,2026-12-26
+numpy/numpy,33756,https://github.com/numpy/numpy/pull/33756,BUG: raise MemoryError when VOID_compare fails to allocate a buffer (#33703),2026-12-18T18:31:51Z,2026-12-18T19:27:11Z,2026-12-26
+numpy/numpy,33749,https://github.com/numpy/numpy/pull/33749,BUG: Fix small regressions in current NumPy 2.6 rc,2026-12-18T10:07:11Z,2026-12-18T16:19:01Z,2026-12-26
+numpy/numpy,33748,https://github.com/numpy/numpy/pull/33748,BUG: fix lexsort of byte-swapped unicode arrays,2026-12-18T08:21:06Z,2026-12-18T11:31:28Z,2026-12-26
+numpy/numpy,33744,https://github.com/numpy/numpy/pull/33744,BUG: Do not release the base of a non-writeback view in setflags,2026-12-17T22:22:30Z,2026-12-23T19:00:55Z,2026-12-26
+numpy/numpy,33743,https://github.com/numpy/numpy/pull/33743,PERF: avoid method lookup in structured scalar assignment,2026-12-17T21:10:41Z,2026-12-22T18:36:28Z,2026-12-26
+numpy/numpy,33741,https://github.com/numpy/numpy/pull/33741,BUG: fix flaky parallel test by avoiding shared state,2026-12-17T20:26:26Z,2026-12-17T21:04:06Z,2026-12-26
+numpy/numpy,33738,https://github.com/numpy/numpy/pull/33738,TYP: Typing backports,2026-12-17T18:07:12Z,2026-12-17T20:07:26Z,2026-12-26
+numpy/numpy,33737,https://github.com/numpy/numpy/pull/33737,BUG: Match indexed ufunc loop definitions to declarations (#33715),2026-12-17T17:08:44Z,2026-12-17T17:50:57Z,2026-12-26
+numpy/numpy,33736,https://github.com/numpy/numpy/pull/33736,DOC: document NPY_ENABLE_CPU_FEATURES and NPY_DISABLE_CPU_FEATURES (#30305),2026-12-17T17:06:07Z,2026-12-17T17:50:33Z,2026-12-26
+numpy/numpy,33732,https://github.com/numpy/numpy/pull/33732,BUG: copy overlapping mask and values in boolean index assignment,2026-12-17T04:31:55Z,2026-12-17T21:14:41Z,2026-12-26
+numpy/numpy,33731,https://github.com/numpy/numpy/pull/33731,BUG: fix missing uncommitted-changes warning in `spin bench --compare`,2026-12-17T03:34:27Z,2026-12-18T16:18:39Z,2026-12-26
+numpy/numpy,33727,https://github.com/numpy/numpy/pull/33727,TYP: Always import `collections.abc` at runtime,2026-12-16T20:45:36Z,2026-12-16T21:49:50Z,2026-12-26
+numpy/numpy,33726,https://github.com/numpy/numpy/pull/33726,TYP: ``[not_]equal``: accept ``None``,2026-12-16T18:05:15Z,2026-12-17T01:10:44Z,2026-12-26
+numpy/numpy,33725,https://github.com/numpy/numpy/pull/33725,MAINT: Bump the github-actions group across 1 directory with 4 updates,2026-12-16T17:55:47Z,2026-12-16T18:37:31Z,2026-12-26
+numpy/numpy,33724,https://github.com/numpy/numpy/pull/33724,TYP: ``isnan``: accept ``StringDType``,2026-12-16T17:32:40Z,2026-12-17T01:58:37Z,2026-12-26
+numpy/numpy,33723,https://github.com/numpy/numpy/pull/33723,TYP: ``ufunc.at``: accept slices,2026-12-16T17:12:33Z,2026-12-16T17:53:13Z,2026-12-26
+numpy/numpy,33720,https://github.com/numpy/numpy/pull/33720,BUG: raise when indexing a matrix would give more than 2 dimensions,2026-12-16T13:26:55Z,2026-12-16T19:26:50Z,2026-12-26
+numpy/numpy,33715,https://github.com/numpy/numpy/pull/33715,BUG: Match indexed ufunc loop definitions to declarations,2026-12-16T04:44:15Z,2026-12-16T13:45:37Z,2026-12-26
+numpy/numpy,33714,https://github.com/numpy/numpy/pull/33714,CI: linux blas tests use python3.13,2026-12-16T04:41:33Z,2026-12-16T16:01:33Z,2026-12-26
+numpy/numpy,33713,https://github.com/numpy/numpy/pull/33713,"MAINT: Add missing expiration notes for `msort`, `product`, `cumproduct`",2026-12-16T04:21:45Z,2026-12-17T16:58:39Z,2026-12-26
+numpy/numpy,33709,https://github.com/numpy/numpy/pull/33709,TYP: Avoid shadowed dtype references in ndarray and MaskedArray stubs,2026-12-15T22:56:07Z,2026-12-15T23:32:08Z,2026-12-26
+numpy/numpy,33708,https://github.com/numpy/numpy/pull/33708,TYP: Remove a Python 3.12 workaround from a type variable definition,2026-12-15T22:53:02Z,2026-12-16T17:13:37Z,2026-12-26
+numpy/numpy,33703,https://github.com/numpy/numpy/pull/33703,BUG: raise MemoryError when VOID_compare fails to allocate a buffer,2026-12-15T10:44:09Z,2026-12-17T12:44:03Z,2026-12-26
+numpy/numpy,33702,https://github.com/numpy/numpy/pull/33702,MAINT: Follow up on compact implementation for np.searchsorted with sorter and fixed batches,2026-12-15T04:31:43Z,2026-12-20T05:18:39Z,2026-12-26
+numpy/numpy,33701,https://github.com/numpy/numpy/pull/33701,CI/TYP: fix hanging circleci job for typing-only PRs,2026-12-14T23:45:11Z,2026-12-15T00:31:15Z,2026-12-26
+numpy/numpy,33697,https://github.com/numpy/numpy/pull/33697,TYP: prioritize ``__array_ufunc__`` return types in ``ufunc`` method overloads,2026-12-14T21:08:15Z,2026-12-17T01:08:08Z,2026-12-26
+numpy/numpy,33696,https://github.com/numpy/numpy/pull/33696,BUG: Match vectorcallfunc signature in dispatcher_vectorcall (#33676),2026-12-14T19:49:06Z,2026-12-14T21:21:58Z,2026-12-26
+numpy/numpy,33695,https://github.com/numpy/numpy/pull/33695,MAINT: avoid ppc64le gcc ICE (#33667),2026-12-14T19:45:37Z,2026-12-15T04:45:49Z,2026-12-26
+numpy/numpy,33694,https://github.com/numpy/numpy/pull/33694,BUG: Mark two tests that require fork/subprocesses (#33537),2026-12-14T19:42:18Z,2026-12-14T21:21:33Z,2026-12-26
+numpy/numpy,33691,https://github.com/numpy/numpy/pull/33691,MAINT: disable armhf CI,2026-12-14T18:05:30Z,2026-12-14T19:37:51Z,2026-12-26
+numpy/numpy,33689,https://github.com/numpy/numpy/pull/33689,MAINT: disable armhf CI,2026-12-14T15:36:35Z,2026-12-14T16:53:20Z,2026-12-26
+numpy/numpy,33681,https://github.com/numpy/numpy/pull/33681,MAINT: remove unused CBLAS_INDEX and cblas_i?amax declarations,2026-12-13T16:42:28Z,2026-12-13T21:49:31Z,2026-12-26
+numpy/numpy,33677,https://github.com/numpy/numpy/pull/33677,DOC: fix wrong output in histogram_bin_edges example,2026-12-13T05:04:03Z,2026-12-13T11:32:04Z,2026-12-26
+numpy/numpy,33676,https://github.com/numpy/numpy/pull/33676,BUG: Match vectorcallfunc signature in dispatcher_vectorcall,2026-12-12T20:09:44Z,2026-12-14T18:28:43Z,2026-12-26
+numpy/numpy,33670,https://github.com/numpy/numpy/pull/33670,TYP: ``ufunc.reduceat`` support for ``StringDType``,2026-12-12T15:35:32Z,2026-12-12T19:13:31Z,2026-12-26
+numpy/numpy,33669,https://github.com/numpy/numpy/pull/33669,DOC:fixing some typing error ,2026-12-12T14:49:22Z,2026-12-12T15:28:23Z,2026-12-26
+numpy/numpy,33668,https://github.com/numpy/numpy/pull/33668,DOC: Fix typos in comments in ``_nanfunctions_impl.py``,2026-12-12T05:00:12Z,2026-12-12T13:32:27Z,2026-12-26
+numpy/numpy,33667,https://github.com/numpy/numpy/pull/33667,MAINT: avoid ppc64le gcc ICE,2026-12-11T23:59:44Z,2026-12-14T11:13:59Z,2026-12-26
+numpy/numpy,33666,https://github.com/numpy/numpy/pull/33666,STY: Configure Ruff to enforce 130 character line length limit in stub-only directories,2026-12-11T22:54:28Z,2026-12-14T22:44:15Z,2026-12-26
+numpy/numpy,33662,https://github.com/numpy/numpy/pull/33662,BUG: fix lifetime issues in object dtype operations (#33596),2026-12-11T19:13:03Z,2026-12-11T21:00:03Z,2026-12-26
+numpy/numpy,33661,https://github.com/numpy/numpy/pull/33661,CI: Build and test for Pyodide 315 (2026_5 ABI),2026-12-11T19:03:25Z,2026-12-11T20:59:32Z,2026-12-26
+numpy/numpy,33656,https://github.com/numpy/numpy/pull/33656,BUG: Raise on lossy same_value casts to bool,2026-12-11T09:06:24Z,2026-12-11T23:50:11Z,2026-12-26
+numpy/numpy,33655,https://github.com/numpy/numpy/pull/33655,BUG: do not broadcast to a larger `out` in `ufunc.reduceat`,2026-12-11T02:56:25Z,2026-12-12T14:13:42Z,2026-12-26
+numpy/numpy,33654,https://github.com/numpy/numpy/pull/33654,BUG: fft: return a copy and honor out for empty axes,2026-12-11T02:30:48Z,2026-12-25T02:10:56Z,2026-12-26
+numpy/numpy,33651,https://github.com/numpy/numpy/pull/33651,BUG: reduce into a temporary to avoid truncation,2026-12-10T22:11:50Z,2026-12-22T11:04:17Z,2026-12-26
+numpy/numpy,33650,https://github.com/numpy/numpy/pull/33650,MAINT: skip ccache on MacOS Intel CI,2026-12-10T21:57:05Z,2026-12-11T00:28:44Z,2026-12-26
+numpy/numpy,33649,https://github.com/numpy/numpy/pull/33649,MAINT: skip ccache on MacOS Intel CI,2026-12-10T20:50:46Z,2026-12-10T21:53:39Z,2026-12-26
+numpy/numpy,33648,https://github.com/numpy/numpy/pull/33648,MAINT: Update cibuildwheel to v4.4.0 (#33641),2026-12-10T18:44:54Z,2026-12-10T20:50:43Z,2026-12-26
+numpy/numpy,33646,https://github.com/numpy/numpy/pull/33646,TST: simplify and slim down deadlock test helper (#33635),2026-12-10T17:42:30Z,2026-12-10T22:08:37Z,2026-12-26
+numpy/numpy,33645,https://github.com/numpy/numpy/pull/33645,DOC: remove stale ptp docs (#33631),2026-12-10T17:38:47Z,2026-12-10T22:01:26Z,2026-12-26
+numpy/numpy,33644,https://github.com/numpy/numpy/pull/33644,BUG: Fix comparisons of void subarrays (#33604),2026-12-10T17:35:56Z,2026-12-10T18:38:12Z,2026-12-26
+numpy/numpy,33643,https://github.com/numpy/numpy/pull/33643,BUG: fix reference leak in matmul with object out array (#33597),2026-12-10T17:32:49Z,2026-12-10T22:00:55Z,2026-12-26
+numpy/numpy,33642,https://github.com/numpy/numpy/pull/33642,BUG: fix logic error in copyto alignment check,2026-12-10T16:03:16Z,2026-12-10T18:52:07Z,2026-12-26
+numpy/numpy,33641,https://github.com/numpy/numpy/pull/33641,MAINT: Update cibuildwheel to v4.4.0,2026-12-10T14:24:55Z,2026-12-10T18:40:38Z,2026-12-26
+numpy/numpy,33636,https://github.com/numpy/numpy/pull/33636,MAINT: add a message to the polynomial ZeroDivisionError,2026-12-10T04:53:45Z,2026-12-16T18:14:29Z,2026-12-26
+numpy/numpy,33635,https://github.com/numpy/numpy/pull/33635,TST: simplify and slim down deadlock test helper,2026-12-09T21:58:50Z,2026-12-10T12:57:55Z,2026-12-26
+numpy/numpy,33634,https://github.com/numpy/numpy/pull/33634,DEV: add a PERF prefix and label for performance PRs,2026-12-09T21:50:51Z,2026-12-16T18:33:49Z,2026-12-26
+numpy/numpy,33631,https://github.com/numpy/numpy/pull/33631,DOC: remove stale ptp docs,2026-12-09T19:16:13Z,2026-12-09T21:14:39Z,2026-12-26
+numpy/numpy,33630,https://github.com/numpy/numpy/pull/33630,TYP: Add explicit annotations for `recarray.reshape()`,2026-12-09T19:03:15Z,2026-12-10T11:29:59Z,2026-12-26
+numpy/numpy,33629,https://github.com/numpy/numpy/pull/33629,MAINT: Bump astral-sh/setup-uv from 10.4.0 to 10.4.2 in the github-actions group across 1 directory,2026-12-09T17:55:55Z,2026-12-09T19:04:37Z,2026-12-26
+numpy/numpy,33622,https://github.com/numpy/numpy/pull/33622,DOC: note float truncation in random multinomial n parameter,2026-12-09T08:50:50Z,2026-12-10T19:48:23Z,2026-12-26
+numpy/numpy,33618,https://github.com/numpy/numpy/pull/33618,ENH: support StringDType in ufunc.reduceat,2026-12-08T22:08:05Z,2026-12-11T17:54:57Z,2026-12-26
+numpy/numpy,33617,https://github.com/numpy/numpy/pull/33617,NEP 59: improve discussion of ml_dtypes weaknesses,2026-12-08T20:58:40Z,2026-12-08T21:27:22Z,2026-12-26
+numpy/numpy,33615,https://github.com/numpy/numpy/pull/33615,CI: use CC and CXX instead of update-alternatives to select gcc-10 (#33495),2026-12-08T20:03:45Z,2026-12-08T22:48:29Z,2026-12-26
+numpy/numpy,33607,https://github.com/numpy/numpy/pull/33607,TYP: Sync `ndarray.reshape()` and `MaskedArray.reshape()` annotations,2026-12-07T19:18:26Z,2026-12-08T20:33:43Z,2026-12-26
+numpy/numpy,33606,https://github.com/numpy/numpy/pull/33606,TST: move packages between dependency groups (#33553),2026-12-07T16:16:41Z,2026-12-07T16:56:06Z,2026-12-26
+numpy/numpy,33604,https://github.com/numpy/numpy/pull/33604,BUG: Fix comparisons of void subarrays,2026-12-06T15:57:06Z,2026-12-08T20:35:40Z,2026-12-26
+numpy/numpy,33601,https://github.com/numpy/numpy/pull/33601,NEP 59: native bfloat16 dtype,2026-12-06T13:14:19Z,2026-12-08T19:14:58Z,2026-12-26
+numpy/numpy,33598,https://github.com/numpy/numpy/pull/33598,REL: Prepare for the NumPy 2.6.0rc1 release,2026-12-05T21:46:58Z,2026-12-07T21:00:50Z,2026-12-26
+numpy/numpy,33597,https://github.com/numpy/numpy/pull/33597,BUG: fix reference leak in matmul with object out array,2026-12-05T19:35:33Z,2026-12-06T09:41:28Z,2026-12-26
+numpy/numpy,33596,https://github.com/numpy/numpy/pull/33596,BUG: fix lifetime issues in object dtype operations,2026-12-05T19:23:56Z,2026-12-11T17:27:37Z,2026-12-26
+numpy/numpy,33593,https://github.com/numpy/numpy/pull/33593,MAINT: indicate limited memory availability for TSan CI (#33589),2026-12-05T04:16:04Z,2026-12-05T05:08:02Z,2026-12-26
+pandas-dev/pandas,73218,https://github.com/pandas-dev/pandas/pull/73218,BUG: raise on out-of-range level in DataFrame.unstack,2026-12-24T23:02:55Z,2026-12-25T13:16:59Z,2026-12-26
+pandas-dev/pandas,73212,https://github.com/pandas-dev/pandas/pull/73212,PERF: improve StringArray.isna for common case of mostly strings,2026-12-24T16:37:52Z,2026-12-25T00:23:23Z,2026-12-26
+pandas-dev/pandas,73210,https://github.com/pandas-dev/pandas/pull/73210,DOC: add requirements for listing a project on the ecosystem page,2026-12-24T12:11:24Z,2026-12-25T00:22:00Z,2026-12-26
+pandas-dev/pandas,73197,https://github.com/pandas-dev/pandas/pull/73197,Bump pypa/cibuildwheel from 4.3.5 to 4.4.0,2026-12-23T08:13:52Z,2026-12-23T18:51:17Z,2026-12-26
+pandas-dev/pandas,73196,https://github.com/pandas-dev/pandas/pull/73196,Bump peter-evans/create-pull-request from 8.1.3 to 8.1.4,2026-12-23T08:13:36Z,2026-12-23T18:14:42Z,2026-12-26
+pandas-dev/pandas,73195,https://github.com/pandas-dev/pandas/pull/73195,Bump the codeql-action group across 1 directory with 3 updates,2026-12-23T08:13:31Z,2026-12-23T18:13:52Z,2026-12-26
+pandas-dev/pandas,73189,https://github.com/pandas-dev/pandas/pull/73189,Backport PR #73175 on branch 3.1.x (BUG: `read_sas` wrote numeric cells outside the chunk buffer past 2**28 rows),2026-12-22T22:56:19Z,2026-12-22T23:39:43Z,2026-12-26
+pandas-dev/pandas,73186,https://github.com/pandas-dev/pandas/pull/73186,Backport PR #73174 on branch 3.1.x (BUG: ujson decoder released a non-string object key twice),2026-12-22T21:43:14Z,2026-12-22T22:28:07Z,2026-12-26
+pandas-dev/pandas,73184,https://github.com/pandas-dev/pandas/pull/73184,CI: Backport pixi.lock dependency changes,2026-12-22T19:19:10Z,2026-12-22T20:06:15Z,2026-12-26
+pandas-dev/pandas,73183,https://github.com/pandas-dev/pandas/pull/73183,Backport PR #73170 on branch 3.1.x (BLD: Prefer 'python' over 'python3' in find_program for meson 1.13),2026-12-22T18:40:37Z,2026-12-22T19:09:44Z,2026-12-26
+pandas-dev/pandas,73175,https://github.com/pandas-dev/pandas/pull/73175,BUG: `read_sas` wrote numeric cells outside the chunk buffer past 2**28 rows,2026-12-22T01:56:03Z,2026-12-22T22:27:55Z,2026-12-26
+pandas-dev/pandas,73174,https://github.com/pandas-dev/pandas/pull/73174,BUG: ujson decoder released a non-string object key twice,2026-12-22T00:53:15Z,2026-12-22T16:55:18Z,2026-12-26
+pandas-dev/pandas,73173,https://github.com/pandas-dev/pandas/pull/73173,PERF: `read_csv` with many duplicate column labels,2026-12-22T00:45:27Z,2026-12-22T16:53:23Z,2026-12-26
+pandas-dev/pandas,73172,https://github.com/pandas-dev/pandas/pull/73172,BUG: `get_schema` did not quote the primary key constraint name for sqlite3 connections,2026-12-22T00:27:50Z,2026-12-22T16:51:36Z,2026-12-26
+pandas-dev/pandas,73170,https://github.com/pandas-dev/pandas/pull/73170,BLD: Prefer 'python' over 'python3' in find_program for meson 1.13,2026-12-21T19:09:11Z,2026-12-21T19:54:30Z,2026-12-26
+pandas-dev/pandas,73169,https://github.com/pandas-dev/pandas/pull/73169,BUG: Index.drop and MultiIndex.drop accept invalid errors values,2026-12-21T17:04:02Z,2026-12-21T22:44:27Z,2026-12-26
+pandas-dev/pandas,73167,https://github.com/pandas-dev/pandas/pull/73167,DOC: fix broken links in blog posts (GH#70086),2026-12-21T16:02:54Z,2026-12-21T22:48:14Z,2026-12-26
+pandas-dev/pandas,73154,https://github.com/pandas-dev/pandas/pull/73154,CI: Update pixi.lock,2026-12-20T04:16:22Z,2026-12-21T21:51:26Z,2026-12-26
+pandas-dev/pandas,73137,https://github.com/pandas-dev/pandas/pull/73137,[backport 3.1.x] BUG: fix NumPy reductions on PyArrow-backed arrays (GH#72932) (#73099),2026-12-18T15:39:49Z,2026-12-18T20:40:12Z,2026-12-26
+pandas-dev/pandas,73135,https://github.com/pandas-dev/pandas/pull/73135,[backport 3.1.x] BUG: to_json raising for pyarrow date32/date64 with epoch format (#72655),2026-12-18T14:24:07Z,2026-12-18T17:05:12Z,2026-12-26
+pandas-dev/pandas,73133,https://github.com/pandas-dev/pandas/pull/73133,[backport 3.1.x] BUG: support builtin frozendict in DataFrame construction (#71959),2026-12-18T14:03:41Z,2026-12-18T15:41:41Z,2026-12-26
+pandas-dev/pandas,73132,https://github.com/pandas-dev/pandas/pull/73132,[backport 3.1.x] BUG: to_sql timedelta warning names the unit the integers are written in (#72006),2026-12-18T13:59:04Z,2026-12-18T15:41:57Z,2026-12-26
+pandas-dev/pandas,73121,https://github.com/pandas-dev/pandas/pull/73121,Backport PR #72097 on branch 3.1.x (REGR: Series.map with a defaultdict not matching pd.NA to a np.nan key),2026-12-17T16:48:32Z,2026-12-18T13:46:29Z,2026-12-26
+pandas-dev/pandas,73114,https://github.com/pandas-dev/pandas/pull/73114,BUG: Series.unstack with a tuple level name returns MultiIndex columns,2026-12-17T00:56:10Z,2026-12-17T23:54:39Z,2026-12-26
+pandas-dev/pandas,73113,https://github.com/pandas-dev/pandas/pull/73113,DEPR: verbose keyword in read_excel,2026-12-16T22:09:44Z,2026-12-19T15:11:22Z,2026-12-26
+pandas-dev/pandas,73109,https://github.com/pandas-dev/pandas/pull/73109,DOC: Slim the README,2026-12-16T19:45:17Z,2026-12-16T20:26:33Z,2026-12-26
+pandas-dev/pandas,73107,https://github.com/pandas-dev/pandas/pull/73107,BUG: DataFrame(dict) not copying object str arrays inferred as python str,2026-12-16T17:00:59Z,2026-12-25T16:31:45Z,2026-12-26
+pandas-dev/pandas,73106,https://github.com/pandas-dev/pandas/pull/73106,Backport PR #72632 on branch 3.1.x (REGR: DataFrame.loc dropping list-like values on a frame with no columns),2026-12-16T15:42:33Z,2026-12-16T16:52:14Z,2026-12-26
+pandas-dev/pandas,73103,https://github.com/pandas-dev/pandas/pull/73103,Bump astral-sh/setup-uv from 10.4.1 to 10.4.2,2026-12-16T08:13:42Z,2026-12-16T17:11:50Z,2026-12-26
+pandas-dev/pandas,73102,https://github.com/pandas-dev/pandas/pull/73102,BUG: apply convert_css to header and index cells in Styler.to_latex longtable,2026-12-16T05:58:28Z,2026-12-16T23:21:35Z,2026-12-26
+pandas-dev/pandas,73099,https://github.com/pandas-dev/pandas/pull/73099,BUG: fix NumPy reductions on PyArrow-backed arrays (GH#72932),2026-12-16T03:56:28Z,2026-12-17T16:38:32Z,2026-12-26
+pandas-dev/pandas,73097,https://github.com/pandas-dev/pandas/pull/73097,BUG: Clearer error from Series.unstack when unstacking all levels,2026-12-15T22:13:09Z,2026-12-16T02:11:13Z,2026-12-26
+pandas-dev/pandas,73095,https://github.com/pandas-dev/pandas/pull/73095,Backport PR #72636 on branch 3.1.x (BUG: StringArray.isna raising on None with na_value=np.nan),2026-12-15T19:25:37Z,2026-12-15T21:57:24Z,2026-12-26
+pandas-dev/pandas,73086,https://github.com/pandas-dev/pandas/pull/73086,CI: Speed up slow unit tests,2026-12-15T02:42:04Z,2026-12-15T19:43:49Z,2026-12-26
+pandas-dev/pandas,73084,https://github.com/pandas-dev/pandas/pull/73084,TST: DRY+fix the handling of expected HTTPErrors,2026-12-15T00:41:07Z,2026-12-15T21:39:38Z,2026-12-26
+pandas-dev/pandas,73081,https://github.com/pandas-dev/pandas/pull/73081,CI: Only capture code coverage for jobs uploading to CodeCov,2026-12-14T23:47:58Z,2026-12-15T17:58:16Z,2026-12-26
+pandas-dev/pandas,73072,https://github.com/pandas-dev/pandas/pull/73072,DOC: fix single-page builds of notebooks,2026-12-14T20:59:11Z,2026-12-16T17:44:36Z,2026-12-26
+pandas-dev/pandas,73071,https://github.com/pandas-dev/pandas/pull/73071,DOC: simplify `:ref:`s,2026-12-14T19:56:40Z,2026-12-17T16:25:40Z,2026-12-26
+pandas-dev/pandas,73069,https://github.com/pandas-dev/pandas/pull/73069,DOC: remove the unused PDF (LaTeX) build of the documentation,2026-12-14T18:39:16Z,2026-12-14T18:54:45Z,2026-12-26
+pandas-dev/pandas,73051,https://github.com/pandas-dev/pandas/pull/73051,BLD: Remove unused copy of __init__.py into the build directory,2026-12-13T15:13:36Z,2026-12-13T18:06:34Z,2026-12-26
+pandas-dev/pandas,73028,https://github.com/pandas-dev/pandas/pull/73028,CLN: use Series wording for out-of-bounds Index.take,2026-12-12T23:58:50Z,2026-12-15T21:58:55Z,2026-12-26
+pandas-dev/pandas,73027,https://github.com/pandas-dev/pandas/pull/73027,BUG: arrow-backed Series.dt exposing datetime attributes on durations and vice versa,2026-12-12T23:58:40Z,2026-12-24T18:49:16Z,2026-12-26
+pandas-dev/pandas,73025,https://github.com/pandas-dev/pandas/pull/73025,BUG: raise for non-bool regex in Series.str.contains/replace/split,2026-12-12T23:57:27Z,2026-12-15T22:00:32Z,2026-12-26
+pandas-dev/pandas,73024,https://github.com/pandas-dev/pandas/pull/73024,BUG: remove stray *args/**kwargs from Rolling.max,2026-12-12T23:55:31Z,2026-12-16T17:34:31Z,2026-12-26
+pandas-dev/pandas,73022,https://github.com/pandas-dev/pandas/pull/73022,BUG: Index.sort_values ignoring a list passed as ascending,2026-12-12T23:53:52Z,2026-12-24T18:47:08Z,2026-12-26
+pandas-dev/pandas,73017,https://github.com/pandas-dev/pandas/pull/73017,"TYP: fix Index.intersection sort, MultiIndex.from_* names, EWM engine annotations",2026-12-12T23:49:30Z,2026-12-16T16:18:22Z,2026-12-26
+pandas-dev/pandas,73014,https://github.com/pandas-dev/pandas/pull/73014,CLN: default axis=0 in Series.sum/prod/std/var/sem,2026-12-12T23:45:40Z,2026-12-14T17:05:59Z,2026-12-26
+pandas-dev/pandas,73012,https://github.com/pandas-dev/pandas/pull/73012,DOC: cross-reference plot(kind=)/plot.<kind>() and inline regex flags,2026-12-12T23:43:24Z,2026-12-14T17:07:29Z,2026-12-26
+pandas-dev/pandas,73001,https://github.com/pandas-dev/pandas/pull/73001,CI: Restrict pyarrow-nightly pixi environment to linux-64,2026-12-12T22:59:21Z,2026-12-14T16:58:17Z,2026-12-26
+pandas-dev/pandas,72994,https://github.com/pandas-dev/pandas/pull/72994,"DEPR: positional option arguments in read_sql, read_sql_query, read_sql_table, read_parquet, read_pickle",2026-12-12T16:24:17Z,2026-12-25T16:30:17Z,2026-12-26
+pandas-dev/pandas,72991,https://github.com/pandas-dev/pandas/pull/72991,DEPR: positional option arguments in Series/DataFrame/Index methods,2026-12-12T16:13:23Z,2026-12-17T22:09:11Z,2026-12-26
+pandas-dev/pandas,72987,https://github.com/pandas-dev/pandas/pull/72987,"BUG: NumpyExtensionArray with integer, boolean, string or bytes dtype reports it can hold NA",2026-12-12T15:25:54Z,2026-12-15T17:06:38Z,2026-12-26
+pandas-dev/pandas,72979,https://github.com/pandas-dev/pandas/pull/72979,BUG : raise ValueError for invalid how in Series.dropna (GH#72530),2026-12-12T08:33:26Z,2026-12-12T23:33:36Z,2026-12-26
+pandas-dev/pandas,72975,https://github.com/pandas-dev/pandas/pull/72975,DEPR: Tick division by a numeric array returning timedelta64 (GH#40461),2026-12-12T02:17:50Z,2026-12-21T17:05:49Z,2026-12-26
+pandas-dev/pandas,72971,https://github.com/pandas-dev/pandas/pull/72971,DOC: Correct sort criteria of sort whatsnew script,2026-12-11T21:32:51Z,2026-12-12T18:58:27Z,2026-12-26
+pandas-dev/pandas,72968,https://github.com/pandas-dev/pandas/pull/72968,Backport PR #72633 on branch 3.1.x (REGR: Series.map with nullable int NA and a uint-indexed mapper),2026-12-11T16:05:04Z,2026-12-11T17:51:07Z,2026-12-26
+pandas-dev/pandas,72967,https://github.com/pandas-dev/pandas/pull/72967,STY: Enable ruff rule UP047 (non-pep695-generic-function),2026-12-11T15:12:35Z,2026-12-11T19:34:45Z,2026-12-26
+pandas-dev/pandas,72948,https://github.com/pandas-dev/pandas/pull/72948,CLN: enable ruff rule B028 in tests,2026-12-10T15:16:52Z,2026-12-10T18:18:33Z,2026-12-26
+pandas-dev/pandas,72947,https://github.com/pandas-dev/pandas/pull/72947,DOC: fix remaining broken links in source files (GH#70086),2026-12-10T13:47:46Z,2026-12-11T22:39:42Z,2026-12-26
+pandas-dev/pandas,72942,https://github.com/pandas-dev/pandas/pull/72942,BUG: DateOffset.is_*_start/end(None) segfaults,2026-12-10T08:08:00Z,2026-12-10T18:11:18Z,2026-12-26
+pandas-dev/pandas,72941,https://github.com/pandas-dev/pandas/pull/72941,PERF: Avoid sorting in DataFrame.unstack and Series.unstack,2026-12-10T02:40:29Z,2026-12-15T17:07:24Z,2026-12-26
+pandas-dev/pandas,72938,https://github.com/pandas-dev/pandas/pull/72938,CHORE/DOC: Use Rediraffe for redirects,2026-12-09T19:36:35Z,2026-12-11T18:23:15Z,2026-12-26
+pandas-dev/pandas,72933,https://github.com/pandas-dev/pandas/pull/72933,DOC: link the cheat sheet from the documentation home page,2026-12-09T14:31:09Z,2026-12-15T17:08:28Z,2026-12-26
+pandas-dev/pandas,72931,https://github.com/pandas-dev/pandas/pull/72931,DOC: Make tutorials/guides plain language,2026-12-09T09:11:18Z,2026-12-16T17:35:37Z,2026-12-26
+pandas-dev/pandas,72930,https://github.com/pandas-dev/pandas/pull/72930,Bump astral-sh/setup-uv from 10.4.0 to 10.4.1,2026-12-09T08:13:41Z,2026-12-09T16:18:09Z,2026-12-26
+pandas-dev/pandas,72928,https://github.com/pandas-dev/pandas/pull/72928,DOC: clarify link purpose per WCAG 2.4.4,2026-12-09T07:32:07Z,2026-12-09T18:52:44Z,2026-12-26
+pandas-dev/pandas,72926,https://github.com/pandas-dev/pandas/pull/72926,CHORE/DOC: use Sphinx references for links,2026-12-09T06:47:13Z,2026-12-09T17:20:55Z,2026-12-26
+pandas-dev/pandas,72921,https://github.com/pandas-dev/pandas/pull/72921,WEB/DOC: remove previous versions sidebar section,2026-12-09T04:39:51Z,2026-12-09T17:19:20Z,2026-12-26
+pandas-dev/pandas,72920,https://github.com/pandas-dev/pandas/pull/72920,BUG/DOC: preserve UTC in RSS publication dates,2026-12-09T04:31:30Z,2026-12-12T19:03:10Z,2026-12-26
+pandas-dev/pandas,72919,https://github.com/pandas-dev/pandas/pull/72919,DOC: improve image alt text,2026-12-09T04:27:46Z,2026-12-09T18:51:20Z,2026-12-26
+pandas-dev/pandas,72917,https://github.com/pandas-dev/pandas/pull/72917,CHORE/DOC: Consolidate website images under _static/,2026-12-09T03:56:21Z,2026-12-09T17:15:36Z,2026-12-26
+pandas-dev/pandas,72914,https://github.com/pandas-dev/pandas/pull/72914,DEPS: Bump pydata-sphinx-theme to 0.25.0,2026-12-09T02:30:09Z,2026-12-09T17:13:34Z,2026-12-26
+pandas-dev/pandas,72912,https://github.com/pandas-dev/pandas/pull/72912,TST: Used fixed list of test cases for test_setitem_with_ea_name,2026-12-08T22:47:17Z,2026-12-10T18:12:40Z,2026-12-26
+pandas-dev/pandas,72911,https://github.com/pandas-dev/pandas/pull/72911,PERF: vectorize WeekOfMonth and LastWeekOfMonth on arrays,2026-12-08T22:40:52Z,2026-12-17T02:09:05Z,2026-12-26
+pandas-dev/pandas,72906,https://github.com/pandas-dev/pandas/pull/72906,BUG: DataFrame.clip with 0-d ndarray bound,2026-12-08T17:26:04Z,2026-12-08T18:35:51Z,2026-12-26
+pandas-dev/pandas,72896,https://github.com/pandas-dev/pandas/pull/72896,BUG: sub-microsecond offset in business day offsets,2026-12-07T22:34:16Z,2026-12-16T22:56:38Z,2026-12-26
+pandas-dev/pandas,72895,https://github.com/pandas-dev/pandas/pull/72895,PERF: cast Arrow timestamps to strings in Arrow,2026-12-07T21:32:26Z,2026-12-08T17:15:18Z,2026-12-26
+pandas-dev/pandas,72891,https://github.com/pandas-dev/pandas/pull/72891,PERF: compute Arrow Series.dt properties once,2026-12-07T17:53:17Z,2026-12-08T19:45:44Z,2026-12-26
+pandas-dev/pandas,72890,https://github.com/pandas-dev/pandas/pull/72890,[pre-commit.ci] pre-commit autoupdate,2026-12-07T16:35:07Z,2026-12-07T17:58:05Z,2026-12-26
+pandas-dev/pandas,72889,https://github.com/pandas-dev/pandas/pull/72889,"Backport PR #72631 on branch 3.1.x (BUG: month_name/day_name raising under mode.string_storage=""python"")",2026-12-07T15:51:24Z,2026-12-07T17:58:54Z,2026-12-26
+pandas-dev/pandas,72876,https://github.com/pandas-dev/pandas/pull/72876,BUG: reject invalid orient in read_json,2026-12-07T00:59:52Z,2026-12-07T02:07:37Z,2026-12-26
+pandas-dev/pandas,72869,https://github.com/pandas-dev/pandas/pull/72869,API: Require data in Index constructor signatures,2026-12-06T21:26:58Z,2026-12-07T03:20:52Z,2026-12-26
+pandas-dev/pandas,72669,https://github.com/pandas-dev/pandas/pull/72669,BUG validate keep values in Index and MultiIndex duplicate methods,2026-12-06T06:27:29Z,2026-12-19T15:24:28Z,2026-12-26
+pandas-dev/pandas,72665,https://github.com/pandas-dev/pandas/pull/72665,CI: Update pixi.lock,2026-12-06T04:17:49Z,2026-12-06T19:36:08Z,2026-12-26
+pandas-dev/pandas,72664,https://github.com/pandas-dev/pandas/pull/72664,TST: cover bool-dtype operand in object NA logical op commutativity test,2026-12-06T02:45:06Z,2026-12-07T21:26:46Z,2026-12-26
+pandas-dev/pandas,72663,https://github.com/pandas-dev/pandas/pull/72663,REF: Remove some reference cycles in pandas source and tests,2026-12-06T00:55:10Z,2026-12-07T19:43:05Z,2026-12-26
+pandas-dev/pandas,72662,https://github.com/pandas-dev/pandas/pull/72662,CI: Bump Python versions for some workflows,2026-12-05T23:40:39Z,2026-12-10T00:50:26Z,2026-12-26
+pandas-dev/pandas,72661,https://github.com/pandas-dev/pandas/pull/72661,CI: Bump Github runner image labels,2026-12-05T22:57:12Z,2026-12-14T19:53:15Z,2026-12-26
+pandas-dev/pandas,72658,https://github.com/pandas-dev/pandas/pull/72658,TST Fix ODS time fixture values,2026-12-05T20:50:45Z,2026-12-07T02:15:30Z,2026-12-26
+pandas-dev/pandas,72657,https://github.com/pandas-dev/pandas/pull/72657,BUG: Raise ValueError for >=3D ndarray in DataFrame.__setitem__ (GH#5…,2026-12-05T19:20:56Z,2026-12-07T19:39:08Z,2026-12-26
+pandas-dev/pandas,72656,https://github.com/pandas-dev/pandas/pull/72656,DOC: clarify accepted input types in pd.unique docstring,2026-12-05T18:36:22Z,2026-12-07T19:36:57Z,2026-12-26
+pandas-dev/pandas,72655,https://github.com/pandas-dev/pandas/pull/72655,BUG: to_json raising for pyarrow date32/date64 with epoch format,2026-12-05T16:08:07Z,2026-12-08T03:29:12Z,2026-12-26
+pandas-dev/pandas,72651,https://github.com/pandas-dev/pandas/pull/72651,BUG: Fix merged cell spans when writing MultiIndex to ODS (GH#49779),2026-12-05T10:14:51Z,2026-12-07T19:41:31Z,2026-12-26
+pandas-dev/pandas,72650,https://github.com/pandas-dev/pandas/pull/72650,FIX: duplicate indices in sparse series from coo matrix,2026-12-05T08:38:22Z,2026-12-11T20:07:19Z,2026-12-26
+pandas-dev/pandas,72642,https://github.com/pandas-dev/pandas/pull/72642,REF: Use unsigned take_2d_multi variants in take.py ,2026-12-04T22:33:12Z,2026-12-07T21:31:26Z,2026-12-26
+pandas-dev/pandas,72641,https://github.com/pandas-dev/pandas/pull/72641,CLN: Remove unused StringVector,2026-12-04T22:30:35Z,2026-12-05T01:22:24Z,2026-12-26
+pandas-dev/pandas,72640,https://github.com/pandas-dev/pandas/pull/72640,PERF: DataFrame.stack via a single take,2026-12-04T21:48:50Z,2026-12-13T15:15:45Z,2026-12-26
+pandas-dev/pandas,72639,https://github.com/pandas-dev/pandas/pull/72639,BUG: MultiIndex.remove_unused_levels reordering level values,2026-12-04T20:59:51Z,2026-12-09T16:59:10Z,2026-12-26
+pandas-dev/pandas,72638,https://github.com/pandas-dev/pandas/pull/72638,TST: fix false leak in JSON test under branch coverage,2026-12-04T20:16:04Z,2026-12-04T23:27:02Z,2026-12-26
+pandas-dev/pandas,72636,https://github.com/pandas-dev/pandas/pull/72636,BUG: StringArray.isna raising on None with na_value=np.nan,2026-12-04T19:06:56Z,2026-12-15T19:11:10Z,2026-12-26
+pytest-dev/pytest,15720,https://github.com/pytest-dev/pytest/pull/15720,[PR #15698/b02ee693 backport][9.2.x] ci: test against pluggy main on Python 3.11,2026-12-23T17:59:35Z,2026-12-23T18:13:07Z,2026-12-26
+pytest-dev/pytest,15716,https://github.com/pytest-dev/pytest/pull/15716,[PR #14717/0c96a297 backport][9.2.x] assertion: fix crash explaining dict.items() comparisons with unhashable values,2026-12-22T22:00:07Z,2026-12-23T18:37:39Z,2026-12-26
+pytest-dev/pytest,15707,https://github.com/pytest-dev/pytest/pull/15707,Show source line for exceptions in later match cases,2026-12-22T17:02:21Z,2026-12-22T20:14:34Z,2026-12-26
+pytest-dev/pytest,15699,https://github.com/pytest-dev/pytest/pull/15699,"tmpdir: remove read-only content with the ""failed"" retention policy",2026-12-22T10:55:34Z,2026-12-23T18:31:15Z,2026-12-26
+pytest-dev/pytest,15698,https://github.com/pytest-dev/pytest/pull/15698,ci: test against pluggy main on Python 3.11,2026-12-22T10:20:48Z,2026-12-22T10:51:09Z,2026-12-26
+pytest-dev/pytest,15697,https://github.com/pytest-dev/pytest/pull/15697,Fix the messages raised by pylint 4.2.1,2026-12-22T07:14:41Z,2026-12-22T07:41:59Z,2026-12-26
+pytest-dev/pytest,15696,https://github.com/pytest-dev/pytest/pull/15696,Capture parametrized fixture finalizer output with its test,2026-12-22T05:15:45Z,2026-12-24T05:59:08Z,2026-12-26
+pytest-dev/pytest,15693,https://github.com/pytest-dev/pytest/pull/15693,[PR #15404/0a323d2d backport][9.2.x] fix: resolve cache_dir and guard --cache-clear,2026-12-22T00:26:41Z,2026-12-22T06:04:52Z,2026-12-26
+pytest-dev/pytest,15689,https://github.com/pytest-dev/pytest/pull/15689,[PR #15414/aca0a38b backport][9.2.x] fix: sort --fixtures output by display columns only,2026-12-21T22:52:31Z,2026-12-22T00:13:57Z,2026-12-26
+pytest-dev/pytest,15688,https://github.com/pytest-dev/pytest/pull/15688,[pre-commit.ci] pre-commit autoupdate,2026-12-21T22:41:34Z,2026-12-21T23:33:12Z,2026-12-26
+pytest-dev/pytest,15685,https://github.com/pytest-dev/pytest/pull/15685,Report invalid minversion and verbosity_assertions at startup,2026-12-21T17:17:44Z,2026-12-21T17:48:26Z,2026-12-26
+pytest-dev/pytest,15676,https://github.com/pytest-dev/pytest/pull/15676,test: guard against shared Warning instances in _pytest.deprecated,2026-12-20T21:20:32Z,2026-12-21T17:46:58Z,2026-12-26
+pytest-dev/pytest,15668,https://github.com/pytest-dev/pytest/pull/15668,[PR #15667/eb4ba9cd backport][9.2.x] [automated] Update plugin list,2026-12-20T05:55:09Z,2026-12-20T06:13:47Z,2026-12-26
+pytest-dev/pytest,15667,https://github.com/pytest-dev/pytest/pull/15667,[automated] Update plugin list,2026-12-20T00:22:45Z,2026-12-20T05:54:55Z,2026-12-26
+pytest-dev/pytest,15665,https://github.com/pytest-dev/pytest/pull/15665,Keep equal fixture parameters of different types separate in the cache,2026-12-19T17:47:34Z,2026-12-25T15:34:56Z,2026-12-26
+pytest-dev/pytest,15662,https://github.com/pytest-dev/pytest/pull/15662,[PR #15622/45dea6ca backport][9.2.x] Warn about always-true tuple assertions when loading cached bytecode,2026-12-19T15:06:36Z,2026-12-19T15:25:22Z,2026-12-26
+pytest-dev/pytest,15660,https://github.com/pytest-dev/pytest/pull/15660,Warn when --doctest-modules shadows a parent namespace directory,2026-12-19T13:59:10Z,2026-12-20T21:34:00Z,2026-12-26
+pytest-dev/pytest,15654,https://github.com/pytest-dev/pytest/pull/15654,docs: add Windows PowerShell venv activation to Good Integration Prac…,2026-12-18T13:47:55Z,2026-12-19T07:52:27Z,2026-12-26
+pytest-dev/pytest,15653,https://github.com/pytest-dev/pytest/pull/15653,approx: treat bool actual values as unequal to numbers,2026-12-18T10:45:57Z,2026-12-22T11:34:31Z,2026-12-26
+pytest-dev/pytest,15647,https://github.com/pytest-dev/pytest/pull/15647,doc: fix the src-layout blog link,2026-12-17T16:38:59Z,2026-12-18T10:55:37Z,2026-12-26
+pytest-dev/pytest,15646,https://github.com/pytest-dev/pytest/pull/15646,Add agentest-ai to the plugin list,2026-12-17T14:35:21Z,2026-12-17T18:48:22Z,2026-12-26
+pytest-dev/pytest,15643,https://github.com/pytest-dev/pytest/pull/15643,"Python 3.16 support (?? assertion rewriting, AnyStr, CI job)",2026-12-16T21:28:05Z,2026-12-20T09:24:09Z,2026-12-26
+pytest-dev/pytest,15640,https://github.com/pytest-dev/pytest/pull/15640,Add agentprobe-toolkit to the plugin list,2026-12-16T14:41:21Z,2026-12-17T10:57:24Z,2026-12-26
+pytest-dev/pytest,15637,https://github.com/pytest-dev/pytest/pull/15637,Report invalid numeric ini values as usage errors,2026-12-16T11:00:30Z,2026-12-21T08:35:35Z,2026-12-26
+pytest-dev/pytest,15633,https://github.com/pytest-dev/pytest/pull/15633,[PR #15409/e550ae40 backport][9.2.x] terminal: index teardown reports once per summary,2026-12-15T19:10:02Z,2026-12-22T09:19:40Z,2026-12-26
+pytest-dev/pytest,15634,https://github.com/pytest-dev/pytest/pull/15634,[PR #15458/92a58b06 backport][9.2.x] Fix two races between cleanups of the same temporary root,2026-12-15T19:10:02Z,2026-12-20T12:22:40Z,2026-12-26
+pytest-dev/pytest,15631,https://github.com/pytest-dev/pytest/pull/15631,[PR #15607/c426ed02 backport][9.2.x] Fix absolute-only pytest.approx comparisons for large Python integers,2026-12-15T19:10:00Z,2026-12-22T09:19:11Z,2026-12-26
+pytest-dev/pytest,15632,https://github.com/pytest-dev/pytest/pull/15632,[PR #15454/83fd69e1 backport][9.2.x] junitxml: use forward slashes in the testcase file attribute,2026-12-15T19:10:00Z,2026-12-19T11:49:44Z,2026-12-26
+pytest-dev/pytest,15630,https://github.com/pytest-dev/pytest/pull/15630,[PR #15238/e3ad0868 backport][9.2.x] Fix concurrent logger registration during capture,2026-12-15T19:09:51Z,2026-12-20T12:23:15Z,2026-12-26
+pytest-dev/pytest,15629,https://github.com/pytest-dev/pytest/pull/15629,[PR #15174/67b5a463 backport][9.2.x] Fix: tolerate a concurrent removal of a dead symlink at session finish,2026-12-15T19:09:45Z,2026-12-20T12:23:55Z,2026-12-26
+pytest-dev/pytest,15628,https://github.com/pytest-dev/pytest/pull/15628,[PR #15361/1b6f4419 backport][9.2.x] Fix IndexError in Collector.repr_failure for CollectError without args,2026-12-15T19:09:38Z,2026-12-19T11:50:24Z,2026-12-26
+pytest-dev/pytest,15626,https://github.com/pytest-dev/pytest/pull/15626,docs: add Windows PowerShell venv activation to Get Started,2026-12-15T16:18:31Z,2026-12-15T17:32:53Z,2026-12-26
+pytest-dev/pytest,15622,https://github.com/pytest-dev/pytest/pull/15622,Warn about always-true tuple assertions when loading cached bytecode,2026-12-15T06:34:38Z,2026-12-19T15:06:21Z,2026-12-26
+pytest-dev/pytest,15620,https://github.com/pytest-dev/pytest/pull/15620,[pre-commit.ci] pre-commit autoupdate,2026-12-14T22:18:32Z,2026-12-15T07:26:20Z,2026-12-26
+pytest-dev/pytest,15619,https://github.com/pytest-dev/pytest/pull/15619,Skip fixture reordering work for unused scopes,2026-12-14T17:14:28Z,2026-12-22T10:33:30Z,2026-12-26
+pytest-dev/pytest,15618,https://github.com/pytest-dev/pytest/pull/15618,Accept strings in the `LocalPath.join` annotation,2026-12-14T17:03:16Z,2026-12-16T09:09:59Z,2026-12-26
+pytest-dev/pytest,15613,https://github.com/pytest-dev/pytest/pull/15613,Stop parametrized exception instances from keeping test frames alive,2026-12-13T09:01:57Z,2026-12-21T17:45:50Z,2026-12-26
+pytest-dev/pytest,15612,https://github.com/pytest-dev/pytest/pull/15612,[PR #15611/25a8658c backport][9.2.x] [automated] Update plugin list,2026-12-13T07:20:01Z,2026-12-13T08:06:26Z,2026-12-26
+pytest-dev/pytest,15611,https://github.com/pytest-dev/pytest/pull/15611,[automated] Update plugin list,2026-12-13T00:31:08Z,2026-12-13T07:19:46Z,2026-12-26
+pytest-dev/pytest,15607,https://github.com/pytest-dev/pytest/pull/15607,Fix absolute-only pytest.approx comparisons for large Python integers,2026-12-12T18:52:58Z,2026-12-15T17:45:11Z,2026-12-26
+pytest-dev/pytest,15602,https://github.com/pytest-dev/pytest/pull/15602,[PR #15600/31c93e40 backport][9.2.x] Remove Tidelift from the documentation and funding,2026-12-12T13:28:58Z,2026-12-12T16:32:53Z,2026-12-26
+pytest-dev/pytest,15600,https://github.com/pytest-dev/pytest/pull/15600,Remove Tidelift from the documentation and funding,2026-12-12T10:19:09Z,2026-12-12T13:28:44Z,2026-12-26
+pytest-dev/pytest,15598,https://github.com/pytest-dev/pytest/pull/15598,build(deps): Bump django from 6.1.3 to 6.1.4 in /testing/plugins_integration in the pip group across 1 directory,2026-12-12T03:02:07Z,2026-12-19T06:17:54Z,2026-12-26
+pytest-dev/pytest,15590,https://github.com/pytest-dev/pytest/pull/15590,Set UTF-8 mode for pytester subprocesses,2026-12-10T23:32:19Z,2026-12-21T16:51:19Z,2026-12-26
+pytest-dev/pytest,15585,https://github.com/pytest-dev/pytest/pull/15585,Accept pytrace parameter when calling pytest.xfail,2026-12-10T18:57:28Z,2026-12-15T21:12:31Z,2026-12-26
+pytest-dev/pytest,15572,https://github.com/pytest-dev/pytest/pull/15572,raises: reject regex escapes and trailing \ in literal match diffs,2026-12-09T14:11:30Z,2026-12-22T12:56:37Z,2026-12-26
+pytest-dev/pytest,15571,https://github.com/pytest-dev/pytest/pull/15571,Do not drill into fields when comparing dataclass/attrs classes,2026-12-09T08:25:11Z,2026-12-09T20:13:23Z,2026-12-26
+pytest-dev/pytest,15569,https://github.com/pytest-dev/pytest/pull/15569,Keep user site importable when HOME is redirected,2026-12-09T04:47:10Z,2026-12-21T16:56:04Z,2026-12-26
+pytest-dev/pytest,15567,https://github.com/pytest-dev/pytest/pull/15567,Restore path fragments in pytest -k expressions,2026-12-08T19:33:28Z,2026-12-17T06:45:28Z,2026-12-26
+pytest-dev/pytest,15566,https://github.com/pytest-dev/pytest/pull/15566,Fix INI_STRING_TYPE_NON_STR_VALUE reusing a shared warning instance,2026-12-08T14:44:58Z,2026-12-20T19:18:04Z,2026-12-26
+pytest-dev/pytest,15559,https://github.com/pytest-dev/pytest/pull/15559,Count failed subtests separately in the terminal summary,2026-12-07T19:29:51Z,2026-12-22T12:00:34Z,2026-12-26
+pytest-dev/pytest,15558,https://github.com/pytest-dev/pytest/pull/15558,Docs: show how to pass argument files in PowerShell,2026-12-07T18:14:48Z,2026-12-20T13:19:14Z,2026-12-26
+pytest-dev/pytest,15545,https://github.com/pytest-dev/pytest/pull/15545,[PR #15544/26a3e489 backport][9.2.x] [automated] Update plugin list,2026-12-06T06:40:31Z,2026-12-06T07:03:02Z,2026-12-26
+pytest-dev/pytest,15544,https://github.com/pytest-dev/pytest/pull/15544,[automated] Update plugin list,2026-12-06T00:26:32Z,2026-12-06T06:40:17Z,2026-12-26
+pytest-dev/pytest,15540,https://github.com/pytest-dev/pytest/pull/15540,Mark autouse fixtures with [autouse] in --setup-show and --fixtures-per-test,2026-12-05T15:16:22Z,2026-12-22T10:39:33Z,2026-12-26
+pytest-dev/pytest,15539,https://github.com/pytest-dev/pytest/pull/15539,Explain why OutcomeException derives from BaseException,2026-12-05T11:52:03Z,2026-12-05T15:10:21Z,2026-12-26
+pytest-dev/pytest,15527,https://github.com/pytest-dev/pytest/pull/15527,Send one continue command per debugger prompt,2026-12-03T06:46:10Z,2026-12-22T18:51:43Z,2026-12-26
+pytest-dev/pytest,15522,https://github.com/pytest-dev/pytest/pull/15522,Hide progress output when running with -qq,2026-12-02T14:36:47Z,2026-12-22T11:26:58Z,2026-12-26
+pytest-dev/pytest,15515,https://github.com/pytest-dev/pytest/pull/15515,Fix missing operand explanations in comparison diffs,2026-11-30T22:27:53Z,2026-12-22T21:54:28Z,2026-12-26
+pytest-dev/pytest,15514,https://github.com/pytest-dev/pytest/pull/15514,[pre-commit.ci] pre-commit autoupdate,2026-11-30T21:32:32Z,2026-11-30T22:58:13Z,2026-12-26
+pytest-dev/pytest,15502,https://github.com/pytest-dev/pytest/pull/15502,Mark multi-line expressions with carets in tracebacks,2026-11-29T19:44:17Z,2026-12-23T18:31:40Z,2026-12-26
+pytest-dev/pytest,15498,https://github.com/pytest-dev/pytest/pull/15498,[PR #15495/c9681d29 backport][9.2.x] [automated] Update plugin list,2026-11-29T06:49:37Z,2026-11-29T07:06:11Z,2026-12-26
+pytest-dev/pytest,15497,https://github.com/pytest-dev/pytest/pull/15497,Do not share --basetemp between tests in Pytester.runpytest,2026-11-29T06:32:03Z,2026-11-29T13:51:24Z,2026-12-26
+pytest-dev/pytest,15496,https://github.com/pytest-dev/pytest/pull/15496,[PR #15486/c04305d8 backport][9.2.x] approx: don't require abs() for non-numeric values when rel is passed,2026-11-29T06:18:40Z,2026-11-29T08:09:16Z,2026-12-26
+pytest-dev/pytest,15495,https://github.com/pytest-dev/pytest/pull/15495,[automated] Update plugin list,2026-11-29T00:30:23Z,2026-11-29T06:49:21Z,2026-12-26
+pytest-dev/pytest,15492,https://github.com/pytest-dev/pytest/pull/15492,junitxml: make record_xml_attribute work with pytest-xdist,2026-11-28T18:17:55Z,2026-12-20T09:19:47Z,2026-12-26
+pytest-dev/pytest,15486,https://github.com/pytest-dev/pytest/pull/15486,approx: don't require abs() for non-numeric values when rel is passed,2026-11-28T13:15:22Z,2026-11-29T06:18:24Z,2026-12-26
+pytest-dev/pytest,15482,https://github.com/pytest-dev/pytest/pull/15482,Do not import conftest.py twice for paths differing only in case,2026-11-28T10:15:41Z,2026-11-28T16:44:54Z,2026-12-26
+pytest-dev/pytest,15476,https://github.com/pytest-dev/pytest/pull/15476,fix(rewrite): skip assertion rewriting in class bodies,2026-11-28T02:52:17Z,2026-11-29T14:26:37Z,2026-12-26
+pytest-dev/pytest,15474,https://github.com/pytest-dev/pytest/pull/15474,pytester: honor explicit env in popen(),2026-11-27T20:34:21Z,2026-12-23T17:50:45Z,2026-12-26
+pytest-dev/pytest,15468,https://github.com/pytest-dev/pytest/pull/15468,Restore logger state after --log-disable,2026-11-27T08:51:05Z,2026-11-27T17:44:06Z,2026-12-26
+pytest-dev/pytest,15458,https://github.com/pytest-dev/pytest/pull/15458,Fix two races between cleanups of the same temporary root,2026-11-25T15:22:36Z,2026-11-27T13:40:00Z,2026-12-26
+pytest-dev/pytest,15454,https://github.com/pytest-dev/pytest/pull/15454,junitxml: use forward slashes in the testcase file attribute,2026-11-25T03:02:39Z,2026-11-30T05:59:56Z,2026-12-26
+pytest-dev/pytest,15446,https://github.com/pytest-dev/pytest/pull/15446,Change the LLM policy to require attribution,2026-11-24T09:57:20Z,2026-11-27T01:05:55Z,2026-12-26
+pytest-dev/pytest,15441,https://github.com/pytest-dev/pytest/pull/15441,[pre-commit.ci] pre-commit autoupdate,2026-11-23T22:23:28Z,2026-11-24T06:14:52Z,2026-12-26
+pytest-dev/pytest,15439,https://github.com/pytest-dev/pytest/pull/15439,fixtures: finalize scope-widened function fixtures on dependency change,2026-11-23T16:34:56Z,2026-11-24T17:52:44Z,2026-12-26
+pytest-dev/pytest,15433,https://github.com/pytest-dev/pytest/pull/15433,"Warn when `monkeypatch.setenv(prepend=...)` hits a set but empty variable, add `empty=`",2026-11-22T22:03:27Z,2026-11-28T19:31:31Z,2026-12-26
+pytest-dev/pytest,15429,https://github.com/pytest-dev/pytest/pull/15429,[PR #15428/71892926 backport][9.2.x] [automated] Update plugin list,2026-11-22T08:04:41Z,2026-11-22T10:03:45Z,2026-12-26
+pytest-dev/pytest,15428,https://github.com/pytest-dev/pytest/pull/15428,[automated] Update plugin list,2026-11-22T00:26:58Z,2026-11-22T08:04:24Z,2026-12-26
+pytest-dev/pytest,15425,https://github.com/pytest-dev/pytest/pull/15425,Add syrupy to the plugin list,2026-11-21T16:51:13Z,2026-12-09T13:02:10Z,2026-12-26
+pytest-dev/pytest,15421,https://github.com/pytest-dev/pytest/pull/15421,build(deps): Bump the pip group across 1 directory with 4 updates,2026-11-21T03:03:01Z,2026-11-21T11:29:09Z,2026-12-26
+pytest-dev/pytest,15418,https://github.com/pytest-dev/pytest/pull/15418,Exclude patch.multiple keyword arguments from fixture requests,2026-11-19T18:30:51Z,2026-12-05T22:05:58Z,2026-12-26
+pytest-dev/pytest,15416,https://github.com/pytest-dev/pytest/pull/15416,Do not fail the session when a tmp_path symlink cannot be resolved,2026-11-19T09:22:37Z,2026-11-27T17:35:34Z,2026-12-26
+pytest-dev/pytest,15414,https://github.com/pytest-dev/pytest/pull/15414,fix: sort --fixtures output by display columns only,2026-11-18T07:46:41Z,2026-12-21T22:52:16Z,2026-12-26
+pytest-dev/pytest,15411,https://github.com/pytest-dev/pytest/pull/15411,Apply PYTEST_THEME via the 256/truecolor pygments formatter,2026-11-17T11:48:45Z,2026-11-25T07:45:59Z,2026-12-26
+pytest-dev/pytest,15409,https://github.com/pytest-dev/pytest/pull/15409,terminal: index teardown reports once per summary,2026-11-17T08:23:58Z,2026-11-19T07:19:42Z,2026-12-26
+pytest-dev/pytest,15408,https://github.com/pytest-dev/pytest/pull/15408,[pre-commit.ci] pre-commit autoupdate,2026-11-16T21:53:48Z,2026-11-17T02:57:04Z,2026-12-26
+pytest-dev/pytest,15404,https://github.com/pytest-dev/pytest/pull/15404,fix: resolve cache_dir and guard --cache-clear,2026-11-16T14:36:13Z,2026-12-22T00:26:25Z,2026-12-26
+pytest-dev/pytest,15403,https://github.com/pytest-dev/pytest/pull/15403,[9.2.x] Revert monkeypatch inherited-attribute undo change (#14969),2026-11-16T08:20:35Z,2026-12-05T13:16:30Z,2026-12-26
+pytest-dev/pytest,15399,https://github.com/pytest-dev/pytest/pull/15399,[PR #15342/50234b4e backport][9.2.x] Fix startup crash on Python 3.10.0 caused by missing NodeId cache,2026-11-15T14:12:08Z,2026-11-15T14:37:43Z,2026-12-26
+pytest-dev/pytest,15393,https://github.com/pytest-dev/pytest/pull/15393,Preserve readable line starts in assertion diffs,2026-11-15T00:21:25Z,2026-12-23T21:06:01Z,2026-12-26
+pytest-dev/pytest,15386,https://github.com/pytest-dev/pytest/pull/15386,build(deps): Bump peter-evans/create-pull-request from 8.1.1 to 8.1.3 in the github-actions group across 1 directory,2026-11-14T03:02:45Z,2026-11-28T13:13:21Z,2026-12-26
+pytest-dev/pytest,15375,https://github.com/pytest-dev/pytest/pull/15375,"[PR #15374/fc9a7ef6 backport][9.2.x] Store raw parametrize ids on a shared mark, not resolved ones",2026-11-11T12:00:53Z,2026-11-11T12:20:26Z,2026-12-26
+pytest-dev/pytest,15374,https://github.com/pytest-dev/pytest/pull/15374,"Store raw parametrize ids on a shared mark, not resolved ones",2026-11-11T11:39:09Z,2026-11-11T12:00:36Z,2026-12-26
+pytest-dev/pytest,15368,https://github.com/pytest-dev/pytest/pull/15368,Cleanup in the pylint configuration following the upgrade to pylint 4.1.3,2026-11-10T09:10:11Z,2026-11-27T20:56:58Z,2026-12-26
+pytest-dev/pytest,15367,https://github.com/pytest-dev/pytest/pull/15367,ENH: allow suspicious-looking reasons in skip when passed as keyword without warning,2026-11-10T07:53:04Z,2026-11-18T17:14:26Z,2026-12-26
+pytest-dev/pytest,15362,https://github.com/pytest-dev/pytest/pull/15362,[pre-commit.ci] pre-commit autoupdate,2026-11-09T21:50:39Z,2026-11-09T22:44:53Z,2026-12-26
+pytest-dev/pytest,15361,https://github.com/pytest-dev/pytest/pull/15361,Fix IndexError in Collector.repr_failure for CollectError without args,2026-11-09T06:56:54Z,2026-11-10T06:03:29Z,2026-12-26
+pytest-dev/pytest,15352,https://github.com/pytest-dev/pytest/pull/15352,[PR #15349/bc14038c backport][9.2.x] [automated] Update plugin list,2026-11-08T07:16:44Z,2026-11-08T07:46:53Z,2026-12-26
+pytest-dev/pytest,15349,https://github.com/pytest-dev/pytest/pull/15349,[automated] Update plugin list,2026-11-08T00:27:43Z,2026-11-08T07:16:29Z,2026-12-26
+sqlalchemy/sqlalchemy,13860,https://github.com/sqlalchemy/sqlalchemy/pull/13860,Add aiospanner to external dialects docs,2026-12-15T18:54:39Z,2026-12-15T19:59:36Z,2026-12-26
+sqlalchemy/sqlalchemy,13775,https://github.com/sqlalchemy/sqlalchemy/pull/13775,Add Opteryx to the external dialects documentation,2026-11-09T10:47:10Z,2026-11-10T19:32:53Z,2026-12-26
+sqlalchemy/sqlalchemy,13774,https://github.com/sqlalchemy/sqlalchemy/pull/13774,docs: remove duplicated words in FETCH docstring and association proxy guide,2026-11-09T00:32:06Z,2026-11-10T18:17:19Z,2026-12-26
+sqlalchemy/sqlalchemy,13761,https://github.com/sqlalchemy/sqlalchemy/pull/13761,Bump actions/upload-artifact from 4 to 7,2026-11-04T15:12:59Z,2026-11-07T16:21:38Z,2026-12-26
+sqlalchemy/sqlalchemy,13760,https://github.com/sqlalchemy/sqlalchemy/pull/13760,Bump actions/download-artifact from 4 to 8,2026-11-04T15:12:41Z,2026-11-07T16:21:22Z,2026-12-26
+sqlalchemy/sqlalchemy,13755,https://github.com/sqlalchemy/sqlalchemy/pull/13755,Bump pypa/cibuildwheel from 4.2.1 to 4.3.5,2026-11-03T15:12:46Z,2026-11-03T18:23:33Z,2026-12-26
+sqlalchemy/sqlalchemy,13723,https://github.com/sqlalchemy/sqlalchemy/pull/13723,docs: resolve various small comment 'codespell' reports,2026-10-26T16:17:34Z,2026-11-07T16:29:42Z,2026-12-26
+sqlalchemy/sqlalchemy,13707,https://github.com/sqlalchemy/sqlalchemy/pull/13707,docs: add Redis ADBC to external dialects,2026-10-20T19:01:52Z,2026-10-20T20:57:50Z,2026-12-26
+sqlalchemy/sqlalchemy,13705,https://github.com/sqlalchemy/sqlalchemy/pull/13705,Clarify primary and foreign key wording in README,2026-10-20T16:15:38Z,2026-10-20T20:56:06Z,2026-12-26
+sqlalchemy/sqlalchemy,13703,https://github.com/sqlalchemy/sqlalchemy/pull/13703,"Fix ""metdata"" typo in DDL docstring examples",2026-10-20T09:57:23Z,2026-10-20T20:58:26Z,2026-12-26
+sqlalchemy/sqlalchemy,13669,https://github.com/sqlalchemy/sqlalchemy/pull/13669,Fix imports in ORM documentation examples,2026-10-11T00:45:30Z,2026-10-15T19:11:18Z,2026-12-26
+sqlalchemy/sqlalchemy,13662,https://github.com/sqlalchemy/sqlalchemy/pull/13662,Fix doc code block example comment,2026-10-08T19:54:20Z,2026-10-08T20:53:51Z,2026-12-26
+sqlalchemy/sqlalchemy,13600,https://github.com/sqlalchemy/sqlalchemy/pull/13600,docs: fix three duplicate-word typos in current docs,2026-09-22T03:36:38Z,2026-10-08T20:55:57Z,2026-12-26
+sqlalchemy/sqlalchemy,13591,https://github.com/sqlalchemy/sqlalchemy/pull/13591,Bump pypa/cibuildwheel from 4.2.0 to 4.2.1,2026-09-14T15:12:54Z,2026-10-08T20:57:22Z,2026-12-26
+sqlalchemy/sqlalchemy,13524,https://github.com/sqlalchemy/sqlalchemy/pull/13524,Improve actions files a bit,2026-08-18T19:12:15Z,2026-09-02T19:15:24Z,2026-12-26
+sqlalchemy/sqlalchemy,13512,https://github.com/sqlalchemy/sqlalchemy/pull/13512,Fix typo in quickstart.rst,2026-08-15T16:41:32Z,2026-08-18T19:52:42Z,2026-12-26
+sqlalchemy/sqlalchemy,13483,https://github.com/sqlalchemy/sqlalchemy/pull/13483,Bump pypa/cibuildwheel from 4.1.1 to 4.2.0,2026-08-07T15:13:01Z,2026-08-07T19:23:32Z,2026-12-26
+sqlalchemy/sqlalchemy,13463,https://github.com/sqlalchemy/sqlalchemy/pull/13463,Synchronise sqlite DATETIME doc example (regexp and storage_format),2026-07-28T14:39:50Z,2026-07-28T18:03:11Z,2026-12-26
+sqlalchemy/sqlalchemy,13459,https://github.com/sqlalchemy/sqlalchemy/pull/13459,Bump pypa/cibuildwheel from 4.1.0 to 4.1.1,2026-07-27T15:12:31Z,2026-07-28T17:59:04Z,2026-12-26
+sqlalchemy/sqlalchemy,13450,https://github.com/sqlalchemy/sqlalchemy/pull/13450,Fix typo that impeded correct rendering of subsequent sourcecode block,2026-07-22T15:07:08Z,2026-07-22T21:25:35Z,2026-12-26
+sqlalchemy/sqlalchemy,13444,https://github.com/sqlalchemy/sqlalchemy/pull/13444,Bump actions/setup-python from 6 to 7,2026-07-20T15:12:43Z,2026-07-20T17:04:01Z,2026-12-26
+sqlalchemy/sqlalchemy,13387,https://github.com/sqlalchemy/sqlalchemy/pull/13387,Bump actions/checkout from 6 to 7,2026-06-18T15:12:34Z,2026-06-18T18:12:59Z,2026-12-26
+sqlalchemy/sqlalchemy,13373,https://github.com/sqlalchemy/sqlalchemy/pull/13373,Bump pypa/cibuildwheel from 4.0.0 to 4.1.0,2026-06-15T15:21:15Z,2026-06-15T20:29:49Z,2026-12-26
+sqlalchemy/sqlalchemy,13358,https://github.com/sqlalchemy/sqlalchemy/pull/13358,Bump pypa/cibuildwheel from 3.4.1 to 4.0.0,2026-06-08T15:12:42Z,2026-06-11T20:57:55Z,2026-12-26
+sqlalchemy/sqlalchemy,13351,https://github.com/sqlalchemy/sqlalchemy/pull/13351,test: cover missing error path,2026-06-04T21:45:59Z,2026-06-11T21:19:58Z,2026-12-26
+sqlalchemy/sqlalchemy,13349,https://github.com/sqlalchemy/sqlalchemy/pull/13349,Removed erroneous debug print in pysqlcipher.py,2026-06-04T17:22:06Z,2026-06-04T19:51:32Z,2026-12-26
+sqlalchemy/sqlalchemy,13342,https://github.com/sqlalchemy/sqlalchemy/pull/13342,Document quoted_name use with PostgreSQL INHERITS,2026-06-02T02:49:01Z,2026-06-11T21:19:16Z,2026-12-26
+sqlalchemy/sqlalchemy,13287,https://github.com/sqlalchemy/sqlalchemy/pull/13287,Remove redundant deserializer assignment from asyncpg dialect,2026-05-11T19:09:42Z,2026-05-17T20:02:38Z,2026-12-26
+sqlalchemy/sqlalchemy,13277,https://github.com/sqlalchemy/sqlalchemy/pull/13277,Replace logging.WARN by logging.WARNING,2026-05-05T15:33:39Z,2026-05-05T19:01:21Z,2026-12-26
+sqlalchemy/sqlalchemy,13275,https://github.com/sqlalchemy/sqlalchemy/pull/13275,"limit pypy to one build, fix typo",2026-05-03T19:16:49Z,2026-05-04T12:51:32Z,2026-12-26
+sqlalchemy/sqlalchemy,13273,https://github.com/sqlalchemy/sqlalchemy/pull/13273,Bump actions/checkout from 4 to 6,2026-04-30T15:13:30Z,2026-04-30T19:57:42Z,2026-12-26
+sqlalchemy/sqlalchemy,13272,https://github.com/sqlalchemy/sqlalchemy/pull/13272,Bump docker/setup-qemu-action from 3 to 4,2026-04-30T15:13:27Z,2026-04-30T19:54:35Z,2026-12-26
+sqlalchemy/sqlalchemy,13271,https://github.com/sqlalchemy/sqlalchemy/pull/13271,Bump pypa/cibuildwheel from 3.3.0 to 3.4.1,2026-04-30T15:13:24Z,2026-05-02T18:33:40Z,2026-12-26
+sqlalchemy/sqlalchemy,13270,https://github.com/sqlalchemy/sqlalchemy/pull/13270,Bump actions/setup-python from 5 to 6,2026-04-30T15:13:19Z,2026-04-30T19:53:12Z,2026-12-26
+sqlalchemy/sqlalchemy,13269,https://github.com/sqlalchemy/sqlalchemy/pull/13269,docs: fix typo pool_echo -> echo_pool,2026-04-30T13:58:33Z,2026-04-30T19:51:19Z,2026-12-26
+sqlalchemy/sqlalchemy,13254,https://github.com/sqlalchemy/sqlalchemy/pull/13254,docs: fix incorrect execution context class reference,2026-04-22T09:58:11Z,2026-04-29T19:56:30Z,2026-12-26
+sqlalchemy/sqlalchemy,13245,https://github.com/sqlalchemy/sqlalchemy/pull/13245,"Fix typo ""nad"" -> ""and"" in DefaultDialect.construct_arguments docstring",2026-04-20T20:21:37Z,2026-04-20T20:30:20Z,2026-12-26
+sqlalchemy/sqlalchemy,13237,https://github.com/sqlalchemy/sqlalchemy/pull/13237,Fix 'compatiblity' typo in sqlite dialect docstring,2026-04-15T08:19:39Z,2026-04-16T18:56:31Z,2026-12-26
+sqlalchemy/sqlalchemy,13183,https://github.com/sqlalchemy/sqlalchemy/pull/13183,ci: add riscv64 wheel builds,2026-03-18T15:54:17Z,2026-03-18T19:49:31Z,2026-12-26
+sqlalchemy/sqlalchemy,13155,https://github.com/sqlalchemy/sqlalchemy/pull/13155,docs: fix RelationshipProperty comparator cross-references,2026-03-05T16:57:08Z,2026-03-06T21:57:04Z,2026-12-26
+sqlalchemy/sqlalchemy,13100,https://github.com/sqlalchemy/sqlalchemy/pull/13100,Doc: add external dialects for DynamoDB and MongoDB,2026-01-29T16:43:24Z,2026-01-29T19:52:43Z,2026-12-26
+sqlalchemy/sqlalchemy,13087,https://github.com/sqlalchemy/sqlalchemy/pull/13087,"docs: fix typo in ""Select IN"" eager loading documentation",2026-01-23T18:55:58Z,2026-01-23T22:43:16Z,2026-12-26
+sqlalchemy/sqlalchemy,13084,https://github.com/sqlalchemy/sqlalchemy/pull/13084,docs: fix grammar in the metadata tutorial,2026-01-20T20:56:15Z,2026-01-20T21:12:56Z,2026-12-26
+sqlalchemy/sqlalchemy,13063,https://github.com/sqlalchemy/sqlalchemy/pull/13063,docs: fixups in PostgreSQL dialect rST docstrings,2026-01-05T14:46:02Z,2026-02-04T15:30:48Z,2026-12-26

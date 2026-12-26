@@ -3,7 +3,7 @@
 - ID: S1-01
 - Approved spec: [Stage 1: Proof of need](../specs/stage-1-proof-of-need.md)
 - Assigned tier: Worker, GPT-6 Luna, low reasoning effort
-- Status: planned
+- Status: complete
 
 ## Goal
 

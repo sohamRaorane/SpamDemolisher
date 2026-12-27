@@ -27,7 +27,7 @@ flowchart LR
   subgraph TRUST[Trusted review inputs]
     PR[Pull request<br/>base SHA + head SHA]
     TICKET[Reviewer-owned ticket]
-    PLAN[Approved plan\nor local generator]
+    PLAN[Approved plan<br/>or local generator]
     POLICY[Target + test selection]
   end
 

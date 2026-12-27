@@ -21,10 +21,13 @@ python -m pip install -r requirements.txt
 specoracle --help
 ```
 
-If PowerShell blocks venv activation, run the command printed by Python after
-reviewing your local execution policy, or invoke the venv interpreter directly
-as `.\.venv\Scripts\python.exe`. Do not change a machine-wide policy just for
-this check.
+If PowerShell blocks venv activation, do not change a machine-wide execution
+policy just for this check. Invoke the installed CLI from the SpecOracle venv
+by its full path instead:
+
+```powershell
+& "C:\path\to\SpamDemolisher\.venv\Scripts\specoracle.exe" --help
+```
 
 Keep this environment active for the check. In the next steps, change directory
 to the real project checkout; the installed `specoracle` command remains
@@ -170,6 +173,15 @@ before any job exists. See [GitHub's policy and security guide](https://docs.git
 This setting cannot be repaired in a workflow commit. Do not change the trigger
 to `pull_request` just to make the status green; that changes the workflow trust
 model and needs a separate review.
+
+For the repository policy, an administrator opens the repository's **Settings**
+tab, selects **Actions → Policies**, and creates or updates a workflow execution
+policy scoped as narrowly as the account allows. Allow `pull_request_target`
+for `.github/workflows/specoracle-demo.yml` only if the policy UI supports
+workflow-level targeting. Keep the workflow's existing read-only token,
+trusted-base, and fork-result guards. GitHub can also apply organization or
+enterprise policies, so a repository policy may not override a higher-level
+restriction. See [GitHub's administrator instructions](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution).
 
 1. Put the reviewed SpecOracle package, workflow, sandbox build definition, and
    reviewer-owned ticket/plan source on the trusted base branch.

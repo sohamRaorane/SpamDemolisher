@@ -22,6 +22,10 @@ Verify the workflow and guide from a clean synthetic repository, including succe
 - Do not weaken existing tests or claim Action-host behavior from static checks alone.
 - Preserve Stage 1's revise result and existing milestone flags.
 
+## Current acceptance limitation
+
+Two local synthetic CLI runs failed during Git revision resolution. The second cause is not established. Per the repository's two-attempt rule, do not retry this path in the same task; the clean-repository success/defect evidence remains pending. The workflow-only tests and static checks do not replace that acceptance evidence.
+
 ## Acceptance criteria
 
 - [ ] Workflow acceptance tests pass, including the fork job gate.

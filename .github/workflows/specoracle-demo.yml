@@ -33,6 +33,7 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - name: Check out trusted base revision
+        id: trusted-base-checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -40,12 +41,14 @@ jobs:
           persist-credentials: false
 
       - name: Copy trusted reviewer inputs outside the checkout
+        id: reviewer-input-copy
         run: |
           mkdir -p "$RUNNER_TEMP/specoracle-reviewer"
           cp evals/cases/boundary_eligibility/ticket.md "$RUNNER_TEMP/specoracle-reviewer/ticket.md"
           cp evals/cases/boundary_eligibility/spec_plan.json "$RUNNER_TEMP/specoracle-reviewer/approved-plan.json"
 
       - name: Fetch requested head commit without checking out PR files
+        id: fetch-and-verify-commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -78,14 +81,17 @@ jobs:
           fi
 
       - name: Set up Python
+        id: python-setup
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install SpecOracle
+        id: install-specoracle
         run: python -m pip install -e .
 
       - name: Build sandbox image
+        id: build-sandbox-image
         run: >-
           docker build
           -f evals/cases/boundary_eligibility/Dockerfile
@@ -158,3 +164,25 @@ jobs:
             exit 0
           fi
           exit "$check_status"
+
+      - name: Report setup prerequisite failure
+        if: >-
+          failure() &&
+          (steps.trusted-base-checkout.outcome == 'failure' ||
+          steps.reviewer-input-copy.outcome == 'failure' ||
+          steps.fetch-and-verify-commits.outcome == 'failure' ||
+          steps.python-setup.outcome == 'failure' ||
+          steps.install-specoracle.outcome == 'failure' ||
+          steps.build-sandbox-image.outcome == 'failure')
+        env:
+          REVIEWER_INPUT_STATUS: ${{ steps.reviewer-input-copy.outcome }}
+          DOCKER_BUILD_STATUS: ${{ steps.build-sandbox-image.outcome }}
+        run: |
+          reason='trusted checkout, SHA fetch, Python setup, or SpecOracle installation failed'
+          if [ "$REVIEWER_INPUT_STATUS" = 'failure' ]; then
+            reason='trusted ticket or approved plan could not be copied; check the files in the base checkout'
+          elif [ "$DOCKER_BUILD_STATUS" = 'failure' ]; then
+            reason='Docker image build failed; check Docker availability and the documented requirements'
+          fi
+          echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
+          echo "**Status: INCOMPLETE** - $reason." >> "$GITHUB_STEP_SUMMARY"

@@ -145,14 +145,15 @@ A GPT-6.2-Sol medium re-review reported no unresolved P1/P2 findings; it notes t
 
 ## Stage 4 status
 
-Stage 4's trusted-base replay workflow and install guide are on branch `stage4/easy-install`, PR #14. Same-repository pull requests and manual dispatch from protected `main` are eligible; fork PRs and manual dispatch from other branches use separate tokenless NOT CHECKED jobs. The GitHub token is used only by the trusted SHA-fetch step; PR files are staged into the existing restricted sandbox.
+Stage 4's trusted-base replay workflow and install guide are on branch `stage4/easy-install`, PR #14. Same-repository pull requests targeting `main` are evaluated; fork PRs get a tokenless `NOT CHECKED` summary before checkout or fetch. The workflow has no path filter. The GitHub token is used only by the trusted SHA-fetch step; PR files are staged into the existing restricted sandbox. Manual dispatch was removed after independent review confirmed the selected dispatch ref supplies the workflow definition and can replace an in-workflow trust guard.
 
 Verification on 2026-12-27:
-- `python -B -m pytest -q -p no:cacheprovider`: exit 0, 893 passed, 2 skipped.
-- `python -B -m pytest -q -p no:cacheprovider tests/test_stage4_install.py`: exit 0, 11 passed.
-- Workflow plus two copyable guide YAML snippets parsed with PyYAML; workflow conditions and tokenless jobs were asserted in tests. `actionlint` is unavailable locally.
+- `python -B -m pytest -q -p no:cacheprovider`: exit 0, 893 passed, 2 skipped (earlier snapshot; final run pending).
+- `python -B -m pytest -q -p no:cacheprovider tests/test_stage4_install.py`: exit 0, 14 passed after adding setup-failure reporting checks.
+- Workflow plus two copyable guide YAML snippets parsed with PyYAML; specific fork and evaluation job gates are asserted in tests. `actionlint` is unavailable locally.
 - Ruff lint and format (191 files), mypy (49 files), compileall, and `git diff --check`: exit 0.
-- A local replay against the Stage 4 PR itself correctly returned NOT CHECKED because it does not change the demo's selected Python target. The GitHub CLI is unavailable, so no hosted manual dispatch was run.
-- GPT-6.2-Sol medium review found three issues (YAML syntax, manual checkout trust, and clean-repository bootstrap). The first two and guide bootstrap instructions were fixed; a fresh re-review remains required.
+- A local replay against the Stage 4 PR itself returned NOT CHECKED because it does not change the demo's selected Python target. No hosted workflow run was available before the workflow reached `main`.
+- Two local clean-synthetic CLI attempts stopped at Git revision resolution; the second cause was not established. Per the repository's two-attempt rule, this path was not retried, so S4-03 acceptance remains open.
+- GPT-6.2-Sol medium review findings for trusted inputs, manual dispatch, setup-failure reporting, fork-gate test coverage, and trigger documentation have been addressed in the working branch; a final review and full verification remain pending.
 
-Stage 4 is not marked complete until the fresh review and first-user acceptance are resolved. No existing milestone `passes` fields changed.
+Stage 4 is not marked complete until first-user acceptance is resolved. No existing milestone `passes` fields changed.

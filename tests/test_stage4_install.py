@@ -44,28 +44,30 @@ def test_workflow_is_present_and_has_expected_structure() -> None:
 
 def test_fork_guard_precedes_any_credential_bearing_step() -> None:
     workflow = _workflow_or_synthetic()
-    assert "permissions: {}" in workflow
+    jobs = workflow.split("jobs:", 1)[1]
+    fork_job = jobs.split("  fork-not-checked:", 1)[1].split("  demo-check:", 1)[0]
+    demo_job = jobs.split("  demo-check:", 1)[1]
+
     assert (
-        "github.event.pull_request.head.repo.full_name != github.repository" in workflow
+        "github.event.pull_request.head.repo.full_name != github.repository" in fork_job
     )
+    assert "permissions: {}" in fork_job
+    assert "NOT CHECKED" in fork_job
+    assert "actions/checkout" not in fork_job
+    assert "github.token" not in fork_job
+    assert "GITHUB_TOKEN" not in fork_job
+    fork_steps = re.findall(r"(?m)^      - name: (.+)$", fork_job)
+    assert fork_steps == ["Mark fork pull request as not checked"]
+
+    demo_job_header = demo_job.split("    steps:", 1)[0]
     assert (
-        "github.event.pull_request.head.repo.full_name == github.repository" in workflow
+        "github.event.pull_request.head.repo.full_name == github.repository"
+        in demo_job_header
     )
-    steps = _step_blocks(workflow)
-    guard = [
-        index
-        for index, step in enumerate(steps)
-        if "fork" in step.lower()
-        and ("NOT CHECKED" in step or "not checked" in step.lower())
-    ]
-    credential_steps = [
-        index
-        for index, step in enumerate(steps)
-        if "GITHUB_TOKEN" in step or "github.token" in step
-    ]
-    assert guard, "fork PRs must report NOT CHECKED through an explicit step"
-    assert credential_steps, "expected credential-bearing SHA fetch step"
-    assert min(guard) < min(credential_steps)
+    assert "actions/checkout" in demo_job
+    assert demo_job.index(
+        "github.event.pull_request.head.repo.full_name == github.repository"
+    ) < demo_job.index("    steps:")
 
 
 def test_workflow_only_runs_trusted_same_repository_pull_requests() -> None:
@@ -83,11 +85,16 @@ def test_workflow_only_runs_trusted_same_repository_pull_requests() -> None:
 def test_install_guide_matches_the_supported_pr_only_trigger() -> None:
     guide = Path(__file__).parents[1] / "docs" / "installation" / "github-actions.md"
     content = guide.read_text(encoding="utf-8")
-    sample = re.search(r"```yaml\n(.*?)\n```", content, re.DOTALL)
-    assert sample is not None
-    assert "pull_request_target:" in sample.group(1)
-    assert "workflow_dispatch" not in sample.group(1)
-    assert "manual-ref-guard" not in sample.group(1)
+    samples = re.findall(r"```yaml\n(.*?)\n```", content, re.DOTALL)
+    assert len(samples) >= 2
+    trigger_sample, install_sample = samples[:2]
+    assert "pull_request_target:" in trigger_sample
+    assert "workflow_dispatch" not in trigger_sample
+    assert "manual-ref-guard" not in trigger_sample
+    assert "Report setup prerequisite failure" in install_sample
+    assert "**Status: INCOMPLETE**" in install_sample
+    assert "steps.reviewer-input-copy.outcome == 'failure'" in install_sample
+    assert "steps.build-sandbox-image.outcome == 'failure'" in install_sample
     assert "Manual dispatch is not supported" in content
 
 
@@ -172,6 +179,23 @@ def test_status_exit_handling_and_job_summary_are_visible() -> None:
     result_reporting = workflow.split("specoracle check", 1)[1]
     assert "GITHUB_OUTPUT" not in result_reporting
     assert "gh pr comment" not in workflow
+
+
+def test_workflow_reports_setup_failures_as_incomplete() -> None:
+    workflow = _workflow_or_synthetic()
+    setup_report = workflow.split("- name: Report setup prerequisite failure", 1)[1]
+    for step_id in (
+        "trusted-base-checkout",
+        "reviewer-input-copy",
+        "fetch-and-verify-commits",
+        "python-setup",
+        "install-specoracle",
+        "build-sandbox-image",
+    ):
+        assert f"steps.{step_id}.outcome == 'failure'" in setup_report
+    assert "trusted ticket or approved plan could not be copied" in setup_report
+    assert "Docker image build failed" in setup_report
+    assert "**Status: INCOMPLETE**" in setup_report
 
 
 @pytest.mark.parametrize(

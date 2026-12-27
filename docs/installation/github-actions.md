@@ -89,6 +89,7 @@ immutable base and head SHAs from the pull request event:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - name: Check out trusted base revision
+        id: trusted-base-checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -96,12 +97,14 @@ immutable base and head SHAs from the pull request event:
           persist-credentials: false
 
       - name: Copy trusted reviewer inputs outside the checkout
+        id: reviewer-input-copy
         run: |
           mkdir -p "$RUNNER_TEMP/specoracle-reviewer"
           cp evals/cases/boundary_eligibility/ticket.md "$RUNNER_TEMP/specoracle-reviewer/ticket.md"
           cp evals/cases/boundary_eligibility/spec_plan.json "$RUNNER_TEMP/specoracle-reviewer/approved-plan.json"
 
       - name: Fetch and verify exact commits without checking out PR files
+        id: fetch-and-verify-commits
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -132,11 +135,14 @@ immutable base and head SHAs from the pull request event:
           fi
 
       - uses: actions/setup-python@v5
+        id: python-setup
         with:
           python-version: "3.12"
       - name: Install SpecOracle
+        id: install-specoracle
         run: python -m pip install -e .
       - name: Build the sandbox image
+        id: build-sandbox-image
         run: >-
           docker build -f evals/cases/boundary_eligibility/Dockerfile
           -t specoracle-boundary-eligibility:latest .
@@ -199,6 +205,28 @@ immutable base and head SHAs from the pull request event:
             exit 0
           fi
           exit "$check_status"
+
+      - name: Report setup prerequisite failure
+        if: >-
+          failure() &&
+          (steps.trusted-base-checkout.outcome == 'failure' ||
+          steps.reviewer-input-copy.outcome == 'failure' ||
+          steps.fetch-and-verify-commits.outcome == 'failure' ||
+          steps.python-setup.outcome == 'failure' ||
+          steps.install-specoracle.outcome == 'failure' ||
+          steps.build-sandbox-image.outcome == 'failure')
+        env:
+          REVIEWER_INPUT_STATUS: ${{ steps.reviewer-input-copy.outcome }}
+          DOCKER_BUILD_STATUS: ${{ steps.build-sandbox-image.outcome }}
+        run: |
+          reason='trusted checkout, SHA fetch, Python setup, or SpecOracle installation failed'
+          if [ "$REVIEWER_INPUT_STATUS" = 'failure' ]; then
+            reason='trusted ticket or approved plan could not be copied; check the files in the base checkout'
+          elif [ "$DOCKER_BUILD_STATUS" = 'failure' ]; then
+            reason='Docker image build failed; check Docker availability and the documented requirements'
+          fi
+          echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
+          echo "**Status: INCOMPLETE** - $reason." >> "$GITHUB_STEP_SUMMARY"
 ```
 
 The fetch step is the credential-bearing boundary. Keep it after the job-level
@@ -269,9 +297,11 @@ or checks.
   before any credential-bearing job or step.
 - Manual dispatch is not supported because the selected ref supplies the
   workflow definition; use a same-repository pull request for this demo.
-- The checked-in sample trigger also filters paths. Add your own trusted
-  workflow paths and target paths as appropriate; a path filter can leave a
-  workflow untriggered, which is not a SpecOracle verdict.
+- The checked-in sample filters pull requests to the `main` target branch and
+  does not use a path filter. Every same-repository PR to `main` starts the
+  workflow; changes outside the selected behavior target remain visible as
+  unsupported or **NOT CHECKED**. If you add a path filter to your own workflow,
+  remember that a skipped workflow has no SpecOracle verdict.
 
 Validate the generated report's status line, exit code, and checked revision
 before writing its contents to `$GITHUB_STEP_SUMMARY`. Then map the result as

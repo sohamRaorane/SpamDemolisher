@@ -293,6 +293,8 @@ or checks.
 ## Events and Action results
 
 - Same-repository pull requests targeting the configured branch are supported.
+- The default `pull_request_target` activity types are `opened`, `synchronize`,
+  and `reopened`.
 - Fork pull requests are **NOT CHECKED**; the workflow must publish that result
   before any credential-bearing job or step.
 - Manual dispatch is not supported because the selected ref supplies the

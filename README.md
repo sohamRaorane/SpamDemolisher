@@ -161,6 +161,26 @@ changes outside the selected boundary target may be reported as **NOT CHECKED**.
 
 Documentation, assets, tests, configuration, unsupported languages, and unknown paths remain visible and prevent a PR-wide **PASS** when they are unverified. Exit code 2 is a review result; the GitHub demo keeps it non-blocking while publishing the report.
 
+### Open a saved report locally
+
+Install Node.js 22.12 or newer and open a terminal at the repository root.
+
+```text
+cd ui
+npm install
+npm run dev
+```
+
+Open the local URL printed in the terminal. Use **Report file** to select the
+Markdown file written by `specoracle check --report` or `specoracle scope --report`.
+For a sample, choose [artifacts/t7-demo.md](artifacts/t7-demo.md). Expand
+**Original Markdown** to read the complete report as plain text. The React viewer
+reads the file on your device without uploads or model calls.
+
+Press Ctrl+C to stop the development server. From `ui`, run `npm run build`
+to build the app into `ui/dist`. Run `npm run preview` and open the printed
+local URL to check that build.
+
 ## Security and trust boundaries
 
 - Read evaluated source from committed Git revisions, not uncommitted worktree files.

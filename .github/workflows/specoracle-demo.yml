@@ -4,16 +4,6 @@ on:
   pull_request_target:
     branches:
       - main
-  workflow_dispatch:
-    inputs:
-      base_ref:
-        description: Base commit SHA to compare against
-        required: true
-        type: string
-      head_ref:
-        description: Head commit SHA to evaluate
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -31,43 +21,21 @@ jobs:
           echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
           echo '**Status: NOT CHECKED** - fork pull requests are outside this install flow.' >> "$GITHUB_STEP_SUMMARY"
 
-  manual-ref-guard:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      trusted: ${{ steps.check-ref.outputs.trusted }}
-    steps:
-      - name: Check the exact manual dispatch ref
-        id: check-ref
-        run: |
-          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            echo 'trusted=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'trusted=false' >> "$GITHUB_OUTPUT"
-            echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
-            echo '**Status: NOT CHECKED** - manual runs must use the exact protected main branch ref.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
   demo-check:
     if: >-
-      always() &&
-      ((github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' &&
-      needs.manual-ref-guard.outputs.trusted == 'true'))
-    needs: manual-ref-guard
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     name: Run SpecOracle demo check
     runs-on: ubuntu-latest
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head_ref }}
-      PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - name: Check out trusted base revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -79,9 +47,9 @@ jobs:
 
       - name: Fetch requested head commit without checking out PR files
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head_ref }}
-          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -e
@@ -98,15 +66,11 @@ jobs:
             echo "Fetched base commit does not match BASE_SHA." >&2
             exit 1
           fi
-          if [ -n "$PR_NUMBER" ]; then
-            if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-              echo "Pull request number is malformed." >&2
-              exit 1
-            fi
-            git -c http.extraheader="$auth_header" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/pull/$PR_NUMBER/head"
-          else
-            git -c http.extraheader="$auth_header" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$HEAD_SHA"
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Pull request number is malformed." >&2
+            exit 1
           fi
+          git -c http.extraheader="$auth_header" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/pull/$PR_NUMBER/head"
           fetched_head="$(git rev-parse 'FETCH_HEAD^{commit}')"
           if [ "${fetched_head,,}" != "${HEAD_SHA,,}" ]; then
             echo "Fetched head commit does not match HEAD_SHA." >&2

@@ -3,10 +3,12 @@
 This guide adds SpecOracle to a workflow owned by your repository. It describes
 the supported deterministic replay path: the ticket and approved plan are
 reviewer-controlled files, so the job does not need a model provider key. The
-workflow runs for same-repository pull requests and manual runs. Fork pull
-requests are **NOT CHECKED** and must be identified as such before any step that
-can access a token, secret, checkout credentials, or other credential-bearing
-context.
+workflow runs for same-repository pull requests. Fork pull requests are
+**NOT CHECKED** and must be identified as such before any step that can access
+a token, secret, checkout credentials, or other credential-bearing context.
+Manual dispatch is not supported because GitHub runs the workflow definition
+from the selected dispatch ref, which cannot establish that the workflow itself
+came from protected `main`.
 
 ## Requirements
 
@@ -33,16 +35,6 @@ name: SpecOracle
 on:
   pull_request_target:
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      base_ref:
-        description: Base commit SHA
-        required: true
-        type: string
-      head_ref:
-        description: Head commit SHA
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -60,31 +52,10 @@ jobs:
           echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
           echo 'Status: NOT CHECKED - fork pull requests are not evaluated.' >> "$GITHUB_STEP_SUMMARY"
 
-  manual-ref-guard:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      trusted: ${{ steps.check-ref.outputs.trusted }}
-    steps:
-      - name: Check the exact manual dispatch ref
-        id: check-ref
-        run: |
-          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            echo 'trusted=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'trusted=false' >> "$GITHUB_OUTPUT"
-            echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
-            echo 'Status: NOT CHECKED - manual runs must use the exact protected main branch ref.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
   specoracle:
     if: >-
-      ((github.event_name == 'pull_request_target' &&
-      github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' &&
-      needs.manual-ref-guard.outputs.trusted == 'true'))
-    needs: manual-ref-guard
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -92,18 +63,16 @@ jobs:
 
 Keep the fork `if` on the **job**, not only on a later step. This ensures a
 fork cannot run an earlier credential-bearing step. The fork job has no token
-permission and reports **NOT CHECKED**. For manual dispatch, use a separate
-credential-free job to compare `$GITHUB_REF` exactly with
-`refs/heads/main`, then require its output before the evaluation job can
-checkout or fetch. GitHub expression string comparisons are case-insensitive,
-so an expression comparing `github.ref` to `refs/heads/main` does not enforce
-the exact branch spelling. Do not add `pull_request` as a second trigger unless
-you separately define and review its trust and reporting behavior.
+permission and reports **NOT CHECKED**. Manual dispatch is omitted: GitHub
+selects the workflow definition from the dispatch ref, so a workflow cannot
+reliably prove its own source branch before running. Do not add `pull_request`
+as a second trigger unless you separately define and review its trust and
+reporting behavior.
 
 For `pull_request_target`, use the event's immutable
-`pull_request.base.sha` and `pull_request.head.sha`. For manual dispatch, use the
-provided `base_ref` and `head_ref`. Accept only full commit SHAs, then fetch and
-verify that each resolved commit exactly matches the requested SHA. Never use a
+`pull_request.base.sha` and `pull_request.head.sha`. Accept only full commit
+SHAs, then fetch and verify that each resolved commit exactly matches the
+requested SHA. Never use a
 branch name or a moving PR ref as the evaluated identity. Check out the trusted
 base SHA only; fetch the PR head into Git objects without checking out its
 files. The CLI reads committed revisions by SHA and stages PR files for
@@ -111,18 +80,18 @@ sandbox execution.
 
 ## Install, build, and run
 
-Add these steps under the `specoracle` job above. The expressions select immutable
-SHAs for PR events and manual inputs for `workflow_dispatch`:
+Add these steps under the `specoracle` job above. The expressions select the
+immutable base and head SHAs from the pull request event:
 
 ```yaml
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head_ref }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - name: Check out trusted base revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -135,7 +104,7 @@ SHAs for PR events and manual inputs for `workflow_dispatch`:
       - name: Fetch and verify exact commits without checking out PR files
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -e
           for sha in "$BASE_SHA" "$HEAD_SHA"; do
@@ -151,15 +120,11 @@ SHAs for PR events and manual inputs for `workflow_dispatch`:
             echo "Fetched base commit does not match BASE_SHA." >&2
             exit 1
           fi
-          if [ -n "$PR_NUMBER" ]; then
-            if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-              echo "Pull request number is malformed." >&2
-              exit 1
-            fi
-            git -c http.extraheader="$auth_header" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/pull/$PR_NUMBER/head"
-          else
-            git -c http.extraheader="$auth_header" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$HEAD_SHA"
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Pull request number is malformed." >&2
+            exit 1
           fi
+          git -c http.extraheader="$auth_header" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/pull/$PR_NUMBER/head"
           fetched_head="$(git rev-parse 'FETCH_HEAD^{commit}')"
           if [ "${fetched_head,,}" != "${HEAD_SHA,,}" ]; then
             echo "Fetched head commit does not match HEAD_SHA." >&2
@@ -256,8 +221,7 @@ projects. To reproduce it from a clean checkout:
 3. Commit these trusted files to the protected `main` branch and enable GitHub
    Actions. Keep `contents: read`; no provider or comment secret is needed.
 4. Open a same-repository PR that changes the demo's `good_impl.py` target to
-   trigger the evaluation, or manually dispatch from protected `main` with
-   full base and head commit SHAs.
+   trigger the evaluation. Manual dispatch is not supported by this workflow.
 5. Read the Actions summary. Confirm the checked revision and status before
    treating the run as evidence.
 
@@ -303,7 +267,8 @@ or checks.
 - Same-repository pull requests targeting the configured branch are supported.
 - Fork pull requests are **NOT CHECKED**; the workflow must publish that result
   before any credential-bearing job or step.
-- `workflow_dispatch` supports manually supplied base and head commit SHAs.
+- Manual dispatch is not supported because the selected ref supplies the
+  workflow definition; use a same-repository pull request for this demo.
 - The checked-in sample trigger also filters paths. Add your own trusted
   workflow paths and target paths as appropriate; a path filter can leave a
   workflow untriggered, which is not a SpecOracle verdict.

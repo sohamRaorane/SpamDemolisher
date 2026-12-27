@@ -68,22 +68,27 @@ def test_fork_guard_precedes_any_credential_bearing_step() -> None:
     assert min(guard) < min(credential_steps)
 
 
-def test_manual_dispatch_uses_protected_main_and_untrusted_ref_is_not_checked() -> None:
+def test_workflow_only_runs_trusted_same_repository_pull_requests() -> None:
     workflow = _workflow_or_synthetic()
-    assert "manual-ref-guard" in workflow
-    assert '[[ "$GITHUB_REF" == "refs/heads/main" ]]' in workflow
-    assert "needs.manual-ref-guard.outputs.trusted == 'true'" in workflow
-    assert "permissions: {}" in workflow
-    guard = workflow.split("  manual-ref-guard:", 1)[1].split("  demo-check:", 1)[0]
-    assert "Status: NOT CHECKED" in guard
-    assert "echo 'trusted=false' >> \"$GITHUB_OUTPUT\"" in guard
-    demo = workflow.split("  demo-check:", 1)[1]
-    assert "always()" in demo
-    assert "ref: ${{ github.event.pull_request.base.sha || github.sha }}" in workflow
+    assert "workflow_dispatch" not in workflow
+    assert "manual-ref-guard" not in workflow
+    assert "pull_request_target:" in workflow
     assert (
-        "ref: ${{ github.event.pull_request.base.sha || inputs.base_ref }}"
-        not in workflow
+        "github.event.pull_request.head.repo.full_name == github.repository" in workflow
     )
+    assert "permissions: {}" in workflow
+    assert "ref: ${{ github.event.pull_request.base.sha }}" in workflow
+
+
+def test_install_guide_matches_the_supported_pr_only_trigger() -> None:
+    guide = Path(__file__).parents[1] / "docs" / "installation" / "github-actions.md"
+    content = guide.read_text(encoding="utf-8")
+    sample = re.search(r"```yaml\n(.*?)\n```", content, re.DOTALL)
+    assert sample is not None
+    assert "pull_request_target:" in sample.group(1)
+    assert "workflow_dispatch" not in sample.group(1)
+    assert "manual-ref-guard" not in sample.group(1)
+    assert "Manual dispatch is not supported" in content
 
 
 def test_workflow_permissions_are_read_only_and_do_not_write_prs() -> None:
@@ -118,6 +123,8 @@ def test_exact_commit_shas_are_validated_and_verified_after_fetch() -> None:
     assert "fetched_base" in workflow and "fetched_head" in workflow
     assert '!= "${BASE_SHA,,}"' in workflow
     assert '!= "${HEAD_SHA,,}"' in workflow
+    assert "inputs.base_ref" not in workflow
+    assert "inputs.head_ref" not in workflow
 
 
 def test_pr_code_tests_and_credentials_are_kept_outside_sandbox() -> None:

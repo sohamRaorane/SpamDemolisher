@@ -1,6 +1,6 @@
 # Stage 5 pilot exit review
 
-Complete at the end of week four, or when a team leaves early, only while the team's active opt-in permits collection. This form records week-four and cumulative counts once; do not copy week-four counts into a weekly check-in. Use the pseudonymous team ID only. Do not attach source, tickets, logs, full reports, screenshots, secrets, or contact information.
+Complete at the end of week four, or when a team leaves early, only while the team's active opt-in permits collection. This form records week-four and cumulative counts once; do not copy week-four counts into a weekly check-in. For an early exit, record only outcomes observed by that date and leave unobserved future-week fields unknown, not zero. Record early exits as attrition; only teams that complete all four weeks are eligible for the `C`, `K`, and `E` pilot gate. Use the pseudonymous team ID only. Do not attach source, tickets, logs, full reports, screenshots, secrets, or contact information.
 
 ## Outcome fields
 
@@ -9,8 +9,11 @@ Complete at the end of week four, or when a team leaves early, only while the te
 - Pilot completed: yes / no / unknown
 - Workflow enabled at exit: yes / no / unknown
 - If disabled or leaving early, reason category: installation / permissions / reliability / report usefulness / workload / policy / other-redacted / prefer-not-to-say / unknown
-- Number of weeks with check-in: integer from 0 to 4 / unknown
-- Eligible PR checks reported across the pilot: integer / unknown
+- Number of weekly check-ins submitted: integer from 0 to 3 / unknown
+- Onboarding workflow attempts: integer / unknown
+- Onboarding outcomes (each integer or unknown): PASS / WARN / FAIL / INCOMPLETE / NOT CHECKED
+- Onboarding missing-report count: integer / unknown
+- Workflow attempts with an observed report across the pilot: integer / unknown
 - Workflow attempts during week 4: integer / unknown
 - Week-four observed status counts: PASS / WARN / FAIL / INCOMPLETE / NOT CHECKED (each integer or unknown)
 - Week-four missing-report count: integer / unknown
@@ -28,8 +31,8 @@ Complete at the end of week four, or when a team leaves early, only while the te
 5. Did any safety or privacy concern occur? no / yes-redacted-category / unknown. Do not include the content of an exposure.
 6. What single change would most improve use? One redacted sentence.
 
-An early opt-out is recorded as disabled at exit if that state is known. A non-response or unknown state stays in the completed-team denominator `C` but not in known-exit count `K` or enabled count `E`. The retention gate is not evaluated unless `C >= 3` and `K >= 3`; if both hold it is met only when `3*E >= 2*C`. A non-response cannot improve retention by shrinking `C`.
+For an early exit, record the observed state only as attrition information; it never contributes to `C`, `K`, or `E`. `C` includes only teams completing the full four weeks. Among those completers, a non-response or unknown week-four state stays in `C` but not in known-exit count `K` or enabled count `E`. The retention gate is not evaluated unless `C >= 3` and `K >= 3`; if both hold it is met only when `3*E >= 2*C`. A non-response cannot improve retention by shrinking `C`.
 
-Check reconciliation: one attempt is one `pull_request_target` workflow attempt per Actions run for `opened`, `synchronize`, or `reopened` pull requests targeting `main`. Fork and explicitly recorded out-of-target attempts are `NOT CHECKED`; manual dispatch is unsupported. Each attempt maps to one observed status or one missing-report outcome. For week 4 and cumulative totals, `attempts = PASS + WARN + FAIL + INCOMPLETE + NOT CHECKED + missing reports`. Cumulative totals include onboarding plus weeks 1–4 exactly once.
+Check reconciliation: one attempt is one `pull_request_target` workflow attempt per Actions run for `opened`, `synchronize`, or `reopened` pull requests targeting `main`. Fork and explicitly recorded out-of-target attempts are `NOT CHECKED`; manual dispatch is unsupported. Onboarding starts at installation and ends when the four-week clock starts; do not count an attempt in both onboarding and week 1. Each attempt maps to one observed status or one missing-report outcome. For onboarding, each week, and cumulative totals, `attempts = PASS + WARN + FAIL + INCOMPLETE + NOT CHECKED + missing reports`. Cumulative totals include onboarding plus weeks 1–4 exactly once. `first_run_outcome` records only the first onboarding attempt and is not added again to these counts.
 
 Collection requires active opt-in. Stop collecting on withdrawal. Honor a deletion request by removing the raw tracker row. Keep a known opt-out in aggregate attrition only if the participant explicitly agreed that a non-attributable aggregate may remain; otherwise remove it and report the resulting unknown count. Aggregate reports suppress small cells, but do not promise anonymity for a cohort of 3–5 teams.

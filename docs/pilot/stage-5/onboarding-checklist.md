@@ -2,6 +2,8 @@
 
 Use this checklist with one pseudonymous team ID. Do not enter a team name, repository name, contact details, source, ticket, report, or secret.
 
+The pilot kit adds no telemetry and sends no repository data.
+
 ## Opt-in and readiness
 
 - [ ] The team has voluntarily agreed to the four-week pilot and understands it can stop at any time.
@@ -27,6 +29,7 @@ Use this checklist with one pseudonymous team ID. Do not enter a team name, repo
 - [ ] Confirm the expected workflow run appears.
 - [ ] Read the report status and checked revision.
 - [ ] Record only the status category, whether a report was usable, and a short blocker category if needed. Do not copy the report.
+- [ ] For every onboarding attempt, record exactly one observed status or one missing-report outcome in the onboarding counters. Record `first_run_outcome` only for the first attempt; it is not an extra count.
 - [ ] If the result is `INCOMPLETE` or `NOT CHECKED`, follow the report/guide instructions and record it as incomplete or not checked, not as a pass.
 - [ ] Count one attempt per Actions run for each `opened`, `synchronize`, or `reopened` pull request targeting `main`. Include fork/out-of-target attempts when recorded as `NOT CHECKED`; manual dispatch is unsupported.
 - [ ] Reconcile attempts to exactly one observed status (`PASS`, `WARN`, `FAIL`, `INCOMPLETE`, `NOT CHECKED`) or one missing-report outcome.
@@ -43,4 +46,5 @@ Use this checklist with one pseudonymous team ID. Do not enter a team name, repo
 
 - [ ] For help, send only the pseudonymous team ID, status, and redacted step description through the project owner's provided support channel.
 - [ ] Never attach source code, tickets, logs, full reports, screenshots with identifiers, or secrets.
+- [ ] If repository content is shared accidentally, remove or redact the message or attachment where possible, ask the project owner or channel operator to delete retained copies, and do not resend it; provide a short redacted summary instead.
 - [ ] If a secret was exposed, rotate or remove it using the team's normal process and report only the exposure category.

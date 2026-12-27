@@ -34,7 +34,7 @@ If a check is `INCOMPLETE`, `NOT CHECKED`, or missing, report that status as-is.
 
 ## Support and incidents
 
-For a blocker, share the pseudonymous team ID, the status, a short description, and the step where it occurred through the support channel the project owner provides. Do not send source code, tickets, logs, full reports, screenshots containing identifiers, or secrets. If a secret was exposed, remove or rotate it using your normal process and report only that a secret was exposed.
+For a blocker, share the pseudonymous team ID, the status, a short description, and the step where it occurred through the support channel the project owner provides. Do not send source code, tickets, logs, full reports, screenshots containing identifiers, or secrets. If repository content is shared accidentally, remove or redact the message or attachment where possible, ask the project owner or channel operator to delete retained copies, and do not resend it; provide a short redacted summary instead. If a secret was exposed, remove or rotate it using your normal process and report only that a secret was exposed.
 
 For a suspected unsafe permission or unexpected data exposure, disable the workflow and notify the project owner with a redacted description. The owner should record the incident category and outcome without copying customer content into this repository.
 

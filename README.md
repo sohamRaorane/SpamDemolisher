@@ -143,7 +143,7 @@ The command above is only a fixture smoke test. For a real project PR, select it
 
 The repository's GitHub Actions example is in the [installation guide](docs/installation/github-actions.md). It runs for same-repository pull requests opened, synchronized, or reopened against `main`. Fork pull requests receive a tokenless **NOT CHECKED** result. Manual dispatch is unsupported. The workflow publishes the report to the Actions summary and does not post PR comments.
 
-**Current CI setup blocker:** GitHub is currently blocking this public repository's `pull_request_target` event before jobs start. An Actions administrator must explicitly allow that event in the repository's or organization’s Actions event policy before hosted PR checks can run. See [GitHub's `pull_request_target` security and default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target). This is an external repository policy setting; changing workflow source alone cannot enable it. Do not switch to `pull_request` solely to get a green run because that changes which workflow definition runs and needs a separate security review.
+**Hosted CI setup:** This workflow needs the repository or organization Actions event policy to allow `pull_request_target`. If a run fails before any job starts, ask an Actions administrator to review that event policy. See [GitHub's `pull_request_target` security and default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target). This setting is external to workflow source; do not switch to `pull_request` just to get a green run without a separate security review.
 
 ## Reading a report
 

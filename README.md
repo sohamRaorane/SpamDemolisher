@@ -524,16 +524,17 @@ and **blocked: unsupported** for SpecOracle until the deterministic compare
 command is implemented.
 
 The submitted `observe.py` and `compare.py` are references, not drop-in product
-code. The observer's splitter chooses from a set containing `0` and does not
-advance its offset for a zero-sized chunk, so it can loop forever. Before
-adapting it, guarantee progress and add a bounded case/time budget. The
-comparator also needs bounded input size, schema checks, unique case IDs, and
-explicit missing-vs-null handling. Keep the useful parts: seeded input
-generation, public behavior observations, deterministic JSON, and listing
-counterexamples. Reproduce inside Docker with network disabled, exact imported
-checkout paths printed to stderr, and a planted defect that must produce
-**DIFFERENT**. Record dependency pins and any unmet environment requirement;
-never silently skip tests.
+code. The observer description allows a zero-sized chunk choice that may leave
+the offset unchanged for an iteration; the prototype was not available for
+reproduction here, so an indefinite hang is not established. Before adapting
+it, guarantee progress and add a bounded case/time budget. The comparator also
+needs bounded input size, schema checks, unique case IDs, and explicit
+missing-vs-null handling. Keep the useful parts: seeded input generation,
+public behavior observations, deterministic JSON, and listing counterexamples.
+Reproduce inside Docker with network disabled, exact imported checkout paths
+printed to stderr, and a planted defect that must produce **DIFFERENT**. Record
+dependency pins and any unmet environment requirement; never silently skip
+tests.
 
 ### Order of work and current planning state
 

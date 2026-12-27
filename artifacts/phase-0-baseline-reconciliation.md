@@ -33,8 +33,16 @@ Command:
 python -B -m pytest -q -rs -p no:cacheprovider
 ```
 
-Result: **exit 1** — 774 passed, 2 skipped, 2 failed. Both skips are
-POSIX-only. The failures are in `tests/test_delivery_cli_runner.py`: mocks
+Result: **exit 1** — 774 passed, 2 skipped, 2 failed.
+
+Skipped tests and reasons from `-rs`:
+
+- `tests/test_cli_local.py::test_reviewer_path_rejects_checkout_symlink_before_parent_traversal` —
+  `POSIX link traversal semantics` (`tests/test_cli_local.py:1068-1071`).
+- `tests/test_sandbox.py::test_pipe_polling_supports_descriptors_above_fd_setsize` —
+  `high descriptor polling is POSIX-only` (`tests/test_sandbox.py:668-669`).
+
+The failures are in `tests/test_delivery_cli_runner.py`: mocks
 expected to produce `WARN` reports instead yield `INCOMPLETE`, because those
 mock reports omit evidence now required by the delivery runner. This mismatch
 is recorded as baseline evidence and was not changed in Phase 0.
@@ -44,8 +52,10 @@ is recorded as baseline evidence and was not changed in Phase 0.
 `artifacts/httpx-4002-independent-evidence.md` records the owner's reported
 host-side run as independent evidence and marks SpecOracle support
 **blocked: unsupported**. It is not a SpecOracle verdict or a reproduction.
-The reported observer's zero-sized chunk can prevent progress; any future
-adaptation needs a bounded run and progress guarantee.
+The reported observer description includes a zero-sized chunk choice that
+may leave the offset unchanged for an iteration. The prototype was not
+available in this review to establish that it can hang indefinitely. Any
+adaptation needs a bounded run and a guaranteed progress condition.
 
 ## Phase 0 gate
 

@@ -41,9 +41,11 @@ observable through the selected constructor path.
 ## Prototype review
 
 The submitted `observe.py` and `compare.py` are reference material, not
-production-ready code to copy. `observe.py` can hang because `split()` may
-choose a zero-sized chunk and leave its offset unchanged. Any adaptation must
-guarantee progress and enforce case and time budgets. `compare.py` should add
+production-ready code to copy. The described `observe.py` splitter may choose
+a zero-sized chunk and leave its offset unchanged for an iteration; the
+prototype was not available here to establish an indefinite hang. Any
+adaptation must guarantee progress and enforce case and time budgets.
+`compare.py` should add
 input-size and schema bounds, reject duplicate case IDs, and distinguish a
 missing record from a record whose value is JSON `null`.
 

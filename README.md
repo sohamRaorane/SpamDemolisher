@@ -304,6 +304,253 @@ Only claim numbers your eval harness actually produced.
 - Comparing against a local quantized model to study the cost vs quality tradeoff.
 - Tracing dashboard (Langfuse) for every LLM call.
 
+## Real-PR readiness plan
+
+This is the proposed engineering plan for making SpecOracle useful on real
+pull requests. It is a plan, not a claim that the phases below are implemented
+or passed. Keep this section as the durable source of context across sessions.
+Each phase gets its own branch and independent review. Do not score a validation
+round while changing the tool, and do not merge or post a GitHub review until
+the owner has reviewed the evidence and explicitly authorized that action.
+
+### Readiness gate
+
+Before scoring, freeze a list of at least 10 real PRs from at least two
+repositories, their exact base/head SHAs, linked task sources, and known ground
+truth. Proposed thresholds to approve before the first scored run:
+
+1. At least 7 of 10 PRs receive a completed verdict without editing the PR.
+2. Every known bug-introducing PR in the frozen set is reported **FAIL**.
+3. No known-good PR in the set is reported **FAIL**.
+4. Three runs of the same pinned input produce the same verdict and evidence.
+5. Every report lists changed lines the selected checks never executed.
+
+Passing this gate means only that the frozen PRs met these thresholds. It does
+not establish a general detection rate or prove that code is bug-free.
+
+### Phase 0 — Reconcile the baseline
+
+Use the current `main` branch as the comparison baseline. At the start of this
+phase it points to `a730a2782bef50ad56ad668d00ed6fc36c312020`. Compare each
+finding below against that exact commit and current phase worktree; record it
+as present, fixed, or not verifiable with file and line evidence. Keep all
+pre-existing feature-branch edits intact and out of the baseline branch. The
+uploaded zip was an earlier reference; the owner has clarified that current
+`main`, not commit `248e3fb`, is the code baseline for this phase.
+
+| Finding to reconcile | Known evidence at `248e3fb` | Phase |
+|---|---|---:|
+| Generated tests are concatenated with PR tests for mutation | **PRESENT** — `harness/coordinator.py:158-177` | 1 |
+| Third-party imports can be rejected during staging | **PRESENT** — `verify/staging.py:128-209` allows stdlib or staged modules only | 2 |
+| Only one test file is staged and `conftest.py` is absent | **PRESENT** — `verify/mutation_runner.py:21-28, 112-154` invokes one `pr_tests.py`; no project `conftest.py` is staged | 2 |
+| Plans are bounded integer inputs with Boolean or built-in exception results | **PRESENT** — `generate/plan.py:15, 193-219, 589-592` | 3 |
+| Extraction is limited to public top-level synchronous functions | **PRESENT** — `extract/parser.py:1-3, 179-192` | 4 |
+| Mutation operators cover comparisons only | **PRESENT** — `verify/mutation.py:13, 39-56` | 5 |
+| Ollama response schema only emits the threshold plan | **PRESENT** — `generate/ollama.py:11-64` | 7 |
+| GitHub Actions workflow is fixture-specific | **PRESENT** — `.github/workflows/specoracle-demo.yml:8, 86-98` | 8 |
+
+The baseline audit is recorded in
+`artifacts/phase-0-baseline-reconciliation.md` against `main` at the SHA above.
+The full baseline suite result and skip reasons are recorded there as well.
+The HTTPX #4002 dry-run is recorded in
+`artifacts/httpx-4002-independent-evidence.md` as `blocked: unsupported`; it
+is independent evidence, not a SpecOracle result.
+
+**Gate:** one named baseline commit, a completed finding-by-finding comparison,
+and recorded skip reasons. Do not mark a finding fixed based on a later branch
+without checking its actual code and tests.
+
+### Phase 1 — Make verdicts honest
+
+- Run mutation against PR tests only. If generated tests are also evaluated
+  against mutants, report that as a separate, clearly named measurement.
+- A confirmed requirement mismatch remains **FAIL** even if mutation testing
+  is skipped or incomplete.
+- Explain target rejection precisely (for example, private, method, async, or
+  unsupported signature) instead of collapsing causes into “absent or
+  ambiguous.”
+- Zero generated mutants means “no mutants for these lines”; it is not a pass.
+- Add regression cases for both a buggy implementation and a weak test suite,
+  including FAIL with skipped mutation and WARN with no requirement mismatch.
+
+**Gate:** the known buggy case is **FAIL**, the weak-test case is **WARN**, and
+the requirement failure remains visible when mutation cannot run.
+
+### Phase 2 — Run real projects reproducibly
+
+- Stage a committed snapshot of the whole repository at each exact revision so
+  package context, relative imports, `conftest.py`, fixtures, and plugins are
+  available.
+- Run the project's own test command inside Docker. Do not silently omit a
+  test file or skip a dependency-related failure.
+- Build images only from reviewer-approved Dockerfiles and lockfiles from the
+  trusted base. If the PR changes dependencies, stop with **INCOMPLETE** until
+  a reviewer approves the image change.
+- Keep network disabled, source read-only, the process non-root, capabilities
+  dropped, and resource/output limits enforced.
+- Verify and report that imports resolve to the staged revision, not an
+  installed copy. Distinguish missing dependencies from unsupported or unsafe
+  imports.
+- Record image digest, Python version, project command, dependency lock, exact
+  revisions, timeouts, and resource budgets.
+
+**Gate:** HTTPX base and head suites run inside the sandbox with the observed
+counts from the independent dry run, subject to pinned dependencies and any
+clearly recorded environment differences.
+
+### Phase 3 — Compare base and head behavior
+
+Implement a deterministic command such as
+`specoracle compare --base <sha> --head <sha> --harness <reviewer-owned-file> --image <tag> --report <path>`.
+The harness is executable code, so it must be supplied and reviewed by a
+trusted reviewer. It must not come from the PR or be generated directly by a
+model. Record its digest, seed, and public inputs. Its output should contain
+one bounded record per case: case ID, result or exception type, and visible
+state.
+
+| Verdict | Meaning |
+|---|---|
+| **DIFFERENT** | A repeatable base/head difference exists; list cases for human review. Expected differences require a reviewer allowlist and reason. |
+| **NO DIFFERENCE OBSERVED** | No difference for the recorded inputs only; never proof of equivalence. |
+| **INCOMPLETE** | A side failed, timed out, imported the wrong revision, was nondeterministic, or produced truncated/invalid output. |
+
+Run each side twice and detect side-to-self nondeterminism. Bound output and
+input sizes; reject malformed records and duplicate case IDs. Report changed
+head lines the harness did not execute. State that code-under-test and harness
+share a process and hostile PR code could forge observations; this path checks
+honest regressions, not hostile code. Add a harness self-test with planted
+defects that must be detected.
+
+**Gate:** HTTPX #4002 reports cases, differences, unexecuted changed lines,
+repeatability, and planted-defect results. A clean result is phrased only as
+“no difference observed for these inputs.”
+
+### Phase 4 — Reach more targets safely
+
+Extend requirement-plan extraction to methods, private helpers, and async
+functions only through an explicit reviewer-owned setup adapter. Add strings,
+bytes, lists, or object/state inputs only when a real PR requires them. Every
+adapter must be data-only or allowlisted, bounded, and isolated; it must reject
+arbitrary imports, expressions, constructors, and attribute traversal.
+
+**Gate:** each supported target kind has a positive test and a clear rejection
+test for unsupported cases. Reports name the exact reason a target was not
+selected.
+
+### Phase 5 — Make mutation useful
+
+First evaluate an existing mutation tool such as mutmut inside the sandbox.
+Only add custom operators if the evaluation shows a concrete gap. Candidate
+operators include Boolean logic, `not`, arithmetic, numeric constants, slice
+bounds, removed statements, and return values. Mutate changed lines across all
+changed files; make runtime and mutant budgets configurable and report every
+error, timeout, survivor, and unrun mutant. A reviewer may label an equivalent
+survivor only with a recorded reason.
+
+**Gate:** a refactor like HTTPX #4002 produces a nonzero, reviewable mutant set
+or the report explicitly says no useful mutants were generated.
+
+### Phase 6 — Account for whole-PR coverage
+
+Check every changed behavior function, not just one selected target. For each
+changed line, report whether it was executed and compared, executed only, or
+never executed. Account for added, modified, deleted, and renamed paths,
+unmatched ticket clauses, and changes outside selected callables.
+
+**Gate:** a multi-file PR report accounts for every changed behavior file and
+line, with uncovered items blocking a clean PR-wide result.
+
+### Phase 7 — Keep local-model use optional
+
+Do this only after the deterministic path works. A local model may propose
+inputs, edge cases, or a harness draft from the ticket and approved public
+interface. A human reviews, edits, and saves the proposal. The model never
+decides PASS or FAIL. Do not send implementation bodies or PR test bodies to
+generation unless the information-isolation policy is separately reviewed and
+changed. Validate every added plan family with good and bad cases and preserve
+older replay behavior.
+
+**Gate:** show proposed cases that found gaps in the reviewed hand-written
+harness. If the model finds none, remove or defer the feature.
+
+### Phase 8 — Generalize GitHub Actions
+
+Use a generic workflow that reads `.specoracle.toml` and harness files from a
+trusted base revision. Pin SpecOracle to a full commit SHA. Grant only
+`contents: read`, keep secrets out of jobs that execute PR code, and show fork
+PRs as **NOT CHECKED**. Review `pull_request_target` trust boundaries before
+public use. Do not modify workflow permissions or repository policy as part of
+this plan without separate approval.
+
+**Gate:** a real same-repository PR reports its exact head SHA and full report
+without a workflow edit per PR; fork behavior is **NOT CHECKED** and tokenless.
+
+### Phase 9 — Freeze and score a validation set
+
+Run only after phases 0–3 pass. Freeze at least 10 PRs across at least two
+repositories, including refactors, bug fixes, and historically
+bug-introducing changes. Record known truth and thresholds before any run.
+Do not modify the tool during scoring; fix afterwards and use fresh PRs for a
+new score.
+
+| PR | Type | Known truth | Verdict | Changed lines unexecuted | Manual effort | Correct? |
+|---|---|---|---|---|---|---|
+|  |  |  |  |  |  |  |
+
+**Gate:** publish per-PR results, misses, false alarms, incomplete cases, and
+denominators. Do not call the sample representative of all pull requests.
+
+### HTTPX #4002: independent dry-run evidence and Docker follow-up
+
+The reported run compared `encode/httpx` base `e347fb5e93b91f7cf63a575f595f33db8d90fe20`
+and head `2710ee095137b83f1c81cd9d25d1b05e8f14f479`, with Python 3.12.3,
+directly on the host. It is **independent evidence**, not a SpecOracle result:
+
+- 54,649 public `Response` observations had 0 base/head differences.
+- 468 of 48,229 unique content-type strings reached the new regex fast path.
+- Planted chunker and charset defects were caught (645 and 164 differences).
+- A planted byte-counter defect was not observable because construction reset
+  the counter immediately afterward.
+- Selected project tests reported base 874 passed and head 914 passed; head
+  tests against base had 21 expected optimization-specific failures.
+- Unpinned `chardet` caused 4 additional failures on both sides; pin
+  `chardet==5.2.0` for reproduction.
+
+Allowed conclusion: no behavior difference was found for the listed inputs and
+methods. Not covered: real network streams, subclassed or monkeypatched
+responses, custom stream classes, callable `default_encoding`, concurrency,
+`elapsed`, and performance. Keep this record labelled **independent evidence**
+and **blocked: unsupported** for SpecOracle until the deterministic compare
+command is implemented.
+
+The submitted `observe.py` and `compare.py` are references, not drop-in product
+code. The observer's splitter chooses from a set containing `0` and does not
+advance its offset for a zero-sized chunk, so it can loop forever. Before
+adapting it, guarantee progress and add a bounded case/time budget. The
+comparator also needs bounded input size, schema checks, unique case IDs, and
+explicit missing-vs-null handling. Keep the useful parts: seeded input
+generation, public behavior observations, deterministic JSON, and listing
+counterexamples. Reproduce inside Docker with network disabled, exact imported
+checkout paths printed to stderr, and a planted defect that must produce
+**DIFFERENT**. Record dependency pins and any unmet environment requirement;
+never silently skip tests.
+
+### Order of work and current planning state
+
+1. Phase 0 baseline reconciliation.
+2. Phase 1 honest verdict and mutation separation.
+3. Phase 2 whole-project staging and own-test execution.
+4. Phase 3 deterministic base/head comparison.
+5. Phase 9 frozen validation round.
+6. Phases 4–8 only when the validation round or a real PR shows that capability
+   is needed.
+
+Phase 0's baseline comparison and suite outcome are recorded in
+`artifacts/phase-0-baseline-reconciliation.md`. Keep the prior `248e3fb`
+interim branch and the original feature worktree intact. After Phase 0 review
+and closeout, begin Phase 1 on its own branch; do not start scoring until
+phases 0–3 pass.
+
 ## 17. License and disclaimer
 
 Choose a license (MIT is common for portfolio projects). This tool produces evidence to help review code; it does not replace human review.

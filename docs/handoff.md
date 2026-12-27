@@ -120,3 +120,17 @@ Stage 1's public-data collection and analysis are complete on `product/stage-1-p
 No PR has human annotations, the three-row rubric calibration is pending human review, and no teams were contacted. All requirement/testability judgments and team interest remain unknown. Six repositories hit the 100-result search cap, and 36/50 sample PRs are from November or December; this is an exploratory baseline, not a representative estimate or proof of need. See [Stage 1 analysis](../artifacts/stage-1/analysis.md), [collection method](research/stage-1-collection-method.md), [sample](../artifacts/stage-1/public-pr-sample.csv), and [candidate frame](../artifacts/stage-1/candidate-frame.csv).
 
 GPT-6.2-Sol medium review findings on reproduction safety, issue URL normalization/scope, category counts, frame coverage, setup-code boundaries, documentation paths/direction, and whitespace were fixed. The final independent recheck of commit `24c3efe57cb6f16cdae74b5a64ab9c1b92b82a9c` found no findings. The Stage 1 branch was pushed and fast-forwarded into `origin/main` at `4f077fc19e15ebea3c5dcce90cdab87134775563`. Verification: `python -B -m pytest -q -p no:cacheprovider tests/test_stage1_collection.py` (8 passed); CLI selection replay exited 0 and matched all 50 selected base-field rows; `--help`, `ruff check --no-cache src tests scripts/stage1_collect_public_prs.py`, `ruff format --no-cache --check src tests scripts/stage1_collect_public_prs.py` (103 files), and `git diff --check origin/main...HEAD` all exited 0. The full pytest suite was not run for this data/docs/tooling-only stage. The study is merged with recommendation **revise**; it does not establish product demand. No existing milestone `passes` field was changed.
+
+## Real-PR readiness Phase 0 status
+
+Phase 0 is on `phase/0-baseline-reconcile`, based on `main` at
+`a730a2782bef50ad56ad668d00ed6fc36c312020`. The finding-by-finding baseline
+comparison and full-suite result are recorded in
+`../artifacts/phase-0-baseline-reconciliation.md`. The suite ended with 774
+passed, 2 POSIX-only skips, and 2 failures in `tests/test_delivery_cli_runner.py`;
+mock reports expected to yield WARN omitted evidence now required by the runner,
+so the actual result was INCOMPLETE. This mismatch remains recorded, not fixed.
+The HTTPX #4002 host run is independent evidence only and remains unsupported by
+SpecOracle; see `../artifacts/httpx-4002-independent-evidence.md`. No product
+code or milestone flags changed. The separate original feature worktree remains
+untouched. Phase 1 must use its own branch after Phase 0 review and closeout.

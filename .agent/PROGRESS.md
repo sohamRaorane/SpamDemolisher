@@ -546,3 +546,10 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Full suite passed: `866 passed, 2 skipped in 515.55s`. An earlier run had one unrelated Git subprocess timeout; its isolated rerun passed. The final full rerun passed.
 - Focused Stage 3 tests passed (`7 passed in 211.53s`); evaluator repeat check was identical. Ruff lint and format (190 files), mypy (49 files), compileall, and diff check passed.
 - A fresh GPT-6.2-Sol medium review is in progress. PR #11 was merged into `main` at `497180f`.
+
+### 2026-12-27 - Stage 4 easy install in progress
+
+- Added the trusted-base GitHub Actions demo path and installation guide. Same-repository PRs and manual runs from protected main are evaluated; fork PRs and manual runs from other branches get tokenless NOT CHECKED summaries.
+- GPT-6.2-Sol medium review found YAML parsing, manual-dispatch trust, and clean bootstrap issues. Workflow/guide fixes are applied; re-review and clean-checkout acceptance remain open.
+- Full suite: 893 passed, 2 skipped. Stage 4 acceptance tests: 11 passed. Ruff, mypy, compileall, diff check, and YAML parsing passed. ctionlint and GitHub CLI are unavailable, so no hosted dispatch was run.
+- Branch stage4/easy-install; PR #14 open. No existing milestone passes fields changed.

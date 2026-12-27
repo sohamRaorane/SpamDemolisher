@@ -141,4 +141,18 @@ Verification on 2026-12-27:
 - `python -m compileall -q src evals`: exit 0.
 - `git diff --check`: exit 0.
 
-A GPT-6.2-Sol medium re-review reported no unresolved P1/P2 findings; it notes that unclear-ticket and async-signature checks are fixture-specific. Follow-up review fixes are on [PR #13](https://github.com/sohamRaorane/SpamDemolisher/pull/13), which remains to be updated and merged. Stage 3's original implementation was merged through [PR #11](https://github.com/sohamRaorane/SpamDemolisher/pull/11) into `main` at merge commit `497180f`. No milestone `passes` fields changed.
+A GPT-6.2-Sol medium re-review reported no unresolved P1/P2 findings; it notes that unclear-ticket and async-signature checks are fixture-specific. Follow-up review fixes were merged through [PR #13](https://github.com/sohamRaorane/SpamDemolisher/pull/13). Stage 3's original implementation was merged through [PR #11](https://github.com/sohamRaorane/SpamDemolisher/pull/11) into `main` at merge commit `497180f`. No milestone `passes` fields changed.
+
+## Stage 4 status
+
+Stage 4's trusted-base replay workflow and install guide are on branch `stage4/easy-install`, PR #14. Same-repository pull requests and manual dispatch from protected `main` are eligible; fork PRs and manual dispatch from other branches use separate tokenless NOT CHECKED jobs. The GitHub token is used only by the trusted SHA-fetch step; PR files are staged into the existing restricted sandbox.
+
+Verification on 2026-12-27:
+- `python -B -m pytest -q -p no:cacheprovider`: exit 0, 893 passed, 2 skipped.
+- `python -B -m pytest -q -p no:cacheprovider tests/test_stage4_install.py`: exit 0, 11 passed.
+- Workflow plus two copyable guide YAML snippets parsed with PyYAML; workflow conditions and tokenless jobs were asserted in tests. `actionlint` is unavailable locally.
+- Ruff lint and format (191 files), mypy (49 files), compileall, and `git diff --check`: exit 0.
+- A local replay against the Stage 4 PR itself correctly returned NOT CHECKED because it does not change the demo's selected Python target. The GitHub CLI is unavailable, so no hosted manual dispatch was run.
+- GPT-6.2-Sol medium review found three issues (YAML syntax, manual checkout trust, and clean-repository bootstrap). The first two and guide bootstrap instructions were fixed; a fresh re-review remains required.
+
+Stage 4 is not marked complete until the fresh review and first-user acceptance are resolved. No existing milestone `passes` fields changed.

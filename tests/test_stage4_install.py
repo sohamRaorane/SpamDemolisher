@@ -44,6 +44,13 @@ def test_workflow_is_present_and_has_expected_structure() -> None:
 
 def test_fork_guard_precedes_any_credential_bearing_step() -> None:
     workflow = _workflow_or_synthetic()
+    assert "permissions: {}" in workflow
+    assert (
+        "github.event.pull_request.head.repo.full_name != github.repository" in workflow
+    )
+    assert (
+        "github.event.pull_request.head.repo.full_name == github.repository" in workflow
+    )
     steps = _step_blocks(workflow)
     guard = [
         index
@@ -59,6 +66,18 @@ def test_fork_guard_precedes_any_credential_bearing_step() -> None:
     assert guard, "fork PRs must report NOT CHECKED through an explicit step"
     assert credential_steps, "expected credential-bearing SHA fetch step"
     assert min(guard) < min(credential_steps)
+
+
+def test_manual_dispatch_uses_protected_main_and_untrusted_ref_is_not_checked() -> None:
+    workflow = _workflow_or_synthetic()
+    assert "manual-not-checked" in workflow
+    assert "github.ref != 'refs/heads/main'" in workflow
+    assert "github.ref == 'refs/heads/main'" in workflow
+    assert "ref: ${{ github.event.pull_request.base.sha || github.sha }}" in workflow
+    assert (
+        "ref: ${{ github.event.pull_request.base.sha || inputs.base_ref }}"
+        not in workflow
+    )
 
 
 def test_workflow_permissions_are_read_only_and_do_not_write_prs() -> None:

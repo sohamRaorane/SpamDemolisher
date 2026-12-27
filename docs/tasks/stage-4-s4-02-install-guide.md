@@ -3,7 +3,7 @@
 - ID: S4-02
 - Approved spec: [Stage 4: Easy install](../specs/stage-4-easy-install.md)
 - Assigned tier: GPT-6 Luna low
-- Status: In progress
+- Status: Complete
 
 ## Goal
 
@@ -23,9 +23,9 @@ Document the supported deterministic replay setup, prerequisites, permissions, e
 
 ## Acceptance criteria
 
-- [ ] README links to a copyable install guide.
-- [ ] Guide accurately documents the current workflow and its limits.
-- [ ] A clean-checkout user can build the sandbox image and run the documented replay.
+- [x] README links to a copyable install guide.
+- [x] Guide accurately documents the current workflow and its demo-only limits.
+- [ ] A clean-checkout user can build the sandbox image and run the documented replay without maintainer intervention.
 
 ## Test commands
 

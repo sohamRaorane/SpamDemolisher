@@ -56,12 +56,25 @@ jobs:
     permissions: {}
     steps:
       - name: Mark the fork PR as not checked
-        run: echo 'SpecOracle: NOT CHECKED (fork pull requests are not evaluated).' >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Status: NOT CHECKED - fork pull requests are not evaluated.' >> "$GITHUB_STEP_SUMMARY"
+
+  manual-not-checked:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require dispatch from protected main
+        run: |
+          echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Status: NOT CHECKED - manual runs must use the protected main workflow.' >> "$GITHUB_STEP_SUMMARY"
 
   specoracle:
     if: >-
-      github.event_name != 'pull_request_target' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -95,7 +108,7 @@ SHAs for PR events and manual inputs for `workflow_dispatch`:
       - name: Check out trusted base revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -207,6 +220,29 @@ The fetch step is the credential-bearing boundary. Keep it after the job-level
 fork gate, use its token only for these trusted Git fetches, and do not checkout
 or run the PR head on the host. The sample matches the repository's [demo
 workflow](../../.github/workflows/specoracle-demo.yml).
+
+## Bootstrap from a clean repository
+
+The checked-in workflow is a demo, not a drop-in reviewer for arbitrary Python
+projects. To reproduce it from a clean checkout:
+
+1. Create an empty repository you control and clone it locally.
+2. Copy the workflow, SpecOracle package and project metadata from a reviewed,
+   pinned SpecOracle revision. Copy the `boundary_eligibility` case directory
+   as the demo's reviewer inputs and Docker build context.
+3. Commit these trusted files to the protected `main` branch and enable GitHub
+   Actions. Keep `contents: read`; no provider or comment secret is needed.
+4. Open a same-repository PR that changes the demo's `good_impl.py` target to
+   trigger the evaluation, or manually dispatch from protected `main` with
+   full base and head commit SHAs.
+5. Read the Actions summary. Confirm the checked revision and status before
+   treating the run as evidence.
+
+Do not use this demo as a general review configuration: it evaluates the
+selected boundary case and its committed plan. To review another project,
+maintain a reviewer-owned ticket and approved plan on the trusted base, select
+the target inputs explicitly, and validate the resulting workflow and sandbox
+boundary before requiring the check.
 
 ## Ticket and provider configuration
 

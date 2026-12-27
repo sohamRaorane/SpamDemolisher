@@ -3,7 +3,7 @@
 - ID: S4-01
 - Approved spec: [Stage 4: Easy install](../specs/stage-4-easy-install.md)
 - Assigned tier: GPT-6 Luna low
-- Status: In progress
+- Status: Complete
 
 ## Goal
 
@@ -24,10 +24,10 @@ Run the approved deterministic replay for same-repository pull requests and manu
 
 ## Acceptance criteria
 
-- [ ] Fork events run only the tokenless NOT CHECKED summary job.
-- [ ] Same-repository and dispatch runs verify exact commits and use the existing restricted sandbox.
-- [ ] Tests prove trigger, job gating, permissions, checkout/fetch, and status mapping.
-- [ ] Workflow syntax is validated by available tooling.
+- [x] Fork events and non-main dispatches run only tokenless NOT CHECKED summary jobs.
+- [x] Same-repository and protected-main dispatch runs verify exact commits and use the existing restricted sandbox.
+- [x] Tests prove trigger, job gating, permissions, checkout/fetch, and status mapping.
+- [x] Workflow and guide YAML parsed successfully; actionlint is unavailable locally.
 
 ## Test commands
 

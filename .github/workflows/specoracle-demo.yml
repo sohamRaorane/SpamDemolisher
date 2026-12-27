@@ -27,12 +27,25 @@ jobs:
     permissions: {}
     steps:
       - name: Mark fork pull request as not checked
-        run: echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"; echo '**Status: NOT CHECKED** — fork pull requests are outside this install flow.' >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
+          echo '**Status: NOT CHECKED** - fork pull requests are outside this install flow.' >> "$GITHUB_STEP_SUMMARY"
+
+  manual-not-checked:
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require dispatch from protected main
+        run: |
+          echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
+          echo '**Status: NOT CHECKED** - manual runs must use the protected main branch workflow.' >> "$GITHUB_STEP_SUMMARY"
 
   demo-check:
     if: >-
-      github.event_name != 'pull_request_target' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     name: Run SpecOracle demo check
     runs-on: ubuntu-latest
     env:

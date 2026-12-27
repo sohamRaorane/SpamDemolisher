@@ -85,6 +85,9 @@ Out of scope for the MVP:
 
 ## Pull request scope and status
 
+For setup in your own GitHub Actions workflow, see the
+[GitHub Actions installation guide](docs/installation/github-actions.md).
+
 Use `specoracle scope` to inventory every committed path between the merge base
 and the requested head without running repository code, tests, Docker, or a
 model:

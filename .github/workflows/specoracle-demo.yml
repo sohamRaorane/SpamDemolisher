@@ -4,8 +4,6 @@ on:
   pull_request_target:
     branches:
       - main
-    paths:
-      - "evals/cases/boundary_eligibility/good_impl.py"
   workflow_dispatch:
     inputs:
       base_ref:
@@ -21,7 +19,20 @@ permissions:
   contents: read
 
 jobs:
+  fork-not-checked:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Mark fork pull request as not checked
+        run: echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"; echo '**Status: NOT CHECKED** — fork pull requests are outside this install flow.' >> "$GITHUB_STEP_SUMMARY"
+
   demo-check:
+    if: >-
+      github.event_name != 'pull_request_target' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     name: Run SpecOracle demo check
     runs-on: ubuntu-latest
     env:

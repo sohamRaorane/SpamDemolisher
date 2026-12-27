@@ -9,7 +9,9 @@
 - Number that started onboarding: **__/ opted-in teams**
 - Number with an exit review: **__/ opted-in teams**
 - Number that completed four weeks: **__/ opted-in teams**
-- Missing or withdrawn team outcomes: list pseudonymous IDs only; explain which denominator is affected.
+- Withdrawals, early exits, and deletion requests: report counts and affected denominators. Do not retain attributable details after a deletion request. Retain a known opt-out only as an agreed non-attributable aggregate; otherwise report the resulting unknown/attrition count.
+- Check-in collection began only after active opt-in: yes / no. Collection stopped on withdrawal: yes / no.
+- Aggregate treatment: suppress cells smaller than 3. A 3–5 team cohort cannot be promised anonymous, even when the report contains only pseudonymous or aggregate data.
 
 ## Onboarding and operation
 
@@ -18,14 +20,15 @@
 | Installed |  | Teams opted in |  |  |
 | First eligible run reported |  | Teams opted in |  |  |
 | Team completed four weeks |  | Teams opted in |  |  |
-| Team with known exit state |  | Teams opted in |  |  |
-| Enabled at exit |  | Teams completed |  |  |
-| Disabled at exit |  | Teams completed |  |  |
-| Unknown exit state |  | Teams completed |  |  |
+| C: teams completed four weeks |  | Teams opted in |  |  |
+| K: completed teams with explicit enabled/disabled exit |  | C |  |  |
+| E: completed teams explicitly enabled at exit |  | C |  |  |
+| Completed teams explicitly disabled at exit |  | C |  |  |
+| Completed teams with unknown exit state |  | C |  |  |
 
 ## Check results
 
-Report check counts by status with an explicit denominator. `INCOMPLETE`, `NOT CHECKED`, and missing reports are not successful checks.
+One attempt is one `pull_request_target` workflow attempt per GitHub Actions run for `opened`, `synchronize`, or `reopened` pull requests targeting `main`. The workflow evaluates only its configured target and needs reviewer-owned ticket/approved plan inputs, target-specific implementation/tests, and sandbox configuration; starting an event does not mean all changed functions were checked. Fork and explicitly recorded out-of-target attempts are `NOT CHECKED`; manual dispatch is unsupported. Each attempt contributes exactly once to one observed status or to missing-report outcomes. `INCOMPLETE`, `NOT CHECKED`, and missing reports are not successful checks.
 
 | Status | Count | Denominator / coverage | Notes |
 | --- | ---: | ---: | --- |
@@ -34,19 +37,22 @@ Report check counts by status with an explicit denominator. `INCOMPLETE`, `NOT C
 | FAIL |  |  |  |
 | INCOMPLETE |  |  |  |
 | NOT CHECKED |  |  |  |
-| Unknown or unreported |  |  |  |
+| Missing report/outcome |  |  |  |
+
+`attempt count = PASS + WARN + FAIL + INCOMPLETE + NOT CHECKED + missing report/outcome`. Reconcile this equality for every week and for the cumulative total. Keep check-in submission missingness separate from workflow-attempt missing reports.
 
 ## Pilot gate
 
-The gate is **met** only if:
+Define `C` = teams completing all four weeks, `K` = completed teams with an explicit enabled/disabled exit state, and `E` = completed teams explicitly enabled at exit. Unknown exit states stay in `C`, but are excluded from `K` and `E`.
 
-1. at least **3 teams completed** the four-week pilot; and
-2. at least **two thirds** of completed teams were known to be still enabled at exit.
+The gate is **not evaluated** unless `C >= 3` and `K >= 3`. Once both minimums hold, the gate is **met** only if `3*E >= 2*C`:
 
-Calculate `enabled fraction = teams known enabled at exit / teams completed`. Unknown exit states remain in the completed-team denominator and do not count in the enabled numerator; show their count separately (for example, `2 enabled / 3 completed = 66.7%, 1 unknown`). If fewer than three teams completed, record the gate as **not evaluated**. If the completed-team threshold is met but retention is below two thirds, record **unmet**. Do not omit a team that opted out or stopped responding to improve the result.
+For example, `C=3, K=3, E=2` passes (`6 >= 6`). `C=4, K=3, E=2` fails (`6 < 8`); an unknown exit cannot disappear from `C`. `C=3, K=2` is not evaluated because known exits are insufficient. An opt-out with a known disabled state is included in `K` and `C`, and not in `E`. A stopped response remains in `C` if the team completed four weeks, but not in `K` or `E`. Do not omit a team that opted out or stopped responding to improve retention.
 
-- Completed-team threshold: met / unmet; `__/3 minimum`
-- Retention threshold: met / unmet / unknown; `enabled __ / completed __; unknown exit __`
+- Completed-team threshold: met / unmet / not evaluated; `C=__; require C >= 3`
+- Known-exit threshold: met / unmet / not evaluated; `K=__; require K >= 3`
+- Retention threshold: met / unmet / not evaluated; `E=__; C=__; check 3*E >= 2*C`
+- Unknown exit states: `C-K=__`
 - Overall result: met / unmet / not evaluated
 
 ## Reliability and support

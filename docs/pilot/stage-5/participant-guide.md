@@ -4,7 +4,7 @@
 
 The four-week pilot checks whether a Python team can install SpecOracle's Stage 4 GitHub Actions workflow, use its pull-request reports, and choose to keep the workflow enabled. Participation is voluntary. A team may pause or leave at any time.
 
-The pilot kit does not send telemetry or upload repository data. Your team keeps its source code, tickets, test output, and full reports in its own repository. If you opt in to the pilot tracker, share only the pseudonymous operational fields listed in the tracker template.
+The pilot kit does not send telemetry or upload repository data. The project owner must have your active opt-in before collecting any check-ins. At opt-in, choose whether the project owner may retain a non-attributable aggregate count of a known opt-out; this choice is separate from joining the pilot. Your team keeps its source code, tickets, test output, and full reports in its own repository. If you opt in to the pilot tracker, share only the pseudonymous operational fields listed in the tracker template. You can withdraw at any time; withdrawal stops new collection. You may request deletion of the team's raw tracker row. If you previously consented to aggregate retention, only the non-attributable aggregate opt-out count may remain; otherwise that outcome becomes unknown in the report.
 
 ## Before opting in
 
@@ -16,7 +16,7 @@ Confirm that the team:
 - agrees to the four-week schedule and minimal manual check-ins; and
 - will not put names, email addresses, repository names, source, tickets, full reports, or secrets in the pilot tracker.
 
-The Stage 4 workflow evaluates same-repository pull requests targeting `main`. Fork pull requests are reported as `NOT CHECKED`. Manual dispatch is not supported. An incomplete check is not a pass. Review each result with the report and existing project checks.
+The Stage 4 workflow can start for `opened`, `synchronize`, or `reopened` same-repository pull requests targeting `main`. That event does not mean every changed function was evaluated: the demo evaluates only its configured target and requires reviewer-owned ticket/approved-plan inputs, target-specific implementation/tests, and the configured sandbox image. Fork pull requests are reported as `NOT CHECKED`. Manual dispatch is not supported. An incomplete check is not a pass. Review each result with the report and existing project checks.
 
 ## Opt in and onboarding
 
@@ -26,9 +26,9 @@ Follow the [onboarding checklist](onboarding-checklist.md). Keep the workflow in
 
 ## Four-week schedule
 
-1. **Onboarding:** install the workflow and record whether the first eligible pull request produced a usable report.
-2. **Weeks 1–3:** complete one short [weekly check-in](weekly-check-in.md) each week. Report counts by status if convenient; do not attach the reports.
-3. **Week 4:** complete the [exit review](exit-review.md), including whether the workflow is still enabled.
+1. **Onboarding:** install the workflow, complete the configured-target preflight, and record whether the first eligible pull request produced a usable report.
+2. **Weeks 1–3:** complete one short [weekly check-in](weekly-check-in.md) each week. Report workflow-attempt counts by status; do not attach reports.
+3. **Week 4:** record week-four counts and the final enabled state once in the [exit review](exit-review.md). Do not duplicate week-four counts in a weekly check-in.
 
 If a check is `INCOMPLETE`, `NOT CHECKED`, or missing, report that status as-is. It does not count as a successful check. A missing response is unknown, not PASS.
 
@@ -46,8 +46,8 @@ You may stop check-ins or leave the pilot without penalty. To pause evaluation, 
 
 The tracker is manual and opt-in. It asks for a pseudonymous team ID, dates or week numbers, counts, status categories, support effort, and enabled/disabled/unknown state. It must not contain names, email addresses, repository identifiers, source, tickets, full reports, secrets, or free-text details that reveal them. Keep any raw reports locally in the team's own repository and share none through the pilot kit.
 
-The project owner uses the aggregate template to report denominators and missing values. Teams can request that their submitted tracker row be removed before the aggregate is finalized; the owner should then recompute the denominators and label the missing outcome unknown.
+The project owner uses the aggregate template to report denominators and missing values. Teams can request that their submitted tracker row be removed; the owner should remove it, recompute denominators, and report any resulting attrition/unknown count. A known opt-out remains in the aggregate as disabled only where the participant separately consented to retaining that non-attributable fact. The cohort is only 3–5 teams, so aggregation does not guarantee anonymity; suppress cells smaller than 3 and never publish attributable quotes.
 
 ## What counts as the pilot gate
 
-The proposed gate requires at least **3 completed teams** and at least **2/3 of completed teams still enabled at exit**. The enabled fraction is `completed teams enabled at exit / completed teams with a known exit state`. Missing exit states remain unknown and are shown separately. The pilot result is not established until real teams participate; preparing this guide does not complete Stage 5.
+Use `C` for four-week completed teams, `K` for completed teams with an explicit enabled/disabled exit state, and `E` for completed teams explicitly enabled at exit. The gate is not evaluated unless `C >= 3` and `K >= 3`; then it is met only if `3*E >= 2*C`. Unknown exit states stay in `C`, not `K` or `E`, so they cannot improve the retention fraction. Show opt-outs as disabled when known. Explain any deletion-request impact without preserving attributable details. Aggregated reporting suppresses small cells, but the 3–5 team cohort is small and cannot be promised anonymous. The pilot result is not established until real teams participate; preparing this guide does not complete Stage 5.

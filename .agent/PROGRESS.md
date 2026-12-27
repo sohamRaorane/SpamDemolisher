@@ -554,3 +554,11 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - `python -B -m pytest -q -p no:cacheprovider`: exit 0, 897 passed, 2 skipped in 798.87s. Stage 4 focused tests: exit 0, 15 passed. Ruff lint/format, mypy (49 files), compileall, diff check, and YAML parsing passed. A separate read-only verification found no remaining P1/P2 issue in the reviewed guard tests.
 - S4-03 remains pending: two clean-synthetic CLI attempts failed during Git revision resolution, so the path was not retried under the repository's two-attempt rule. `actionlint` is unavailable and no hosted workflow run was available before this workflow reached `main`.
 - Branch `stage4/easy-install`; PR #14 open. The workflow implementation is ready to merge, but first-user acceptance is not complete. No existing milestone `passes` fields changed.
+
+### 2026-12-27 - Stage 5 pilot kit readiness
+
+- The user approved the Stage 5 pilot-kit spec: `docs/specs/stage-5-pilot.md`. S5-01/S5-02/S5-03 deliverables are complete under `docs/pilot/stage-5/`; task files record kit readiness, not pilot outcome.
+- The kit requires active opt-in before collection, stops collection on withdrawal, honors raw-row deletion requests, and allows only a separately consented non-attributable opt-out aggregate to remain. The 3–5 team cohort is not promised anonymous; small aggregate cells are suppressed.
+- Count unit is one `pull_request_target` workflow attempt per Actions run for opened/synchronized/reopened PRs to main. Per period, attempts reconcile to PASS/WARN/FAIL/INCOMPLETE/NOT CHECKED plus missing report. Weeks 1–3 use check-ins; week 4 is captured once in exit review.
+- Gate: C = four-week completers, K = completers with explicit exit state, E = completers explicitly enabled at exit. Not evaluated unless C>=3 and K>=3; then met only when 3*E>=2*C. Unknown exit states remain in C, not K or E.
+- Real-world Stage 5 outcome remains pending user recruitment and a four-week pilot with 3–5 teams. No pilot results are claimed and no existing milestone `passes` fields changed.

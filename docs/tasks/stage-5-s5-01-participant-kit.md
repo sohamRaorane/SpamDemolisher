@@ -3,7 +3,7 @@
 - ID: S5-01
 - Approved spec: [Stage 5: Pilot readiness and feedback](../specs/stage-5-pilot.md)
 - Assigned tier: GPT-6 Luna low
-- Status: In progress
+- Status: Complete
 
 ## Goal
 
@@ -29,9 +29,9 @@ Give volunteer teams clear, repeatable instructions for deciding whether to join
 
 ## Acceptance criteria
 
-- [ ] The participant guide explains purpose, prerequisites, opt-in, data boundaries, support/incident steps, disablement, and exit.
-- [ ] The checklist has observable setup and first-run steps and a safe path for an incomplete result.
-- [ ] Both documents make clear that a team can stop at any time and that no telemetry is sent by the kit.
+- [x] The participant guide explains purpose, prerequisites, opt-in, data boundaries, support/incident steps, disablement, and exit.
+- [x] The checklist has observable setup and first-run steps and a safe path for an incomplete result.
+- [x] Both documents make clear that a team can stop at any time and that no telemetry is sent by the kit.
 
 ## Test commands
 

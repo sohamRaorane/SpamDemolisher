@@ -3,7 +3,7 @@
 - ID: S5-03
 - Approved spec: [Stage 5: Pilot readiness and feedback](../specs/stage-5-pilot.md)
 - Assigned tier: GPT-6 Luna low
-- Status: Pending
+- Status: Complete
 
 ## Goal
 
@@ -30,9 +30,9 @@ Make the pilot outcome reproducible and prevent missing or incomplete evidence f
 
 ## Acceptance criteria
 
-- [ ] The report template computes the completion count and enabled fraction from explicit denominators.
-- [ ] The gate is at least three completed teams and at least two thirds still enabled at exit.
-- [ ] The handoff distinguishes pilot-kit readiness from the real-world pilot outcome, which awaits user recruitment and results.
+- [x] The report template defines `C`, `K`, and `E` and uses explicit denominators.
+- [x] The gate requires `C >= 3`, `K >= 3`, and `3*E >= 2*C`; unknown exits remain in `C` and insufficient known exits are not evaluated.
+- [x] The handoff distinguishes pilot-kit readiness from the real-world pilot outcome, which awaits user recruitment and results.
 
 ## Test commands
 

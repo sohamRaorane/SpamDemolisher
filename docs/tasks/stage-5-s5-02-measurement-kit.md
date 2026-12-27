@@ -3,7 +3,7 @@
 - ID: S5-02
 - Approved spec: [Stage 5: Pilot readiness and feedback](../specs/stage-5-pilot.md)
 - Assigned tier: GPT-6 Luna low
-- Status: In progress
+- Status: Complete
 
 ## Goal
 
@@ -30,9 +30,9 @@ Provide minimal, opt-in instruments to record pilot operations and the end-of-pi
 
 ## Acceptance criteria
 
-- [ ] The weekly check-in asks about installation, usability, incomplete runs, blockers, support effort, and current enabled state.
-- [ ] The exit review captures enabled/disabled status and reasons, with optional feedback that does not request code or secrets.
-- [ ] The tracker has a documented field schema, valid enum values, and no identifying or repository-content columns.
+- [x] The weekly check-in asks about installation, usability, incomplete runs, blockers, support effort, and current enabled state for weeks 1–3 only.
+- [x] The exit review captures week-four and cumulative counts, enabled/disabled status and reasons, with optional feedback that does not request code or secrets.
+- [x] The tracker has a documented field schema, valid enum values, attempt/outcome reconciliation, consent fields, and no identifying or repository-content columns.
 
 ## Test commands
 

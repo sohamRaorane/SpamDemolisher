@@ -157,3 +157,11 @@ Verification on 2026-12-27:
 - GPT-6.2-Sol medium found three remaining Stage 4 test-guard gaps. Commit `6ba5594` now asserts the exact fork condition and empty permissions and scopes the setup reporter condition to that named step. Focused tests and a separate read-only verification found no remaining P1/P2 issue in those checks.
 
 The workflow implementation is ready to merge, but Stage 4 first-user acceptance remains open until S4-03's clean synthetic success/defect run is resolved. No existing milestone `passes` fields changed.
+
+## Stage 5 pilot kit status
+
+Stage 5's approved pilot kit is prepared on `stage5/pilot`. It includes participant and onboarding guidance, opt-in/withdrawal and data-handling rules, weeks 1–3 check-ins, a week-four exit review, a pseudonymous tracker schema, and an evaluation template. No telemetry or automatic upload was added. S5-01, S5-02, and S5-03 kit tasks are complete.
+
+The Stage 5 real-world outcome remains pending: the user must recruit 3–5 volunteer teams and run the four-week pilot. The gate defines `C` as four-week completers, `K` as completers with explicit exit state, and `E` as completers explicitly enabled at exit. It is not evaluated unless `C >= 3` and `K >= 3`; then it is met only when `3*E >= 2*C`. Unknown exit states remain in `C`, not `K` or `E`. An opt-out with known disabled state remains counted; deletion requests remove the raw row and are handled according to the participant's separate consent for retaining a non-attributable aggregate.
+
+Attempt unit: one `pull_request_target` workflow attempt per Actions run for an `opened`, `synchronize`, or `reopened` PR targeting `main`. Fork and explicitly logged out-of-target attempts are `NOT CHECKED`. Each attempt must reconcile to one status (`PASS`, `WARN`, `FAIL`, `INCOMPLETE`, `NOT CHECKED`) or one missing-report outcome. Weeks 1–3 are weekly check-ins; week 4 is recorded once in the exit review. No existing milestone `passes` fields changed.

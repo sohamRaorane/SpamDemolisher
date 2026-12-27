@@ -23,21 +23,59 @@ The generator does not receive implementation bodies. Execution and mutation out
 ## Architecture
 
 ```mermaid
-flowchart TD
-    A[Committed base and head revisions] --> B[Scope inventory]
-    T[Reviewer-owned ticket] --> C[Plan generation or approved replay]
-    B --> D[Extract changed public interfaces]
-    D --> C
-    C --> V[Validate structured plan]
-    V --> K[Compile tests]
-    K --> X[Restricted Docker execution]
-    A --> X
-    X --> X1[Generated specification tests]
-    X --> X2[PR tests and changed-line mutations]
-    X1 --> R[Evidence report]
-    X2 --> R
-    R --> M[Markdown report]
-    M --> G[GitHub Actions summary]
+flowchart LR
+  subgraph TRUST[Trusted review inputs]
+    PR[Pull request<br/>base SHA + head SHA]
+    TICKET[Reviewer-owned ticket]
+    PLAN[Approved plan\nor local generator]
+    POLICY[Target + test selection]
+  end
+
+  subgraph ANALYZE[Host-side analysis]
+    INV[Committed change inventory]
+    AST[Python AST interface extraction]
+    VALIDATE[Plan schema<br/>+ target validation]
+    COMPILE[Temporary pytest compilation]
+  end
+
+  subgraph ISOLATE[Restricted Docker sandbox]
+    INPUT[Read-only staged source<br/>+ tests]
+    SPEC[Generated specification tests]
+    PRTEST[Project PR tests]
+    MUT[Changed-line mutants]
+    RESULT[Bounded execution outcomes]
+  end
+
+  subgraph REVIEW[Review evidence]
+    REPORT[Markdown report<br/>status + coverage + limitations]
+    LOCAL[CLI output / report file]
+    ACTIONS[GitHub Actions summary]
+  end
+
+  PR --> INV --> AST --> VALIDATE
+  TICKET --> VALIDATE
+  PLAN --> VALIDATE
+  POLICY --> VALIDATE
+  VALIDATE --> COMPILE --> INPUT
+  PR --> INPUT
+  INPUT --> SPEC
+  INPUT --> PRTEST
+  INPUT --> MUT
+  SPEC --> RESULT
+  PRTEST --> RESULT
+  MUT --> RESULT
+  RESULT --> REPORT
+  REPORT --> LOCAL
+  REPORT --> ACTIONS
+
+  classDef trusted fill:#e8f1ff,stroke:#3569a8,color:#132b48,stroke-width:1.5px;
+  classDef analysis fill:#f1eaff,stroke:#7651a6,color:#2b1944,stroke-width:1.5px;
+  classDef sandbox fill:#fff3d9,stroke:#b87916,color:#422b08,stroke-width:1.5px;
+  classDef output fill:#e5f6ec,stroke:#348255,color:#163d27,stroke-width:1.5px;
+  class PR,TICKET,PLAN,POLICY trusted;
+  class INV,AST,VALIDATE,COMPILE analysis;
+  class INPUT,SPEC,PRTEST,MUT,RESULT sandbox;
+  class REPORT,LOCAL,ACTIONS output;
 ```
 
 ### Main code areas
@@ -104,6 +142,8 @@ The report is written to `artifacts/t7-demo.md`. With the current checkout, the 
 The command above is only a fixture smoke test. For a real project PR, select its actual ticket and exact base/head commits, keep the reviewer-owned ticket and approved plan outside the evaluated checkout, and build an image with that project's test dependencies. Follow the [manual real-PR walkthrough](docs/manual-real-pr-check.md) for local and GitHub Actions runs. The checked-in workflow is a configured demo, so adapt its target paths, plan, tests, and image before using it in another project.
 
 The repository's GitHub Actions example is in the [installation guide](docs/installation/github-actions.md). It runs for same-repository pull requests opened, synchronized, or reopened against `main`. Fork pull requests receive a tokenless **NOT CHECKED** result. Manual dispatch is unsupported. The workflow publishes the report to the Actions summary and does not post PR comments.
+
+**Current CI setup blocker:** GitHub is currently blocking this public repository's `pull_request_target` event before jobs start. An Actions administrator must explicitly allow that event in the repository's or organization’s Actions event policy before hosted PR checks can run. See [GitHub's `pull_request_target` security and default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target). This is an external repository policy setting; changing workflow source alone cannot enable it. Do not switch to `pull_request` solely to get a green run because that changes which workflow definition runs and needs a separate security review.
 
 ## Reading a report
 

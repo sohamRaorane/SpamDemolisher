@@ -264,6 +264,7 @@ def assess_requirement_coverage(
     executed_identifier: str | None = None,
     executed_outcomes: Mapping[str, str] | None = None,
     evidenced_requirement_ids: frozenset[str] | None = None,
+    evidenced_target_ids_by_requirement: Mapping[str, frozenset[str]] | None = None,
 ) -> RequirementEvidence:
     """Report per-clause evidence for single- or multi-target execution."""
     if executed_outcomes is None:
@@ -304,15 +305,21 @@ def assess_requirement_coverage(
         elif not linked_ids:
             state = "unmatched"
         else:
+            evidenced_targets = (
+                evidenced_target_ids_by_requirement.get(
+                    item.clause.requirement_id, frozenset()
+                )
+                if evidenced_target_ids_by_requirement is not None
+                else None
+            )
             executed_for_clause = [
-                identifier for identifier in linked_ids if identifier in executions
+                identifier
+                for identifier in linked_ids
+                if identifier in executions
+                and (evidenced_targets is None or identifier in evidenced_targets)
             ]
             if not executed_for_clause:
                 state = "linked_not_executed"
-            elif any(
-                executions[identifier] == "failed" for identifier in executed_for_clause
-            ):
-                state = "failed"
             elif any(
                 executions[identifier] == "incomplete"
                 for identifier in executed_for_clause
@@ -320,6 +327,10 @@ def assess_requirement_coverage(
                 state = "incomplete"
             elif len(executed_for_clause) < len(linked_ids):
                 state = "partial"
+            elif any(
+                executions[identifier] == "failed" for identifier in executed_for_clause
+            ):
+                state = "failed"
             else:
                 state = "executed"
                 passed_clauses += 1

@@ -39,6 +39,9 @@ class Extraction:
     # Heads of merge-base resolution, kept for callers/tests.
     merge_base: str = ""
     head_sha: str = ""
+    deleted_callable_ranges: dict[tuple[str, str], tuple[tuple[int, int], ...]] = field(
+        default_factory=dict
+    )
 
 
 def is_test_path(path: str) -> bool:
@@ -201,22 +204,28 @@ def _parse_diff(diff_text: str) -> dict[str, _DiffEntry]:
     entries: dict[str, _DiffEntry] = {}
     current: _DiffEntry | None = None
     current_key: str | None = None
+    old_line: int | None = None
+    new_line: int | None = None
 
     def remember() -> None:
         if current is not None and current_key is not None:
             entries[current_key] = current
 
-    for line in diff_text.splitlines():
+    for line in diff_text.split("\n"):
+        if line.endswith("\r"):
+            line = line[:-1]
         if line.startswith("diff --git "):
             remember()
             current = _DiffEntry()
             current_key = None
+            old_line = None
+            new_line = None
             continue
         if current is None:
             continue
-        if line.startswith("--- "):
+        if line.startswith("--- ") and old_line is None:
             current.old_path = _strip_diff_prefix(line[4:])
-        elif line.startswith("+++ "):
+        elif line.startswith("+++ ") and old_line is None:
             current.new_path = _strip_diff_prefix(line[4:])
             if current.new_path is None:
                 current.deleted = True
@@ -228,17 +237,21 @@ def _parse_diff(diff_text: str) -> dict[str, _DiffEntry]:
             if match is None:
                 continue
             old_start = int(match.group(1))
-            old_count = int(match.group(2)) if match.group(2) is not None else 1
             new_start = int(match.group(3))
-            new_count = int(match.group(4)) if match.group(4) is not None else 1
-            for number in range(new_start, new_start + new_count):
-                current.lines.append(number)
-            if old_count > 0 and new_count == 0:
-                # Pure deletion: no head lines changed; keep old range for
-                # base-function attribution without touching adjacent functions.
-                current.deleted_old_ranges.append(
-                    (old_start, old_start + old_count - 1)
-                )
+            old_line = old_start
+            new_line = new_start
+        elif line.startswith("-") and not (
+            old_line is None and line.startswith("--- ")
+        ):
+            if old_line is not None:
+                current.deleted_old_ranges.append((old_line, old_line))
+                old_line += 1
+        elif line.startswith("+") and not (
+            new_line is None and line.startswith("+++ ")
+        ):
+            if new_line is not None:
+                current.lines.append(new_line)
+                new_line += 1
     remember()
     return entries
 
@@ -331,6 +344,7 @@ def _extract_changes_between(
     changed_lines: dict[str, tuple[int, ...]] = {}
     deleted_paths: list[str] = []
     deleted_functions: list[DeletedFunction] = []
+    deleted_callable_ranges: dict[tuple[str, str], list[tuple[int, int]]] = {}
 
     for path in sorted(entries):
         if not path.endswith(".py") or is_test_path(path):
@@ -391,6 +405,9 @@ def _extract_changes_between(
                 for base_fn in base_functions:
                     if start <= base_fn.line_end and end >= base_fn.line_start:
                         if base_fn.name in head_names:
+                            deleted_callable_ranges.setdefault(
+                                (head_path, base_fn.name), []
+                            ).append((start, end))
                             match = next(
                                 (
                                     fn
@@ -418,6 +435,10 @@ def _extract_changes_between(
         ),
         merge_base=merge_base_sha,
         head_sha=head_sha,
+        deleted_callable_ranges={
+            identifier: tuple(sorted(set(ranges)))
+            for identifier, ranges in sorted(deleted_callable_ranges.items())
+        },
     )
 
 

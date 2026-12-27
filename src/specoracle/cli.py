@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 from decimal import Decimal
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -257,6 +257,21 @@ def _reviewer_path_pair(raw_path: str, *, base_dir: Path) -> tuple[Path, Path]:
         candidate = base_dir / candidate
     lexical = Path(os.path.abspath(candidate))
     resolved = candidate.resolve(strict=True)
+    return lexical, resolved
+
+
+def _reviewer_path_pair_allow_missing(
+    raw_path: str, *, base_dir: Path
+) -> tuple[Path, Path]:
+    """Protect a reviewer path lexically and by any destination that resolves."""
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        candidate = base_dir / candidate
+    lexical = Path(os.path.abspath(candidate))
+    try:
+        resolved = candidate.resolve(strict=False)
+    except (OSError, RuntimeError):
+        resolved = lexical
     return lexical, resolved
 
 
@@ -715,7 +730,7 @@ def _verify_one_target(
     image: str,
     timeout: float,
     budget: ReviewBudget,
-    accepted_local_interface: object | None,
+    accepted_local_interface: PublicFunction | None,
 ) -> tuple[CompiledTests, VerificationResult]:
     staged = _build_staged_sources(repo, head, relative_path, source)
     compiled = compile_plan_tests(
@@ -732,7 +747,7 @@ def _verify_one_target(
         run_sandbox=run_sandbox,
         evaluate_mutants=evaluate_mutants,
         run_boundary_witness=run_boundary_witness,
-        accepted_local_interface=accepted_local_interface,  # type: ignore[arg-type]
+        accepted_local_interface=accepted_local_interface,
         budget=budget,
         expected_tests=compiled.expected_tests,
         staged=staged,
@@ -767,11 +782,7 @@ def _resolve_linked_target(
 ) -> tuple[str, PublicFunction, set[int]]:
     source = _head_blob(repo, head, target.path)
     changed_lines_map = getattr(extraction, "changed_lines", {})
-    changed_lines = set(changed_lines_map.get(target.path, ()))
-    if not changed_lines:
-        raise ValueError(
-            f"head diff contains no changed lines for linked callable {target.identifier}"
-        )
+    file_changed_lines = set(changed_lines_map.get(target.path, ()))
     matching = [
         item
         for item in parse_public_functions(source, target.path)
@@ -782,7 +793,27 @@ def _resolve_linked_target(
             "linked callable is absent or ambiguous in the head snapshot: "
             f"{target.identifier}"
         )
-    return source, matching[0], changed_lines
+    interface = matching[0]
+    changed_lines = {
+        line
+        for line in file_changed_lines
+        if interface.line_start <= line <= interface.line_end
+    }
+    if not changed_lines and not _has_deleted_callable_lines(
+        extraction, target.path, target.qualified_name
+    ):
+        raise ValueError(
+            f"head diff contains no changed lines for linked callable {target.identifier}"
+        )
+    return source, interface, changed_lines
+
+
+def _has_deleted_callable_lines(extraction: object, path: str, name: str) -> bool:
+    deleted_ranges = getattr(extraction, "deleted_callable_ranges", {})
+    if isinstance(deleted_ranges, dict) and deleted_ranges.get((path, name)):
+        return True
+    deleted_functions = getattr(extraction, "deleted_functions", ())
+    return any(item.path == path and item.name == name for item in deleted_functions)
 
 
 def _combine_verifications(
@@ -948,10 +979,24 @@ def _requirement_evidence(
     outcomes: dict[str, str] | None = None,
     *,
     primary_identifier: str,
-    criterion: str | None = None,
+    criteria_by_target: Mapping[str, str] | None = None,
 ) -> RequirementEvidence | None:
     if coverage is None:
         return None
+    criteria = criteria_by_target or {}
+    evidenced_targets_by_requirement = (
+        {
+            clause.clause.requirement_id: frozenset(
+                linked.identifier
+                for linked in clause.linked
+                if linked.identifier in criteria
+                and criteria[linked.identifier] in clause.clause.text
+            )
+            for clause in coverage.clause_coverages
+        }
+        if criteria
+        else None
+    )
     return assess_requirement_coverage(
         coverage,
         executed_outcomes=outcomes
@@ -959,13 +1004,14 @@ def _requirement_evidence(
         else {primary_identifier: "incomplete"},
         evidenced_requirement_ids=(
             frozenset(
-                clause.clause.requirement_id
-                for clause in coverage.clause_coverages
-                if criterion is not None and criterion in clause.clause.text
+                identifier
+                for identifier, targets in evidenced_targets_by_requirement.items()
+                if targets
             )
-            if criterion is not None
+            if evidenced_targets_by_requirement is not None
             else frozenset()
         ),
+        evidenced_target_ids_by_requirement=evidenced_targets_by_requirement,
     )
 
 
@@ -988,7 +1034,6 @@ def _execute_targets(
     image: str,
     timeout: float,
     budget: ReviewBudget,
-    accepted_local_interface: object | None,
     eligible_paths: frozenset[bytes] | None = None,
     target_plans: dict[str, TestPlan] | None = None,
     generation_failures: dict[str, str] | None = None,
@@ -1028,8 +1073,15 @@ def _execute_targets(
     for identifier, relative_path, source, interface in target_contexts:
         if generation_failures and identifier in generation_failures:
             continue
+        default_plan = (
+            plan
+            if identifier == primary_identifier
+            else replace(plan, target=interface.name)
+        )
         target_plan = (
-            target_plans.get(identifier, plan) if target_plans is not None else plan
+            target_plans.get(identifier, default_plan)
+            if target_plans is not None
+            else default_plan
         )
         try:
             staged = _build_staged_sources(repo, head, relative_path, source)
@@ -1043,8 +1095,6 @@ def _execute_targets(
             OSError,
             RuntimeError,
         ) as exc:
-            if identifier == primary_identifier:
-                raise
             generation_failures[identifier] = (
                 f"target preflight failed: {type(exc).__name__}"
             )
@@ -1077,7 +1127,7 @@ def _execute_targets(
         maybe_changed_lines,
     ) in all_targets:
         if generation_failures and identifier in generation_failures:
-            reason = f"target generation incomplete: {generation_failures[identifier]}"
+            reason = f"target preparation incomplete: {generation_failures[identifier]}"
             results.append(
                 (
                     identifier,
@@ -1126,7 +1176,9 @@ def _execute_targets(
             )
             continue
         target_plan = (
-            target_plans.get(identifier, plan) if target_plans is not None else plan
+            target_plans.get(identifier, replace(plan, target=interface.name))
+            if target_plans is not None
+            else replace(plan, target=interface.name)
         )
         compiled = compiled_by_id[identifier]
         staged = _build_staged_sources(repo, head, relative_path, source)
@@ -1143,7 +1195,7 @@ def _execute_targets(
                 image=image,
                 timeout=timeout,
                 budget=budget,
-                accepted_local_interface=accepted_local_interface,
+                accepted_local_interface=interface,
             )
         except (SandboxError, ValueError, OSError, RuntimeError) as exc:
             reason = f"target execution could not be completed: {type(exc).__name__}"
@@ -1152,8 +1204,43 @@ def _execute_targets(
                 StageResult[MutationReport](None, False, (reason,)),
                 None,
             )
+        if not changed_lines and _has_deleted_callable_lines(
+            extraction, relative_path, interface.name
+        ):
+            mutation = verification.mutation
+            reason = (
+                "mutation evidence is incomplete because deleted callable lines "
+                "have no head-side mutation line"
+            )
+            verification = replace(
+                verification,
+                mutation=StageResult[MutationReport](
+                    mutation.evidence, False, mutation.limitations + (reason,)
+                ),
+            )
         results.append((identifier, compiled, verification))
     return results
+
+
+def _approved_target_plan_paths(args: argparse.Namespace) -> dict[str, str]:
+    raw_specs = getattr(args, "approved_target_plan", None)
+    if raw_specs is None:
+        return {}
+    if type(raw_specs) is not list or any(type(item) is not str for item in raw_specs):
+        raise ValueError("--approved-target-plan must use ID=PATH values")
+    parsed: dict[str, str] = {}
+    for raw in raw_specs:
+        identifier, separator, path = raw.partition("=")
+        if not separator or not identifier or not path.strip():
+            raise ValueError("--approved-target-plan must use ID=PATH values")
+        if identifier != identifier.strip():
+            raise ValueError(
+                "approved target identifiers cannot have surrounding whitespace"
+            )
+        if identifier in parsed:
+            raise ValueError(f"duplicate approved target plan for {identifier}")
+        parsed[identifier] = path
+    return parsed
 
 
 def _resolve_mode(args: argparse.Namespace) -> str:
@@ -1164,6 +1251,7 @@ def _resolve_mode(args: argparse.Namespace) -> str:
     local_model = getattr(args, "local_model", None)
     plan_cache_dir = getattr(args, "plan_cache_dir", None)
     requirement_map = getattr(args, "requirement_map", None)
+    approved_target_plan_paths = _approved_target_plan_paths(args)
 
     if (
         local_ticket is None
@@ -1172,6 +1260,7 @@ def _resolve_mode(args: argparse.Namespace) -> str:
         and local_model is None
         and plan_cache_dir is None
         and requirement_map is None
+        and not approved_target_plan_paths
     ):
         return "legacy"
 
@@ -1179,6 +1268,8 @@ def _resolve_mode(args: argparse.Namespace) -> str:
         type(requirement_map) is not str or not requirement_map.strip()
     ):
         raise ValueError("--requirement-map must be a non-empty path")
+    if approved_target_plan_paths and requirement_map is None:
+        raise ValueError("--approved-target-plan requires --requirement-map")
 
     if plan_cache_dir is not None:
         if type(plan_cache_dir) is not str or not plan_cache_dir.strip():
@@ -1307,10 +1398,31 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         label="approved plan",
         base_dir=cwd,
     )
+    approved_target_plan_paths = _approved_target_plan_paths(args)
+    approved_target_plan_sources: dict[str, str] = {}
+    target_plan_failures: dict[str, str] = {}
+    for identifier, path in approved_target_plan_paths.items():
+        try:
+            approved_target_plan_sources[identifier] = _read_reviewer_file(
+                repo,
+                path,
+                max_bytes=_MAX_PLAN_BYTES,
+                max_chars=_MAX_PLAN_CHARS,
+                label=f"approved target plan for {identifier}",
+                base_dir=cwd,
+            )
+        except (OSError, RuntimeError, ValueError, UnicodeError) as exc:
+            target_plan_failures[identifier] = (
+                f"approved target plan input failed: {type(exc).__name__}"
+            )
     requirement_map_source = getattr(args, "requirement_map", None)
     protected_paths: tuple[tuple[Path, Path], ...] = (
         _reviewer_path_pair(args.local_ticket, base_dir=cwd),
         _reviewer_path_pair(args.approved_plan, base_dir=cwd),
+        *(
+            _reviewer_path_pair_allow_missing(path, base_dir=cwd)
+            for path in approved_target_plan_paths.values()
+        ),
     )
     if requirement_map_source is not None:
         protected_paths = (
@@ -1346,13 +1458,23 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             ticket_text=ticket,
         )
     changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
-    if not changed_lines:
-        raise ValueError("head diff contains no changed implementation lines")
     interfaces = parse_public_functions(source, relative_implementation)
     matching = [item for item in interfaces if item.name == args.target]
     if len(matching) != 1:
         raise ValueError("target interface is absent or ambiguous in the head snapshot")
     interface = matching[0]
+    primary_has_deleted_lines = _has_deleted_callable_lines(
+        extraction, relative_implementation, interface.name
+    )
+    changed_lines = {
+        line
+        for line in changed_lines
+        if interface.line_start <= line <= interface.line_end
+    }
+    if not changed_lines and not primary_has_deleted_lines:
+        raise ValueError(
+            f"head diff contains no added or deleted lines for target {interface.name}"
+        )
     primary_identifier = f"{relative_implementation}::{interface.name}"
     approved_plan = parse_plan_json(approved_plan_source)
     requirement_coverage: RequirementCoverage | None = None
@@ -1373,20 +1495,59 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             ),
             parse_requirement_map(requirement_map_text),
         )
+    linked_targets = (
+        _linked_execution_targets(
+            requirement_coverage,
+            primary_identifier,
+            getattr(args, "_stage2_eligible_paths", None),
+        )
+        if requirement_coverage is not None
+        else ()
+    )
+    linked_by_id = {target.identifier: target for target in linked_targets}
+    unknown_approved_targets = set(approved_target_plan_paths) - set(linked_by_id)
+    if unknown_approved_targets:
+        names = ", ".join(sorted(unknown_approved_targets))
+        raise ValueError(
+            f"approved target plan has no selected linked callable: {names}"
+        )
+    approved_target_plans: dict[str, TestPlan] = {}
+    for identifier, plan_source in approved_target_plan_sources.items():
+        try:
+            target_plan = parse_plan_json(plan_source)
+            linked_target = linked_by_id[identifier]
+            if target_plan.target != linked_target.qualified_name:
+                raise PlanValidationError(
+                    f"approved target plan target does not match {identifier}"
+                )
+            if target_plan.criterion not in ticket:
+                raise PlanValidationError(
+                    f"approved target plan criterion for {identifier} is not an exact ticket substring"
+                )
+            approved_target_plans[identifier] = target_plan
+        except (PlanValidationError, ValueError) as exc:
+            target_plan_failures[identifier] = (
+                f"approved target plan validation failed: {type(exc).__name__}"
+            )
+    criteria_by_target = {primary_identifier: approved_plan.criterion}
+    for linked in linked_targets:
+        if linked.identifier in target_plan_failures:
+            continue
+        approved_for_linked = approved_target_plans.get(linked.identifier)
+        criteria_by_target[linked.identifier] = (
+            approved_for_linked.criterion
+            if approved_for_linked is not None
+            else approved_plan.criterion
+        )
     requirement_evidence = _requirement_evidence(
         requirement_coverage,
         primary_identifier=primary_identifier,
-        criterion=approved_plan.criterion,
+        criteria_by_target=criteria_by_target,
     )
     if approved_plan.criterion not in ticket:
         raise PlanValidationError(
             "approved plan criterion is not an exact ticket substring"
         )
-    staged = _build_staged_sources(repo, head_sha, relative_implementation, source)
-    compile_plan_tests(
-        approved_plan, approved_interface=interface, module_name=staged.module
-    )
-
     if mode == "local_replay":
         accepted_plan = approved_plan
         target_results = _execute_targets(
@@ -1404,12 +1565,11 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             image=args.image,
             timeout=args.timeout,
             budget=budget,
-            accepted_local_interface=interface,
             eligible_paths=getattr(args, "_stage2_eligible_paths", None),
+            target_plans=approved_target_plans,
+            generation_failures=target_plan_failures,
         )
         primary_compiled = target_results[0][1]
-        if primary_compiled is None:
-            raise RuntimeError("primary target did not produce compiled tests")
         executions = [
             (identifier, verification)
             for identifier, _compiled, verification in target_results
@@ -1421,7 +1581,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             requirement_coverage,
             outcomes,
             primary_identifier=primary_identifier,
-            criterion=accepted_plan.criterion,
+            criteria_by_target=criteria_by_target,
         )
         checks_complete = verification.checks_complete
         limitations = verification.limitations
@@ -1455,7 +1615,11 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             compiler=COMPILER_IDENTITY,
             image=args.image,
             plan_digest=_sha256_text(accepted_plan_json),
-            generated_digest=_sha256_text(primary_compiled.source),
+            generated_digest=(
+                _sha256_text(primary_compiled.source)
+                if primary_compiled is not None
+                else None
+            ),
             requirement_evidence=requirement_evidence,
             stage_states=verification.stage_states,
             pr_target_statuses=target_statuses,
@@ -1596,7 +1760,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             ),
             1,
         )
-    generation_failures: dict[str, str] = {}
+    generation_failures = dict(target_plan_failures)
     if outcome.disposition != "success" or outcome.plan is None:
         generation_failures[primary_identifier] = outcome.disposition
     elif primary_mismatch is not None:
@@ -1615,6 +1779,8 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             primary_identifier,
             getattr(args, "_stage2_eligible_paths", None),
         ):
+            if linked.identifier in generation_failures:
+                continue
             try:
                 _linked_source, linked_interface, _linked_lines = (
                     _resolve_linked_target(repo, head_sha, extraction, linked)
@@ -1643,7 +1809,9 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             if linked_outcome.disposition != "success" or linked_outcome.plan is None:
                 generation_failures[linked.identifier] = linked_outcome.disposition
                 continue
-            linked_approved = replace(approved_plan, target=linked_interface.name)
+            linked_approved = approved_target_plans.get(
+                linked.identifier, replace(approved_plan, target=linked_interface.name)
+            )
             mismatch = _validate_candidate_against_approved(
                 linked_outcome.plan, linked_approved
             )
@@ -1667,7 +1835,6 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         image=args.image,
         timeout=args.timeout,
         budget=budget,
-        accepted_local_interface=interface,
         eligible_paths=getattr(args, "_stage2_eligible_paths", None),
         target_plans=target_plans,
         generation_failures=generation_failures,
@@ -1677,10 +1844,6 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     )
     generation_attempt_count = sum(item.attempt_count for item in generation_outcomes)
     primary_compiled = target_results[0][1]
-    if primary_compiled is None:
-        primary_compiled = compile_plan_tests(
-            accepted_plan, approved_interface=interface, module_name=staged.module
-        )
     executions = [
         (identifier, verification)
         for identifier, _compiled, verification in target_results
@@ -1692,7 +1855,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         requirement_coverage,
         outcomes,
         primary_identifier=primary_identifier,
-        criterion=accepted_plan.criterion,
+        criteria_by_target=criteria_by_target,
     )
     checks_complete = verification.checks_complete
     limitations = verification.limitations
@@ -1738,7 +1901,11 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         compiler=COMPILER_IDENTITY,
         image=args.image,
         plan_digest=_sha256_text(accepted_plan_json),
-        generated_digest=_sha256_text(primary_compiled.source),
+        generated_digest=(
+            _sha256_text(primary_compiled.source)
+            if primary_compiled is not None
+            else None
+        ),
         requirement_evidence=requirement_evidence,
         stage_states=verification.stage_states,
         pr_target_statuses=target_statuses,
@@ -1897,6 +2064,10 @@ def _check_input_context(
     else:
         protected.append(_reviewer_path_pair(args.local_ticket, base_dir=cwd))
         protected.append(_reviewer_path_pair(args.approved_plan, base_dir=cwd))
+        protected.extend(
+            _reviewer_path_pair_allow_missing(path, base_dir=cwd)
+            for path in _approved_target_plan_paths(args).values()
+        )
         if args.requirement_map is not None:
             protected.append(_reviewer_path_pair(args.requirement_map, base_dir=cwd))
     return (
@@ -2155,6 +2326,20 @@ def _run_pr_check(args: argparse.Namespace) -> int:
                 label="approved plan",
                 base_dir=cwd,
             )
+            for identifier, path in _approved_target_plan_paths(args).items():
+                try:
+                    _read_reviewer_file(
+                        repo,
+                        path,
+                        max_bytes=_MAX_PLAN_BYTES,
+                        max_chars=_MAX_PLAN_CHARS,
+                        label=f"approved target plan for {identifier}",
+                        base_dir=cwd,
+                    )
+                except (OSError, RuntimeError, ValueError, UnicodeError):
+                    # _run_check records this as an incomplete target and can
+                    # still execute its valid linked siblings.
+                    continue
             if args.requirement_map is not None:
                 _read_reviewer_file(
                     repo,
@@ -2342,6 +2527,16 @@ def main(argv: list[str] | None = None) -> int:
         "--approved-plan",
         default=None,
         help="reviewer-owned approved v1 plan JSON outside evaluated checkout",
+    )
+    check.add_argument(
+        "--approved-target-plan",
+        action="append",
+        default=[],
+        metavar="CALLABLE_ID=PATH",
+        help=(
+            "reviewer-owned approved plan JSON for a linked callable; repeat as "
+            "needed using path::function=plan.json"
+        ),
     )
     check.add_argument(
         "--replay-approved-plan",

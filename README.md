@@ -240,6 +240,8 @@ python -m evals.stage3_realistic
 
 This synthetic fixture set checks three supported callables across two files, two labeled defects, a regression, unclear and unsupported cases, and a partial target failure. Counts are limited to these fixtures and are not estimates of general PR performance.
 
+For local multi-callable reviews, pass `--approved-target-plan path/to/file.py::callable=plan.json` once per linked callable whose approved argument or assertion differs from the primary plan. These reviewer-owned plan files are supported in replay and live generation modes and are protected inputs during report writes.
+
 ### Compare the three baselines
 
 T-010 compares the PR suite, ticket-based model review, and implementation-visible generated tests over the same cases. Export exact prompts and input hashes first:

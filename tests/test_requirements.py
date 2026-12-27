@@ -182,6 +182,21 @@ def test_assessment_scopes_execution_to_clause_callable_pairs() -> None:
     assert states == {"R1": "partial", "R2": "executed"}
     assert evidence.complete is False
 
+    failed_but_partial = assess_requirement_coverage(
+        coverage,
+        executed_outcomes={first: "failed", second: "passed"},
+        evidenced_requirement_ids=frozenset({"R1", "R2"}),
+        evidenced_target_ids_by_requirement={
+            "R1": frozenset({first}),
+            "R2": frozenset({second}),
+        },
+    )
+    failed_states = {
+        item.requirement_id: item.state for item in failed_but_partial.clauses
+    }
+    assert failed_states == {"R1": "partial", "R2": "executed"}
+    assert failed_but_partial.complete is False
+
 
 def test_assessment_reports_partial_unmatched_and_uncertain() -> None:
     clauses = parse_requirement_clauses("1. First\n2. Second\n3. Third\n")

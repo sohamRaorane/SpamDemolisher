@@ -211,7 +211,9 @@ def _parse_diff(diff_text: str) -> dict[str, _DiffEntry]:
         if current is not None and current_key is not None:
             entries[current_key] = current
 
-    for line in diff_text.splitlines():
+    for line in diff_text.split("\n"):
+        if line.endswith("\r"):
+            line = line[:-1]
         if line.startswith("diff --git "):
             remember()
             current = _DiffEntry()

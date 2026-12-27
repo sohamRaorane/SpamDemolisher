@@ -707,14 +707,18 @@ def test_skipped_expected_test_marks_review_incomplete(
         "delete_primary_only",
         "reuse_primary_contract",
         "malformed_discount_plan",
+        "missing_discount_plan",
+        "wrong_primary_target",
     ),
     [
-        (False, False, False, False, False),
-        (True, False, False, False, False),
-        (False, True, False, False, False),
-        (False, False, True, False, False),
-        (False, False, False, True, False),
-        (False, False, False, False, True),
+        (False, False, False, False, False, False, False),
+        (True, False, False, False, False, False, False),
+        (False, True, False, False, False, False, False),
+        (False, False, True, False, False, False, False),
+        (False, False, False, True, False, False, False),
+        (False, False, False, False, True, False, False),
+        (False, False, False, False, False, True, False),
+        (False, False, False, False, False, False, True),
     ],
 )
 def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
@@ -725,6 +729,8 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
     delete_primary_only: bool,
     reuse_primary_contract: bool,
     malformed_discount_plan: bool,
+    missing_discount_plan: bool,
+    wrong_primary_target: bool,
 ) -> None:
     from src.specoracle.verify import boundary_witness
 
@@ -751,6 +757,12 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         eligibility_plan.write_text(json.dumps(eligibility_data), encoding="utf-8")
     if malformed_discount_plan:
         discount_plan.write_text("{", encoding="utf-8")
+    if missing_discount_plan:
+        discount_plan.unlink()
+    if wrong_primary_target:
+        primary_data = json.loads(shipping_plan.read_text(encoding="utf-8"))
+        primary_data["target"] = "different_valid_callable"
+        shipping_plan.write_text(json.dumps(primary_data), encoding="utf-8")
     approved_by_name = {
         "shipping_cost": StructuredTestPlan.from_json(
             shipping_plan.read_text(encoding="utf-8")
@@ -759,7 +771,7 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
             eligibility_plan.read_text(encoding="utf-8")
         ),
     }
-    if not malformed_discount_plan:
+    if not malformed_discount_plan and not missing_discount_plan:
         approved_by_name["discount_rate"] = StructuredTestPlan.from_json(
             discount_plan.read_text(encoding="utf-8")
         )
@@ -849,7 +861,7 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         "--approved-plan",
         str(shipping_plan),
     ]
-    if not reuse_primary_contract or malformed_discount_plan:
+    if not reuse_primary_contract or malformed_discount_plan or missing_discount_plan:
         command.extend(
             [
                 "--approved-target-plan",
@@ -890,7 +902,7 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         assert "**Status:** INCOMPLETE" in markdown
         assert "**Target status:** PASS" in markdown
         assert "### R2: linked_not_executed" in markdown
-    elif malformed_discount_plan:
+    elif malformed_discount_plan or missing_discount_plan:
         assert code == 1
         assert "**Status:** INCOMPLETE" in markdown
         assert "**Target status:** PASS" in markdown
@@ -898,15 +910,24 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         assert (
             "pkg/pricing.py::discount_rate: target preparation incomplete" in markdown
         )
+    elif wrong_primary_target:
+        assert code == 1
+        assert "**Status:** INCOMPLETE" in markdown
+        assert "**Target status:** INCOMPLETE" in markdown
+        assert (
+            "pkg/pricing.py::shipping_cost: target preparation incomplete" in markdown
+        )
+        assert "discount_rate" in markdown
     else:
         assert code == 2
         assert "**Status:** WARN" in markdown
         assert "**Target status:** PASS" in markdown
     expected_witnesses = {
-        ("shipping_cost", "weight_kg"),
         ("is_eligible", "age"),
     }
-    if not malformed_discount_plan:
+    if not wrong_primary_target:
+        expected_witnesses.add(("shipping_cost", "weight_kg"))
+    if not malformed_discount_plan and not missing_discount_plan:
         expected_witnesses.add(
             (
                 "discount_rate",
@@ -921,9 +942,12 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         for source, changed_lines in mutation_runs
         if "def shipping_cost" in source and "def discount_rate" in source
     ]
-    if malformed_discount_plan:
+    if malformed_discount_plan or missing_discount_plan:
         assert len(pricing_mutations) == 1
         assert pricing_mutations[0] == frozenset({2})
+    elif wrong_primary_target:
+        assert len(pricing_mutations) == 1
+        assert pricing_mutations[0] == frozenset({5})
     elif delete_primary_only:
         assert len(pricing_mutations) == 2
         assert frozenset() in pricing_mutations
@@ -932,8 +956,9 @@ def test_three_callable_plans_use_target_witnesses_and_mutation_lines(
         assert set(pricing_mutations) == {frozenset({2}), frozenset({5})}
 
 
+@pytest.mark.parametrize("missing_plan", [False, True])
 def test_report_path_cannot_overwrite_linked_approved_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_plan: bool
 ) -> None:
     (
         repo,
@@ -946,6 +971,8 @@ def test_report_path_cannot_overwrite_linked_approved_plan(
         eligibility_plan,
     ) = _stage_repo_three_callables(tmp_path)
     original_plan = discount_plan.read_bytes()
+    if missing_plan:
+        discount_plan.unlink()
     monkeypatch.chdir(repo)
 
     code = cli.main(
@@ -980,4 +1007,7 @@ def test_report_path_cannot_overwrite_linked_approved_plan(
     )
 
     assert code == 1
-    assert discount_plan.read_bytes() == original_plan
+    if missing_plan:
+        assert not discount_plan.exists()
+    else:
+        assert discount_plan.read_bytes() == original_plan

@@ -321,16 +321,16 @@ def assess_requirement_coverage(
             if not executed_for_clause:
                 state = "linked_not_executed"
             elif any(
-                executions[identifier] == "failed" for identifier in executed_for_clause
-            ):
-                state = "failed"
-            elif any(
                 executions[identifier] == "incomplete"
                 for identifier in executed_for_clause
             ):
                 state = "incomplete"
             elif len(executed_for_clause) < len(linked_ids):
                 state = "partial"
+            elif any(
+                executions[identifier] == "failed" for identifier in executed_for_clause
+            ):
+                state = "failed"
             else:
                 state = "executed"
                 passed_clauses += 1

@@ -132,13 +132,13 @@ GPT-6.2-Sol medium review findings on reproduction safety, issue URL normalizati
 Stage 3 implementation is complete on `product/stage-3-real-python-functions`, commit `c690dac`. It adds per-callable live plan generation and evidence aggregation, realistic multi-file labeled fixtures, deterministic evaluation and repeat checking, mutation outcome denominators, and Stage 3 documentation. Stage 1's `revise` recommendation and existing milestone `passes` fields remain unchanged.
 
 Verification on 2026-12-27:
-- `python -B -m pytest -q -p no:cacheprovider --tb=short`: exit 0, 866 passed, 2 skipped in 515.55s. An earlier full run had one Git subprocess timeout; that test passed by itself (1 passed, 30 deselected), and this full rerun passed.
-- `python -B -m pytest -q -p no:cacheprovider tests/test_stage3_mutation.py tests/test_stage3_evaluation.py`: exit 0, 7 passed in 211.53s.
-- `python -B -m evals.stage3_repeat_check -- python -m evals.stage3_realistic`: exit 0, identical output across two runs.
-- `ruff check src tests evals`: exit 0.
-- `ruff format --check src tests evals`: exit 0, 190 files already formatted.
+- `python -B -m pytest -q -p no:cacheprovider`: exit 0, 882 passed, 2 skipped in 495.96s.
+- `python -B -m evals.stage3_realistic --timeout 20`: exit 0, status COMPLETE; supported callables 3/3, defects detected 2/2, false alarms 0/3, expected incomplete count 1/12.
+- `python -B -m evals.stage3_repeat_check -- python -B -m evals.stage3_realistic`: exit 0, identical output across two Docker-backed runs.
+- `python -m ruff check src tests evals`: exit 0.
+- `python -m ruff format --check src tests evals`: exit 0, 190 files already formatted.
 - `python -m mypy src`: exit 0, 49 source files.
 - `python -m compileall -q src evals`: exit 0.
-- `git diff --check`: exit 0 (line-ending warnings only).
+- `git diff --check`: exit 0.
 
-A fresh GPT-6.2-Sol medium review is running. Stage 3 was pushed and merged through [PR #11](https://github.com/sohamRaorane/SpamDemolisher/pull/11) into `main` at merge commit `497180f`. See the Stage 3 task files for scope and acceptance detail.
+A GPT-6.2-Sol medium re-review reported no unresolved P1/P2 findings; it notes that unclear-ticket and async-signature checks are fixture-specific. Follow-up review fixes are on [PR #13](https://github.com/sohamRaorane/SpamDemolisher/pull/13), which remains to be updated and merged. Stage 3's original implementation was merged through [PR #11](https://github.com/sohamRaorane/SpamDemolisher/pull/11) into `main` at merge commit `497180f`. No milestone `passes` fields changed.

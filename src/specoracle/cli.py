@@ -260,6 +260,21 @@ def _reviewer_path_pair(raw_path: str, *, base_dir: Path) -> tuple[Path, Path]:
     return lexical, resolved
 
 
+def _reviewer_path_pair_allow_missing(
+    raw_path: str, *, base_dir: Path
+) -> tuple[Path, Path]:
+    """Protect a reviewer path lexically and by any destination that resolves."""
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        candidate = base_dir / candidate
+    lexical = Path(os.path.abspath(candidate))
+    try:
+        resolved = candidate.resolve(strict=False)
+    except (OSError, RuntimeError):
+        resolved = lexical
+    return lexical, resolved
+
+
 def _path_pair(path: Path) -> tuple[Path, Path]:
     lexical = Path(os.path.abspath(path))
     try:
@@ -1058,10 +1073,15 @@ def _execute_targets(
     for identifier, relative_path, source, interface in target_contexts:
         if generation_failures and identifier in generation_failures:
             continue
-        target_plan = (
-            target_plans.get(identifier, replace(plan, target=interface.name))
-            if target_plans is not None
+        default_plan = (
+            plan
+            if identifier == primary_identifier
             else replace(plan, target=interface.name)
+        )
+        target_plan = (
+            target_plans.get(identifier, default_plan)
+            if target_plans is not None
+            else default_plan
         )
         try:
             staged = _build_staged_sources(repo, head, relative_path, source)
@@ -1075,8 +1095,6 @@ def _execute_targets(
             OSError,
             RuntimeError,
         ) as exc:
-            if identifier == primary_identifier:
-                raise
             generation_failures[identifier] = (
                 f"target preflight failed: {type(exc).__name__}"
             )
@@ -1393,7 +1411,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
                 label=f"approved target plan for {identifier}",
                 base_dir=cwd,
             )
-        except (OSError, ValueError, UnicodeError) as exc:
+        except (OSError, RuntimeError, ValueError, UnicodeError) as exc:
             target_plan_failures[identifier] = (
                 f"approved target plan input failed: {type(exc).__name__}"
             )
@@ -1402,7 +1420,7 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         _reviewer_path_pair(args.local_ticket, base_dir=cwd),
         _reviewer_path_pair(args.approved_plan, base_dir=cwd),
         *(
-            _reviewer_path_pair(path, base_dir=cwd)
+            _reviewer_path_pair_allow_missing(path, base_dir=cwd)
             for path in approved_target_plan_paths.values()
         ),
     )
@@ -1530,11 +1548,6 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         raise PlanValidationError(
             "approved plan criterion is not an exact ticket substring"
         )
-    staged = _build_staged_sources(repo, head_sha, relative_implementation, source)
-    compile_plan_tests(
-        approved_plan, approved_interface=interface, module_name=staged.module
-    )
-
     if mode == "local_replay":
         accepted_plan = approved_plan
         target_results = _execute_targets(
@@ -1557,8 +1570,6 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             generation_failures=target_plan_failures,
         )
         primary_compiled = target_results[0][1]
-        if primary_compiled is None:
-            raise RuntimeError("primary target did not produce compiled tests")
         executions = [
             (identifier, verification)
             for identifier, _compiled, verification in target_results
@@ -1604,7 +1615,11 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             compiler=COMPILER_IDENTITY,
             image=args.image,
             plan_digest=_sha256_text(accepted_plan_json),
-            generated_digest=_sha256_text(primary_compiled.source),
+            generated_digest=(
+                _sha256_text(primary_compiled.source)
+                if primary_compiled is not None
+                else None
+            ),
             requirement_evidence=requirement_evidence,
             stage_states=verification.stage_states,
             pr_target_statuses=target_statuses,
@@ -1829,10 +1844,6 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     )
     generation_attempt_count = sum(item.attempt_count for item in generation_outcomes)
     primary_compiled = target_results[0][1]
-    if primary_compiled is None:
-        primary_compiled = compile_plan_tests(
-            accepted_plan, approved_interface=interface, module_name=staged.module
-        )
     executions = [
         (identifier, verification)
         for identifier, _compiled, verification in target_results
@@ -1890,7 +1901,11 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         compiler=COMPILER_IDENTITY,
         image=args.image,
         plan_digest=_sha256_text(accepted_plan_json),
-        generated_digest=_sha256_text(primary_compiled.source),
+        generated_digest=(
+            _sha256_text(primary_compiled.source)
+            if primary_compiled is not None
+            else None
+        ),
         requirement_evidence=requirement_evidence,
         stage_states=verification.stage_states,
         pr_target_statuses=target_statuses,
@@ -2050,7 +2065,7 @@ def _check_input_context(
         protected.append(_reviewer_path_pair(args.local_ticket, base_dir=cwd))
         protected.append(_reviewer_path_pair(args.approved_plan, base_dir=cwd))
         protected.extend(
-            _reviewer_path_pair(path, base_dir=cwd)
+            _reviewer_path_pair_allow_missing(path, base_dir=cwd)
             for path in _approved_target_plan_paths(args).values()
         )
         if args.requirement_map is not None:
@@ -2321,7 +2336,7 @@ def _run_pr_check(args: argparse.Namespace) -> int:
                         label=f"approved target plan for {identifier}",
                         base_dir=cwd,
                     )
-                except (OSError, ValueError, UnicodeError):
+                except (OSError, RuntimeError, ValueError, UnicodeError):
                     # _run_check records this as an incomplete target and can
                     # still execute its valid linked siblings.
                     continue

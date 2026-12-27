@@ -145,7 +145,7 @@ A GPT-6.2-Sol medium re-review reported no unresolved P1/P2 findings; it notes t
 
 ## Stage 4 status
 
-Stage 4's trusted-base replay workflow and install guide are on branch `stage4/easy-install`, PR #14. Same-repository pull requests targeting `main` are evaluated; fork PRs get a tokenless `NOT CHECKED` summary before checkout or fetch. The workflow has no path filter. The GitHub token is used only by the trusted SHA-fetch step; PR files are staged into the existing restricted sandbox. Manual dispatch was removed after independent review confirmed the selected dispatch ref supplies the workflow definition and can replace an in-workflow trust guard.
+Stage 4's trusted-base replay workflow and install guide were merged into `main` through PR #14. Same-repository pull requests targeting `main` are evaluated; fork PRs get a tokenless `NOT CHECKED` summary before checkout or fetch. The workflow has no path filter. The GitHub token is used only by the trusted SHA-fetch step; PR files are staged into the existing restricted sandbox. Manual dispatch was removed after independent review confirmed the selected dispatch ref supplies the workflow definition and can replace an in-workflow trust guard.
 
 Verification on 2026-12-27:
 - `python -B -m pytest -q -p no:cacheprovider`: exit 0, 897 passed, 2 skipped in 798.87s.
@@ -156,7 +156,7 @@ Verification on 2026-12-27:
 - Two local clean-synthetic CLI attempts stopped at Git revision resolution; the second cause was not established. Per the repository's two-attempt rule, this path was not retried, so S4-03 acceptance remains open.
 - GPT-6.2-Sol medium found three remaining Stage 4 test-guard gaps. Commit `6ba5594` now asserts the exact fork condition and empty permissions and scopes the setup reporter condition to that named step. Focused tests and a separate read-only verification found no remaining P1/P2 issue in those checks.
 
-The workflow implementation is ready to merge, but Stage 4 first-user acceptance remains open until S4-03's clean synthetic success/defect run is resolved. No existing milestone `passes` fields changed.
+Stage 4 implementation is merged, while S4-03 first-user acceptance remains pending because the clean synthetic success/defect run is unresolved. Keep implementation state distinct from real-user acceptance. No existing milestone `passes` fields changed.
 
 ## Stage 5 pilot kit status
 
@@ -165,3 +165,5 @@ Stage 5's approved pilot kit is prepared on `stage5/pilot`. It includes particip
 The Stage 5 real-world outcome remains pending: the user must recruit 3–5 volunteer teams and run the four-week pilot. The gate defines `C` as four-week completers, `K` as completers with explicit exit state, and `E` as completers explicitly enabled at exit. It is not evaluated unless `C >= 3` and `K >= 3`; then it is met only when `3*E >= 2*C`. Unknown exit states remain in `C`, not `K` or `E`. An opt-out with known disabled state remains counted; deletion requests remove the raw row and are handled according to the participant's separate consent for retaining a non-attributable aggregate.
 
 Attempt unit: one `pull_request_target` workflow attempt per Actions run for an `opened`, `synchronize`, or `reopened` PR targeting `main`. Fork and explicitly logged out-of-target attempts are `NOT CHECKED`. Each attempt must reconcile to one status (`PASS`, `WARN`, `FAIL`, `INCOMPLETE`, `NOT CHECKED`) or one missing-report outcome. Weeks 1–3 are weekly check-ins; week 4 is recorded once in the exit review. No existing milestone `passes` fields changed.
+
+Pilot-kit verification on 2026-12-27: `python -m ruff check src tests evals`, `python -m ruff format --check --no-cache src tests evals` (191 files), `python -m mypy src` (49 files), `python -m compileall -q src evals`, `git show --check --oneline HEAD`, and `git diff --check` exited 0. A manual check found all 7 pilot/spec/handoff Markdown files' local links resolve, the tracker has 57 non-identifying columns, and the report states the approved gate thresholds. Independent GPT-6.3-Astra review is pending. These checks establish kit readiness only; the four-week pilot and real-world outcome remain pending.

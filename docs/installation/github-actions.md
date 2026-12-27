@@ -112,6 +112,12 @@ SHAs for PR events and manual inputs for `workflow_dispatch`:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Copy trusted reviewer inputs outside the checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/specoracle-reviewer"
+          cp evals/cases/boundary_eligibility/ticket.md "$RUNNER_TEMP/specoracle-reviewer/ticket.md"
+          cp evals/cases/boundary_eligibility/spec_plan.json "$RUNNER_TEMP/specoracle-reviewer/approved-plan.json"
+
       - name: Fetch and verify exact commits without checking out PR files
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -163,11 +169,11 @@ SHAs for PR events and manual inputs for `workflow_dispatch`:
           specoracle check \
             --base "$BASE_SHA" \
             --head "$HEAD_SHA" \
-            --case-dir evals/cases/boundary_eligibility \
-            --ticket ticket.md \
-            --plan spec_plan.json \
-            --implementation good_impl.py \
-            --tests pr_tests.py \
+            --local-ticket "$RUNNER_TEMP/specoracle-reviewer/ticket.md" \
+            --approved-plan "$RUNNER_TEMP/specoracle-reviewer/approved-plan.json" \
+            --replay-approved-plan \
+            --implementation "$GITHUB_WORKSPACE/evals/cases/boundary_eligibility/good_impl.py" \
+            --tests "$GITHUB_WORKSPACE/evals/cases/boundary_eligibility/pr_tests.py" \
             --target is_eligible \
             --image specoracle-boundary-eligibility:latest \
             --report artifacts/specoracle.md
@@ -227,9 +233,12 @@ The checked-in workflow is a demo, not a drop-in reviewer for arbitrary Python
 projects. To reproduce it from a clean checkout:
 
 1. Create an empty repository you control and clone it locally.
-2. Copy the workflow, SpecOracle package and project metadata from a reviewed,
-   pinned SpecOracle revision. Copy the `boundary_eligibility` case directory
-   as the demo's reviewer inputs and Docker build context.
+2. From a reviewed, pinned SpecOracle revision, copy the workflow to
+   `.github/workflows/specoracle-demo.yml`, the package and `pyproject.toml` to
+   the repository root, root `requirements.txt`, and the complete
+   `evals/cases/boundary_eligibility/` directory (including its Dockerfile,
+   ticket, approved plan, implementation, and tests). The Dockerfile copies
+   root `requirements.txt`, so preserve that path and the directory layout.
 3. Commit these trusted files to the protected `main` branch and enable GitHub
    Actions. Keep `contents: read`; no provider or comment secret is needed.
 4. Open a same-repository PR that changes the demo's `good_impl.py` target to
@@ -246,8 +255,10 @@ boundary before requiring the check.
 
 ## Ticket and provider configuration
 
-The command above uses `--ticket ticket.md` and `--plan spec_plan.json` from the
-selected case directory. Both are committed evaluation inputs for this demo.
+The workflow copies `--local-ticket` and `--approved-plan` from the trusted
+base checkout into `$RUNNER_TEMP`, outside the evaluated checkout, then uses
+`--replay-approved-plan`, so a PR cannot replace the expected
+behavior. Both are committed evaluation inputs for this demo.
 For your own project, select a case directory and ticket/plan files that match
 your reviewed target; do not let PR-controlled ticket or plan content decide
 the expected behavior. The approved plan is structured JSON validated by

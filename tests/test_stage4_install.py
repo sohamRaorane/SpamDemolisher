@@ -125,9 +125,28 @@ def test_pr_code_tests_and_credentials_are_kept_outside_sandbox() -> None:
     assert "GITHUB_TOKEN" not in sandbox_command
     assert "docker.sock" not in workflow
     assert "docker run -v /var/run/docker.sock" not in workflow
-    assert "--tests pr_tests.py" in sandbox_command
-    assert "--implementation good_impl.py" in sandbox_command
+    assert (
+        "$GITHUB_WORKSPACE/evals/cases/boundary_eligibility/pr_tests.py"
+        in sandbox_command
+    )
+    assert (
+        "$GITHUB_WORKSPACE/evals/cases/boundary_eligibility/good_impl.py"
+        in sandbox_command
+    )
     assert "GITHUB_TOKEN" in fetch
+
+
+def test_workflow_uses_only_trusted_ticket_and_approved_plan() -> None:
+    workflow = _workflow_or_synthetic()
+    assert "Copy trusted reviewer inputs outside the checkout" in workflow
+    assert '--local-ticket "$RUNNER_TEMP/specoracle-reviewer/ticket.md"' in workflow
+    assert (
+        '--approved-plan "$RUNNER_TEMP/specoracle-reviewer/approved-plan.json"'
+        in workflow
+    )
+    assert "--replay-approved-plan" in workflow
+    assert "--ticket ticket.md" not in workflow
+    assert "--plan spec_plan.json" not in workflow
 
 
 def test_status_exit_handling_and_job_summary_are_visible() -> None:

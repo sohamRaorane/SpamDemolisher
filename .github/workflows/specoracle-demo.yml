@@ -60,6 +60,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Copy trusted reviewer inputs outside the checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/specoracle-reviewer"
+          cp evals/cases/boundary_eligibility/ticket.md "$RUNNER_TEMP/specoracle-reviewer/ticket.md"
+          cp evals/cases/boundary_eligibility/spec_plan.json "$RUNNER_TEMP/specoracle-reviewer/approved-plan.json"
+
       - name: Fetch requested head commit without checking out PR files
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_ref }}
@@ -119,11 +125,11 @@ jobs:
           specoracle check \
             --base "$BASE_SHA" \
             --head "$HEAD_SHA" \
-            --case-dir evals/cases/boundary_eligibility \
-            --ticket ticket.md \
-            --plan spec_plan.json \
-            --implementation good_impl.py \
-            --tests pr_tests.py \
+            --local-ticket "$RUNNER_TEMP/specoracle-reviewer/ticket.md" \
+            --approved-plan "$RUNNER_TEMP/specoracle-reviewer/approved-plan.json" \
+            --replay-approved-plan \
+            --implementation "$GITHUB_WORKSPACE/evals/cases/boundary_eligibility/good_impl.py" \
+            --tests "$GITHUB_WORKSPACE/evals/cases/boundary_eligibility/pr_tests.py" \
             --target is_eligible \
             --image specoracle-boundary-eligibility:latest \
             --report artifacts/t11-demo.md

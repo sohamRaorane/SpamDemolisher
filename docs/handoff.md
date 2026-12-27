@@ -141,4 +141,19 @@ Verification on 2026-12-27:
 - `python -m compileall -q src evals`: exit 0.
 - `git diff --check`: exit 0.
 
-A GPT-6.2-Sol medium re-review reported no unresolved P1/P2 findings; it notes that unclear-ticket and async-signature checks are fixture-specific. Follow-up review fixes are on [PR #13](https://github.com/sohamRaorane/SpamDemolisher/pull/13), which remains to be updated and merged. Stage 3's original implementation was merged through [PR #11](https://github.com/sohamRaorane/SpamDemolisher/pull/11) into `main` at merge commit `497180f`. No milestone `passes` fields changed.
+A GPT-6.2-Sol medium re-review reported no unresolved P1/P2 findings; it notes that unclear-ticket and async-signature checks are fixture-specific. Follow-up review fixes were merged through [PR #13](https://github.com/sohamRaorane/SpamDemolisher/pull/13). Stage 3's original implementation was merged through [PR #11](https://github.com/sohamRaorane/SpamDemolisher/pull/11) into `main` at merge commit `497180f`. No milestone `passes` fields changed.
+
+## Stage 4 status
+
+Stage 4's trusted-base replay workflow and install guide are on branch `stage4/easy-install`, PR #14. Same-repository pull requests targeting `main` are evaluated; fork PRs get a tokenless `NOT CHECKED` summary before checkout or fetch. The workflow has no path filter. The GitHub token is used only by the trusted SHA-fetch step; PR files are staged into the existing restricted sandbox. Manual dispatch was removed after independent review confirmed the selected dispatch ref supplies the workflow definition and can replace an in-workflow trust guard.
+
+Verification on 2026-12-27:
+- `python -B -m pytest -q -p no:cacheprovider`: exit 0, 897 passed, 2 skipped in 798.87s.
+- `python -B -m pytest -q -p no:cacheprovider tests/test_stage4_install.py`: exit 0, 15 passed.
+- Workflow plus two copyable guide YAML snippets parsed with PyYAML; exact fork and evaluation job gates are asserted in tests. `actionlint` is unavailable locally.
+- Ruff lint and format (191 files), mypy (49 files), compileall, and `git diff --check`: exit 0.
+- A local replay against the Stage 4 PR itself returned NOT CHECKED because it does not change the demo's selected Python target. No hosted workflow run was available before the workflow reached `main`.
+- Two local clean-synthetic CLI attempts stopped at Git revision resolution; the second cause was not established. Per the repository's two-attempt rule, this path was not retried, so S4-03 acceptance remains open.
+- GPT-6.2-Sol medium found three remaining Stage 4 test-guard gaps. Commit `6ba5594` now asserts the exact fork condition and empty permissions and scopes the setup reporter condition to that named step. Focused tests and a separate read-only verification found no remaining P1/P2 issue in those checks.
+
+The workflow implementation is ready to merge, but Stage 4 first-user acceptance remains open until S4-03's clean synthetic success/defect run is resolved. No existing milestone `passes` fields changed.

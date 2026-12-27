@@ -546,3 +546,11 @@ T-010 - Compare PR tests, model review, and implementation-visible test generati
 - Full suite passed: `866 passed, 2 skipped in 515.55s`. An earlier run had one unrelated Git subprocess timeout; its isolated rerun passed. The final full rerun passed.
 - Focused Stage 3 tests passed (`7 passed in 211.53s`); evaluator repeat check was identical. Ruff lint and format (190 files), mypy (49 files), compileall, and diff check passed.
 - A fresh GPT-6.2-Sol medium review is in progress. PR #11 was merged into `main` at `497180f`.
+
+### 2026-12-27 - Stage 4 workflow verification
+
+- Added the trusted-base GitHub Actions demo path and installation guide. Same-repository pull requests targeting `main` are evaluated; fork pull requests get a tokenless NOT CHECKED summary. Manual dispatch was removed after review showed an in-workflow guard cannot secure a workflow loaded from the selected dispatch branch.
+- GPT-6.2-Sol medium found and the branch fixed trusted-input, setup-failure reporting, trigger-documentation, and three test-guard issues. Commit `6ba5594` asserts the exact fork condition, empty fork permissions, and setup reporter condition on the named step.
+- `python -B -m pytest -q -p no:cacheprovider`: exit 0, 897 passed, 2 skipped in 798.87s. Stage 4 focused tests: exit 0, 15 passed. Ruff lint/format, mypy (49 files), compileall, diff check, and YAML parsing passed. A separate read-only verification found no remaining P1/P2 issue in the reviewed guard tests.
+- S4-03 remains pending: two clean-synthetic CLI attempts failed during Git revision resolution, so the path was not retried under the repository's two-attempt rule. `actionlint` is unavailable and no hosted workflow run was available before this workflow reached `main`.
+- Branch `stage4/easy-install`; PR #14 open. The workflow implementation is ready to merge, but first-user acceptance is not complete. No existing milestone `passes` fields changed.

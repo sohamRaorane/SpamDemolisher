@@ -48,10 +48,14 @@ def test_fork_guard_precedes_any_credential_bearing_step() -> None:
     fork_job = jobs.split("  fork-not-checked:", 1)[1].split("  demo-check:", 1)[0]
     demo_job = jobs.split("  demo-check:", 1)[1]
 
-    assert (
-        "github.event.pull_request.head.repo.full_name != github.repository" in fork_job
-    )
-    assert "permissions: {}" in fork_job
+    fork_header = fork_job.split("    steps:", 1)[0]
+    fork_gate = re.search(r"(?m)^    if: >-\n((?:      .*\n)+)", fork_header)
+    assert fork_gate is not None
+    assert fork_gate.group(1).splitlines() == [
+        "      github.event_name == 'pull_request_target' &&",
+        "      github.event.pull_request.head.repo.full_name != github.repository",
+    ]
+    assert re.search(r"(?m)^    permissions: \{\}$", fork_header)
     assert "NOT CHECKED" in fork_job
     assert "actions/checkout" not in fork_job
     assert "github.token" not in fork_job
@@ -185,7 +189,11 @@ def test_status_exit_handling_and_job_summary_are_visible() -> None:
 
 def test_workflow_reports_setup_failures_as_incomplete() -> None:
     workflow = _workflow_or_synthetic()
-    setup_report = workflow.split("- name: Report setup prerequisite failure", 1)[1]
+    setup_report = next(
+        step
+        for step in _step_blocks(workflow)
+        if "- name: Report setup prerequisite failure" in step
+    )
     condition_match = re.search(
         r"(?m)^        if: >-\n((?:          .*\n)+)", setup_report
     )

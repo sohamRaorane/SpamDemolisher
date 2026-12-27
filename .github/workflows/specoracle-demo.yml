@@ -31,21 +31,32 @@ jobs:
           echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
           echo '**Status: NOT CHECKED** - fork pull requests are outside this install flow.' >> "$GITHUB_STEP_SUMMARY"
 
-  manual-not-checked:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+  manual-ref-guard:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions: {}
+    outputs:
+      trusted: ${{ steps.check-ref.outputs.trusted }}
     steps:
-      - name: Require dispatch from protected main
+      - name: Check the exact manual dispatch ref
+        id: check-ref
         run: |
-          echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
-          echo '**Status: NOT CHECKED** - manual runs must use the protected main branch workflow.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            echo 'trusted=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'trusted=false' >> "$GITHUB_OUTPUT"
+            echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
+            echo '**Status: NOT CHECKED** - manual runs must use the exact protected main branch ref.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   demo-check:
     if: >-
-      (github.event_name == 'pull_request_target' &&
+      always() &&
+      ((github.event_name == 'pull_request_target' &&
       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      (github.event_name == 'workflow_dispatch' &&
+      needs.manual-ref-guard.outputs.trusted == 'true'))
+    needs: manual-ref-guard
     name: Run SpecOracle demo check
     runs-on: ubuntu-latest
     env:

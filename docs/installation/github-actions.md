@@ -60,31 +60,45 @@ jobs:
           echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
           echo 'Status: NOT CHECKED - fork pull requests are not evaluated.' >> "$GITHUB_STEP_SUMMARY"
 
-  manual-not-checked:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+  manual-ref-guard:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions: {}
+    outputs:
+      trusted: ${{ steps.check-ref.outputs.trusted }}
     steps:
-      - name: Require dispatch from protected main
+      - name: Check the exact manual dispatch ref
+        id: check-ref
         run: |
-          echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Status: NOT CHECKED - manual runs must use the protected main workflow.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            echo 'trusted=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'trusted=false' >> "$GITHUB_OUTPUT"
+            echo '## SpecOracle demo check' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Status: NOT CHECKED - manual runs must use the exact protected main branch ref.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   specoracle:
     if: >-
-      (github.event_name == 'pull_request_target' &&
+      ((github.event_name == 'pull_request_target' &&
       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      (github.event_name == 'workflow_dispatch' &&
+      needs.manual-ref-guard.outputs.trusted == 'true'))
+    needs: manual-ref-guard
     runs-on: ubuntu-latest
     permissions:
       contents: read
 ```
 
-Keep the `if` on the **job**, not only on a later step. This ensures a fork
-cannot run an earlier credential-bearing step. The fork job has no token
-permission and reports **NOT CHECKED**. Do not add `pull_request` as a second
-trigger unless you separately define and review its trust and reporting
-behavior.
+Keep the fork `if` on the **job**, not only on a later step. This ensures a
+fork cannot run an earlier credential-bearing step. The fork job has no token
+permission and reports **NOT CHECKED**. For manual dispatch, use a separate
+credential-free job to compare `$GITHUB_REF` exactly with
+`refs/heads/main`, then require its output before the evaluation job can
+checkout or fetch. GitHub expression string comparisons are case-insensitive,
+so an expression comparing `github.ref` to `refs/heads/main` does not enforce
+the exact branch spelling. Do not add `pull_request` as a second trigger unless
+you separately define and review its trust and reporting behavior.
 
 For `pull_request_target`, use the event's immutable
 `pull_request.base.sha` and `pull_request.head.sha`. For manual dispatch, use the

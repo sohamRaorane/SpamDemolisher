@@ -70,9 +70,15 @@ def test_fork_guard_precedes_any_credential_bearing_step() -> None:
 
 def test_manual_dispatch_uses_protected_main_and_untrusted_ref_is_not_checked() -> None:
     workflow = _workflow_or_synthetic()
-    assert "manual-not-checked" in workflow
-    assert "github.ref != 'refs/heads/main'" in workflow
-    assert "github.ref == 'refs/heads/main'" in workflow
+    assert "manual-ref-guard" in workflow
+    assert '[[ "$GITHUB_REF" == "refs/heads/main" ]]' in workflow
+    assert "needs.manual-ref-guard.outputs.trusted == 'true'" in workflow
+    assert "permissions: {}" in workflow
+    guard = workflow.split("  manual-ref-guard:", 1)[1].split("  demo-check:", 1)[0]
+    assert "Status: NOT CHECKED" in guard
+    assert "echo 'trusted=false' >> \"$GITHUB_OUTPUT\"" in guard
+    demo = workflow.split("  demo-check:", 1)[1]
+    assert "always()" in demo
     assert "ref: ${{ github.event.pull_request.base.sha || github.sha }}" in workflow
     assert (
         "ref: ${{ github.event.pull_request.base.sha || inputs.base_ref }}"
@@ -156,7 +162,8 @@ def test_status_exit_handling_and_job_summary_are_visible() -> None:
     for status in ("PASS", "WARN", "FAIL", "INCOMPLETE", "NOT CHECKED"):
         assert f'"**Status:** {status}"' in workflow
     assert "GITHUB_STEP_SUMMARY" in workflow
-    assert "GITHUB_OUTPUT" not in workflow
+    result_reporting = workflow.split("specoracle check", 1)[1]
+    assert "GITHUB_OUTPUT" not in result_reporting
     assert "gh pr comment" not in workflow
 
 

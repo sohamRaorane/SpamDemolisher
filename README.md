@@ -23,21 +23,59 @@ The generator does not receive implementation bodies. Execution and mutation out
 ## Architecture
 
 ```mermaid
-flowchart TD
-    A[Committed base and head revisions] --> B[Scope inventory]
-    T[Reviewer-owned ticket] --> C[Plan generation or approved replay]
-    B --> D[Extract changed public interfaces]
-    D --> C
-    C --> V[Validate structured plan]
-    V --> K[Compile tests]
-    K --> X[Restricted Docker execution]
-    A --> X
-    X --> X1[Generated specification tests]
-    X --> X2[PR tests and changed-line mutations]
-    X1 --> R[Evidence report]
-    X2 --> R
-    R --> M[Markdown report]
-    M --> G[GitHub Actions summary]
+flowchart LR
+  subgraph TRUST[Trusted review inputs]
+    PR[Pull request<br/>base SHA + head SHA]
+    TICKET[Reviewer-owned ticket]
+    PLAN[Approved plan<br/>or local generator]
+    POLICY[Target + test selection]
+  end
+
+  subgraph ANALYZE[Host-side analysis]
+    INV[Committed change inventory]
+    AST[Python AST interface extraction]
+    VALIDATE[Plan schema<br/>+ target validation]
+    COMPILE[Temporary pytest compilation]
+  end
+
+  subgraph ISOLATE[Restricted Docker sandbox]
+    INPUT[Read-only staged source<br/>+ tests]
+    SPEC[Generated specification tests]
+    PRTEST[Project PR tests]
+    MUT[Changed-line mutants]
+    RESULT[Bounded execution outcomes]
+  end
+
+  subgraph REVIEW[Review evidence]
+    REPORT[Markdown report<br/>status + coverage + limitations]
+    LOCAL[CLI output / report file]
+    ACTIONS[GitHub Actions summary]
+  end
+
+  PR --> INV --> AST --> VALIDATE
+  TICKET --> VALIDATE
+  PLAN --> VALIDATE
+  POLICY --> VALIDATE
+  VALIDATE --> COMPILE --> INPUT
+  PR --> INPUT
+  INPUT --> SPEC
+  INPUT --> PRTEST
+  INPUT --> MUT
+  SPEC --> RESULT
+  PRTEST --> RESULT
+  MUT --> RESULT
+  RESULT --> REPORT
+  REPORT --> LOCAL
+  REPORT --> ACTIONS
+
+  classDef trusted fill:#e8f1ff,stroke:#3569a8,color:#132b48,stroke-width:1.5px;
+  classDef analysis fill:#f1eaff,stroke:#7651a6,color:#2b1944,stroke-width:1.5px;
+  classDef sandbox fill:#fff3d9,stroke:#b87916,color:#422b08,stroke-width:1.5px;
+  classDef output fill:#e5f6ec,stroke:#348255,color:#163d27,stroke-width:1.5px;
+  class PR,TICKET,PLAN,POLICY trusted;
+  class INV,AST,VALIDATE,COMPILE analysis;
+  class INPUT,SPEC,PRTEST,MUT,RESULT sandbox;
+  class REPORT,LOCAL,ACTIONS output;
 ```
 
 ### Main code areas
@@ -105,6 +143,8 @@ The command above is only a fixture smoke test. For a real project PR, select it
 
 The repository's GitHub Actions example is in the [installation guide](docs/installation/github-actions.md). It runs for same-repository pull requests opened, synchronized, or reopened against `main`. Fork pull requests receive a tokenless **NOT CHECKED** result. Manual dispatch is unsupported. The workflow publishes the report to the Actions summary and does not post PR comments.
 
+**Hosted CI setup:** This workflow needs the repository or organization Actions event policy to allow `pull_request_target`. If a run fails before any job starts, ask an Actions administrator to review that event policy. See [GitHub's `pull_request_target` security and default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target). This setting is external to workflow source; do not switch to `pull_request` just to get a green run without a separate security review.
+
 ## Reading a report
 
 The top-level status includes whole-PR coverage; `Target status` describes the selected callable.
@@ -120,6 +160,26 @@ changes outside the selected boundary target may be reported as **NOT CHECKED**.
 | **NOT CHECKED** | 2 | No eligible behavior target was checked, or the event is outside the supported boundary. |
 
 Documentation, assets, tests, configuration, unsupported languages, and unknown paths remain visible and prevent a PR-wide **PASS** when they are unverified. Exit code 2 is a review result; the GitHub demo keeps it non-blocking while publishing the report.
+
+### Open a saved report locally
+
+Install Node.js 22.12 or newer and open a terminal at the repository root.
+
+```text
+cd ui
+npm install
+npm run dev
+```
+
+Open the local URL printed in the terminal. Use **Report file** to select the
+Markdown file written by `specoracle check --report` or `specoracle scope --report`.
+For a sample, choose [artifacts/t7-demo.md](artifacts/t7-demo.md). Expand
+**Original Markdown** to read the complete report as plain text. The React viewer
+reads the file on your device without uploads or model calls.
+
+Press Ctrl+C to stop the development server. From `ui`, run `npm run build`
+to build the app into `ui/dist`. Run `npm run preview` and open the printed
+local URL to check that build.
 
 ## Security and trust boundaries
 

@@ -56,16 +56,16 @@ def test_fork_guard_precedes_any_credential_bearing_step() -> None:
     assert "actions/checkout" not in fork_job
     assert "github.token" not in fork_job
     assert "GITHUB_TOKEN" not in fork_job
-    fork_steps = re.findall(r"(?m)^      - (.+)$", fork_job)
+    fork_steps = re.findall(r"(?m)^      -(?: (.*))?$", fork_job)
     assert fork_steps == ["name: Mark fork pull request as not checked"]
 
     demo_job_header = demo_job.split("    steps:", 1)[0]
-    expected_gate = (
-        "if: >-\n"
-        "      github.event_name == 'pull_request_target' &&\n"
-        "      github.event.pull_request.head.repo.full_name == github.repository\n"
-    )
-    assert expected_gate in demo_job_header
+    gate_match = re.search(r"(?m)^    if: >-\n((?:      .*\n)+)", demo_job_header)
+    assert gate_match is not None
+    assert gate_match.group(1).splitlines() == [
+        "      github.event_name == 'pull_request_target' &&",
+        "      github.event.pull_request.head.repo.full_name == github.repository",
+    ]
     assert "actions/checkout" in demo_job
     assert demo_job.index(
         "github.event.pull_request.head.repo.full_name == github.repository"
@@ -186,16 +186,19 @@ def test_status_exit_handling_and_job_summary_are_visible() -> None:
 def test_workflow_reports_setup_failures_as_incomplete() -> None:
     workflow = _workflow_or_synthetic()
     setup_report = workflow.split("- name: Report setup prerequisite failure", 1)[1]
-    assert "if: >-\n          failure() &&" in setup_report
-    for step_id in (
-        "trusted-base-checkout",
-        "reviewer-input-copy",
-        "fetch-and-verify-commits",
-        "python-setup",
-        "install-specoracle",
-        "build-sandbox-image",
-    ):
-        assert f"steps.{step_id}.outcome == 'failure'" in setup_report
+    condition_match = re.search(
+        r"(?m)^        if: >-\n((?:          .*\n)+)", setup_report
+    )
+    assert condition_match is not None
+    assert condition_match.group(1).splitlines() == [
+        "          failure() &&",
+        "          (steps.trusted-base-checkout.outcome == 'failure' ||",
+        "          steps.reviewer-input-copy.outcome == 'failure' ||",
+        "          steps.fetch-and-verify-commits.outcome == 'failure' ||",
+        "          steps.python-setup.outcome == 'failure' ||",
+        "          steps.install-specoracle.outcome == 'failure' ||",
+        "          steps.build-sandbox-image.outcome == 'failure')",
+    ]
     assert "trusted ticket or approved plan could not be copied" in setup_report
     assert "Docker image build failed" in setup_report
     assert "**Status: INCOMPLETE**" in setup_report

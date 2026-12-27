@@ -26,7 +26,7 @@ Follow the [onboarding checklist](onboarding-checklist.md). Keep the workflow in
 
 ## Four-week schedule
 
-1. **Onboarding:** install the workflow, complete the configured-target preflight, and record whether the first eligible pull request produced a usable report.
+1. **Onboarding:** install the workflow, complete the configured-target preflight, and record whether the first eligible same-repository pull request targeting `main` produced a usable report. Fork and out-of-target attempts are still counted in onboarding totals but do not determine this first-run measure.
 2. **Weeks 1–3:** complete one short [weekly check-in](weekly-check-in.md) each week. Report workflow-attempt counts by status; do not attach reports.
 3. **Week 4:** record week-four counts and the final enabled state once in the [exit review](exit-review.md). Do not duplicate week-four counts in a weekly check-in.
 

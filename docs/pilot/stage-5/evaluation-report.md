@@ -26,6 +26,8 @@
 | Completed teams explicitly disabled at exit |  | C |  |  |
 | Completed teams with unknown exit state |  | C |  |  |
 
+For “First eligible run reported,” count teams whose first same-repository `main` pull-request attempt during onboarding produced an observed report status. A reported `NOT CHECKED` result counts as a report; `MISSING_REPORT`, `NO_ELIGIBLE_ATTEMPT`, and `UNKNOWN` do not. Disclose unknown outcomes separately.
+
 ## Check-in completion
 
 Count one expected check-in for each of weeks 1–3 during which a team's consent was active. Weeks after withdrawal are not expected. If consent timing or submission state is unknown, report the unresolved opportunity count separately rather than treating it as submitted or silently omitting it. Report submitted check-ins separately from missing check-ins; a missing check-in is not a missing workflow report.

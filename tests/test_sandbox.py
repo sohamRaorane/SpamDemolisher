@@ -665,6 +665,13 @@ def test_output_reader_surfaces_unexpected_descriptor_errors() -> None:
     assert stream.closed
 
 
+def test_bounded_capture_can_require_strict_utf8() -> None:
+    capture = sandbox_module._BoundedCapture()
+    capture.feed(b"valid" + bytes([0xFF]))
+    with pytest.raises(UnicodeDecodeError):
+        capture.text(errors="strict")
+
+
 @pytest.mark.skipif(os.name == "nt", reason="high descriptor polling is POSIX-only")
 def test_pipe_polling_supports_descriptors_above_fd_setsize() -> None:
     read_fd, write_fd = os.pipe()

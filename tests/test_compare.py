@@ -406,15 +406,39 @@ def test_parse_output_preserves_exact_decimals_and_rejects_non_finite() -> None:
     assert module._canonical_records(base_records) != module._canonical_records(
         head_records
     )
+    one_decimal, _, _ = module._parse_output(payload_for("1.0"))
+    two_decimals, _, _ = module._parse_output(payload_for("1.00"))
+    exponent_decimal, _, _ = module._parse_output(payload_for("1e0"))
+    integer, _, _ = module._parse_output(payload_for("1"))
+    assert module._canonical_records(one_decimal) == module._canonical_records(
+        two_decimals
+    )
+    assert module._canonical_records(exponent_decimal) != module._canonical_records(
+        integer
+    )
 
     source = module._runner_source("__specoracle__/harness.py", 1, ("pkg",), ())
     assert "parse_float=parse_decimal" in source
+    assert "parse_int=parse_integer" in source
     assert "parse_constant=reject_constant" in source
     assert "dumps_json(harness_payload)" in source
 
-    for bad_token in ("NaN", "Infinity", "-Infinity", "1e20000"):
+    for bad_token in ("NaN", "Infinity", "-Infinity", "1e20000", "1" * 1025):
         with pytest.raises(module.CompareError, match="valid JSON"):
             module._parse_output(payload_for(bad_token))
+
+
+def test_git_disables_replacement_refs(monkeypatch: pytest.MonkeyPatch) -> None:
+    observed: dict[str, object] = {}
+
+    def run(*args: object, **kwargs: object) -> object:
+        observed.update(kwargs)
+        return type("Result", (), {"returncode": 0, "stdout": b"", "stderr": b""})()
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    module._git(Path.cwd(), "rev-parse", "HEAD")
+
+    assert observed["env"]["GIT_NO_REPLACE_OBJECTS"] == "1"
 
 
 def test_compare_revisions_detects_distinct_decimal_numbers_as_different(

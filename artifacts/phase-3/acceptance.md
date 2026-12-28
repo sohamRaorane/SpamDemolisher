@@ -1,6 +1,6 @@
 ﻿# Phase 3 deterministic comparison acceptance
 
-Status: **implementation, fresh Docker comparison, planted-defect check, and independent review complete** (with shared-process harness limitation recorded honestly). The comparator, CLI safety checks, and planted-defect path are verified. All three P2 findings from the prior GPT-6.2-Sol medium review and the P2/P3 CLI symlink-forwarding finding from the final independent review are fixed and tested.
+Status: **prior implementation, fresh Docker comparison, and planted-defect evidence recorded; current review remediation is implemented locally and awaits independent re-review** (with shared-process harness limitation recorded honestly). The latest review identified additional deterministic-number, transport, Git, and report-path concerns. The findings and current local verification are recorded at the end of this artifact.
 
 ## HTTPX #4002 comparison
 
@@ -54,4 +54,10 @@ The updated comparator ran a reviewer-owned synthetic committed repository with 
 - `python -m compileall -q src/specoracle/verify/compare.py src/specoracle/cli.py src/specoracle/report.py` — exit 0.
 - `git diff --check` — exit 0.
 - Planted-defect Docker check rerun against rebuilt image `sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21` returned `DIFFERENT` on `plant/charset` with 2 runs per side.
+
+## 2026-12-28 review remediation
+
+The latest GPT-6.2-Sol medium re-check identified six P2 and six P3 findings. The local fixes cover the six P2 items: decimal canonicalization now equates `1.0` and `1.00` while distinguishing exponent-form `1e0` from integer `1`; compare stdout and Git diff text require strict UTF-8; Git diff algorithm and indent heuristic are pinned; replacement refs are disabled; compare reports are rejected under the worktree or common Git directory; and atomic report creation checks the report directory identity before replacement. Regression coverage was added for decimal behavior, replacement-ref disabling, common-Git-dir rejection, strict decoding, and directory identity changes.
+
+Focused verification after these changes: `PYTHONPATH=src python -B -m pytest -q -rs -p no:cacheprovider tests/test_compare.py tests/test_cli_compare.py tests/test_sandbox.py tests/test_cli_report.py` — exit 0, 110 passed, 5 skipped (1 POSIX-only and 4 Docker unavailable). Ruff check and format, mypy on the three touched source modules, compileall on those modules, and `git diff --check` all exited 0. The historical Docker comparison and planted-defect evidence above were not rerun; the new changes still await independent review. Phase 3 must not be called complete until that review passes and the required acceptance evidence is refreshed if the reviewer requests it.
 - Full test suite `PYTHONPATH=src python -B -m pytest -q -rs -p no:cacheprovider` — exit 1, 822 passed, 2 skipped (POSIX-only), 1 transient failure (`subprocess.TimeoutExpired` on `git add .` in `tests/test_cli_local.py::test_local_live_rejects_bad_or_unconfirmed_plans_before_execution[candidate_override0-unconfirmed]`). Isolated rerun of that test exited 0 (1 passed in 5.86s).

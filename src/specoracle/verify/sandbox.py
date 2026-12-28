@@ -412,14 +412,14 @@ class _BoundedCapture:
             if overflow > 0:
                 del self._tail[:overflow]
 
-    def text(self) -> str:
+    def text(self, *, errors: str = "replace") -> str:
         omitted = self._total - len(self._head) - len(self._tail)
         if omitted > 0:
             marker = f"\n... [{omitted} bytes omitted] ...\n".encode()
             data = bytes(self._head) + marker + bytes(self._tail)
         else:
             data = bytes(self._head) + bytes(self._tail)
-        return data.decode("utf-8", errors="replace")
+        return data.decode("utf-8", errors=errors)
 
     @property
     def truncated(self) -> bool:
@@ -670,6 +670,7 @@ def _execute(
     timeout_seconds: float,
     container_name: str,
     docker_executable: str,
+    strict_stdout: bool = False,
 ) -> SandboxResult:
     started = time.monotonic()
     stdout_capture = _BoundedCapture()
@@ -783,7 +784,7 @@ def _execute(
     return SandboxResult(
         exit_code=None if timed_out else process.returncode,
         timed_out=timed_out,
-        stdout=stdout_capture.text(),
+        stdout=stdout_capture.text(errors="strict" if strict_stdout else "replace"),
         stderr=stderr_capture.text(),
         duration_seconds=duration,
         container_name=container_name,
@@ -801,6 +802,7 @@ def run_sandbox(
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
     docker_executable: str = "docker",
+    strict_stdout: bool = False,
 ) -> SandboxResult:
     """Stage *files* and run *command* inside a restricted container.
 
@@ -832,6 +834,12 @@ def run_sandbox(
             limits=limits,
             docker_executable=docker_executable,
         )
-        return _execute(argv, limits.timeout_seconds, container_name, docker_executable)
+        return _execute(
+            argv,
+            limits.timeout_seconds,
+            container_name,
+            docker_executable,
+            strict_stdout,
+        )
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)

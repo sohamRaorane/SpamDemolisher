@@ -3,6 +3,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from specoracle import cli
 from specoracle.verify.compare import CompareResult
 
@@ -137,6 +139,76 @@ def test_compare_cli_rejects_report_inside_checkout(
 
     assert code == 2
     assert not report.exists()
+
+
+def test_compare_cli_rejects_report_inside_common_git_directory(
+    tmp_path: Path, monkeypatch
+) -> None:
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    harness = tmp_path / "harness.py"
+    harness.write_text("pass\n", encoding="utf-8")
+    report = repo / ".git" / "report.md"
+    monkeypatch.chdir(repo)
+
+    code = cli.main(
+        [
+            "compare",
+            "--base",
+            "base",
+            "--head",
+            "head",
+            "--harness",
+            str(harness),
+            "--image",
+            "trusted:image",
+            "--expected-import",
+            "httpx",
+            "--report",
+            str(report),
+        ]
+    )
+
+    assert code == 2
+    assert not report.exists()
+
+
+def test_report_write_aborts_if_parent_identity_changes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    report = tmp_path / "out" / "report.md"
+    report.parent.mkdir()
+    original_stat = Path.stat
+
+    def changing_stat(path: Path, *, follow_symlinks: bool = True):
+        result = original_stat(path, follow_symlinks=follow_symlinks)
+        if path == report.parent and any(path.iterdir()):
+
+            class ChangedStat:
+                def __getattr__(self, name: str):
+                    if name == "st_ino":
+                        return result.st_ino + 1
+                    return getattr(result, name)
+
+            return ChangedStat()
+        return result
+
+    monkeypatch.setattr(Path, "stat", changing_stat)
+
+    with pytest.raises(ValueError, match="directory changed"):
+        cli._write_local_report_atomic(
+            repo=repo,
+            raw_report=str(report),
+            content="report",
+            base_dir=repo,
+            protected_paths=(),
+            forbid_inside_repo=True,
+        )
+
+    assert not report.exists()
+    assert not tuple(report.parent.glob(".specoracle-report-*.tmp"))
 
 
 def test_compare_cli_does_not_overwrite_oversized_harness_with_error_report(

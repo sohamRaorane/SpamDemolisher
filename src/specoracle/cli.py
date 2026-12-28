@@ -324,6 +324,38 @@ def _validate_local_report_path(
         raise ValueError("report path must be non-empty")
     repo_lexical = Path(os.path.abspath(repo))
     repo_real = repo.resolve(strict=True)
+    protected_roots = [repo_lexical, repo_real]
+    if forbid_inside_repo:
+        git_env = os.environ.copy()
+        for key in (
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_COMMON_DIR",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        ):
+            git_env.pop(key, None)
+        common_result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_real),
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ],
+            env=git_env,
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        if common_result.returncode != 0:
+            raise ValueError("could not determine the common Git directory")
+        common_dir = Path(
+            common_result.stdout.decode("utf-8", errors="strict").strip()
+        ).resolve(strict=True)
+        protected_roots.append(common_dir)
 
     candidate = Path(raw_report)
     if not candidate.is_absolute():
@@ -346,14 +378,16 @@ def _validate_local_report_path(
         if not stat.S_ISREG(entry_stat.st_mode):
             raise ValueError("report path must be a regular file")
 
-    parent_resolved = lexical.parent.resolve(strict=False)
+    try:
+        parent_resolved = lexical.parent.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("report path parent cannot be resolved safely") from exc
     resolved = parent_resolved / lexical.name
 
-    if forbid_inside_repo and (
-        lexical.is_relative_to(repo_lexical)
-        or lexical.is_relative_to(repo_real)
-        or resolved.is_relative_to(repo_lexical)
-        or resolved.is_relative_to(repo_real)
+    if forbid_inside_repo and any(
+        path.is_relative_to(root)
+        for path in (lexical, resolved)
+        for root in protected_roots
     ):
         raise ValueError("report path must be outside the evaluated checkout")
 
@@ -401,6 +435,11 @@ def _write_local_report_atomic(
         protected_paths=protected_paths,
         forbid_inside_repo=forbid_inside_repo,
     )
+    try:
+        parent_stat = target.parent.stat()
+        parent_identity = (parent_stat.st_dev, parent_stat.st_ino)
+    except OSError as exc:
+        raise ValueError("report directory could not be verified") from exc
     tmp_path: str | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -412,9 +451,15 @@ def _write_local_report_atomic(
             delete=False,
         ) as handle:
             tmp_path = handle.name
+            current = target.parent.stat()
+            if (current.st_dev, current.st_ino) != parent_identity:
+                raise ValueError("report directory changed during report creation")
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
+        current = target.parent.stat()
+        if (current.st_dev, current.st_ino) != parent_identity:
+            raise ValueError("report directory changed before report replacement")
         os.replace(tmp_path, target)
         tmp_path = None
     finally:
@@ -1513,7 +1558,7 @@ def _run_compare(args: argparse.Namespace) -> int:
         return 2
     try:
         repo = _resolve_git_root(cwd)
-        _write_local_report_atomic(
+        report_path = _write_local_report_atomic(
             repo=repo,
             raw_report=args.report,
             content=report,

@@ -88,6 +88,7 @@ class CompareResult:
 def _git(repo: Path, *args: str) -> bytes:
     environment = os.environ.copy()
     environment.pop("GIT_DIFF_OPTS", None)
+    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     try:
         result = subprocess.run(
             ["git", "-C", str(repo), *args],
@@ -121,6 +122,12 @@ def _parse_decimal(raw: str) -> Decimal:
     return value
 
 
+def _parse_integer(raw: str) -> int:
+    if len(raw) > _MAX_NUMBER_CHARS:
+        raise ValueError("JSON number exceeds the length limit")
+    return int(raw)
+
+
 def _reject_constant(_: str) -> Any:
     raise ValueError("non-finite number")
 
@@ -131,7 +138,23 @@ def _dumps_json(value: Any, *, sort_keys: bool = True) -> str:
     if type(value) is Decimal:
         if not value.is_finite():
             raise ValueError("non-finite number")
-        return str(value)
+        parts = value.as_tuple()
+        exponent = int(parts.exponent)
+        if exponent >= 0:
+            return f"{value}e"
+        if not value:
+            return "-0" if parts.sign else "0"
+        digits = list(parts.digits)
+        while len(digits) > 1 and digits[-1] == 0:
+            digits.pop()
+        normalized = Decimal(
+            (
+                parts.sign,
+                tuple(digits),
+                exponent + len(parts.digits) - len(digits),
+            )
+        )
+        return format(normalized, "f")
     if type(value) is float:
         if not (value == value and abs(value) != float("inf")):
             raise ValueError("non-finite number")
@@ -203,6 +226,7 @@ def _parse_output(
             output,
             object_pairs_hook=_unique_object,
             parse_float=_parse_decimal,
+            parse_int=_parse_integer,
             parse_constant=_reject_constant,
         )
     except (json.JSONDecodeError, ValueError, RecursionError, UnicodeError) as exc:
@@ -365,6 +389,10 @@ try:
         if value and abs(value.adjusted()) > 10000:
             raise ValueError('JSON number exceeds the exponent limit')
         return value
+    def parse_integer(token):
+        if len(token) > 1024:
+            raise ValueError('JSON number exceeds the length limit')
+        return int(token)
     def reject_constant(_):
         raise ValueError('non-finite number')
     def dumps_json(value):
@@ -379,7 +407,7 @@ try:
         if type(value) is dict:
             return '{' + ','.join(json.dumps(key, ensure_ascii=False) + ':' + dumps_json(item) for key, item in value.items()) + '}'
         raise TypeError('unsupported JSON value type')
-    harness_payload = json.loads(raw, object_pairs_hook=unique_object, parse_float=parse_decimal, parse_constant=reject_constant)
+    harness_payload = json.loads(raw, object_pairs_hook=unique_object, parse_float=parse_decimal, parse_int=parse_integer, parse_constant=reject_constant)
 except Exception as exc:
     raise RuntimeError('harness did not emit one JSON object') from exc
 if not isinstance(harness_payload, dict) or set(harness_payload) != {'schema_version', 'cases'}:
@@ -399,6 +427,8 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
         repo,
         "--literal-pathspecs",
         "diff",
+        "--diff-algorithm=myers",
+        "--no-indent-heuristic",
         "--no-ext-diff",
         "--no-textconv",
         "--numstat",
@@ -412,7 +442,10 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
         if not entry:
             continue
         added, _deleted, raw_path = entry.split(b"\t", 2)
-        path = raw_path.decode("utf-8", errors="surrogateescape")
+        try:
+            path = raw_path.decode("utf-8", errors="strict")
+        except UnicodeError as exc:
+            raise CompareError("Git diff path is not valid UTF-8") from exc
         if not path.endswith(".py"):
             continue
         text = _git(
@@ -421,6 +454,8 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
             "-c",
             "core.quotePath=false",
             "diff",
+            "--diff-algorithm=myers",
+            "--no-indent-heuristic",
             "--no-ext-diff",
             "--no-textconv",
             "--unified=0",
@@ -432,7 +467,7 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
             head,
             "--",
             path,
-        ).decode("utf-8", errors="surrogateescape")
+        ).decode("utf-8", errors="strict")
         for line in text.split("\n"):
             match = _HUNK_RE.match(line)
             if match:
@@ -508,6 +543,7 @@ def _execute_side(
                 image=image_digest,
                 limits=limits,
                 docker_executable=docker_executable,
+                strict_stdout=True,
             )
         if result.timed_out:
             return CompareRun("INCOMPLETE", 0, None, (), (), "harness timed out"), None
@@ -536,7 +572,7 @@ def _execute_side(
             lines,
             origins,
         ), records
-    except (CompareError, ProjectRunError, SandboxError, OSError) as exc:
+    except (CompareError, ProjectRunError, SandboxError, OSError, UnicodeError) as exc:
         return CompareRun("INCOMPLETE", 0, None, (), (), str(exc)), None
 
 
@@ -555,7 +591,9 @@ def compare_revisions(
     """Run one trusted harness twice on each exact committed Git snapshot."""
     repo_path = Path(repo).resolve(strict=True)
     worktree_root = Path(
-        _git(repo_path, "rev-parse", "--show-toplevel").decode().strip()
+        _git(repo_path, "rev-parse", "--show-toplevel")
+        .decode("utf-8", errors="strict")
+        .strip()
     ).resolve(strict=True)
     base_sha = _revision(repo_path, base)
     head_sha = _revision(repo_path, head)

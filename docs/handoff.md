@@ -147,7 +147,7 @@ Phase 2's HTTPX #4002 acceptance gate remains open. The pinned base/head source 
 
 ## Real-PR readiness Phase 3 status
 
-Phase 3 deterministic behavior comparison is implemented and verified on `phase/3-deterministic-compare`. See `artifacts/phase-3/acceptance.md`, `artifacts/phase-3/httpx-comparison.md`, and `artifacts/phase-3/planted-defect-docker-evidence.md`.
+Phase 3 deterministic behavior comparison is implemented on `phase/3-deterministic-compare`. Prior HTTPX and planted-defect Docker evidence is recorded in `artifacts/phase-3/acceptance.md`, `artifacts/phase-3/httpx-comparison.md`, and `artifacts/phase-3/planted-defect-docker-evidence.md`. The latest GPT-6.2-Sol re-check found additional P2/P3 issues; local remediation and focused verification are recorded in the acceptance artifact, and independent re-review remains pending. Do not treat Phase 3 as complete until that re-review passes.
 
 - Fresh HTTPX #4002 Docker comparison (harness Windows CRLF working tree `sha256:ce7a5f294b82064e51d73252aaf935b8b0d5b23ea2947f35af44f67db408b7e7`; committed LF Git blob `286d921:artifacts/phase-3/httpx-behavior-harness.py` `sha256:f9269ce2740ea66bdff4b7f2dcd213e7f9e03b375ea4c27968cb057a6da35e56`; image `sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21`): exit 0, `NO DIFFERENCE OBSERVED` across 31 cases (2 identical runs per side; base `sha256:fcb791c2...`, head `sha256:65d0303e...`), 707 changed head lines not exercised.
 - Planted-defect Docker check: `DIFFERENT` on `plant/charset` with 2 runs per side.

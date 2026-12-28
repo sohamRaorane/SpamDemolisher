@@ -383,6 +383,7 @@ def build_docker_command(
     container_name: str,
     limits: SandboxLimits,
     docker_executable: str = "docker",
+    allow_executable_tmpfs: bool = False,
 ) -> tuple[str, ...]:
     """Build the exact ``docker run`` argument vector.
 
@@ -405,7 +406,8 @@ def build_docker_command(
     if any(char in stage_path for char in (",", "\n", "\r")):
         raise SandboxError("staging path contains characters unsupported by --mount")
 
-    tmpfs_options = f"rw,noexec,nosuid,nodev,size={tmpfs_size}"
+    execution_option = "exec" if allow_executable_tmpfs else "noexec"
+    tmpfs_options = f"rw,{execution_option},nosuid,nodev,size={tmpfs_size}"
     return (
         docker_executable,
         "run",
@@ -927,6 +929,7 @@ def run_sandbox(
             container_name=container_name,
             limits=limits,
             docker_executable=docker_executable,
+            allow_executable_tmpfs=bool(expected_executable_files),
         )
         return _execute(argv, remaining, container_name, docker_executable)
     finally:

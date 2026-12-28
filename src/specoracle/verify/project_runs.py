@@ -6,7 +6,7 @@ import json
 import re
 import subprocess
 import tempfile
-import time
+import threading
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -43,10 +43,11 @@ _EXACT_DEPENDENCY_MANIFESTS = frozenset(
         "pdm.lock",
         "requirements.txt",
         "requirements.in",
+        "manifest.in",
     }
 )
 _MANIFEST_NAME_RE = re.compile(
-    r"^(?:requirements[._-].*\.(?:txt|in)|conda(?:[._-].*)?\.ya?ml|environment(?:[._-].*)?\.ya?ml)$",
+    r"^(?:requirements.*\.(?:txt|in)|constraints.*\.(?:txt|in)|conda(?:[._-].*)?\.ya?ml|environment(?:[._-].*)?\.ya?ml)$",
     re.IGNORECASE,
 )
 
@@ -84,6 +85,7 @@ def _git(repo: Path, *args: str) -> bytes:
             capture_output=True,
             check=False,
             timeout=60,
+            env=_git_environment(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ProjectRunError(f"git command failed: {args[0]}") from exc
@@ -92,6 +94,24 @@ def _git(repo: Path, *args: str) -> bytes:
             f"git {args[0]} failed: {completed.stderr.decode(errors='replace').strip()}"
         )
     return completed.stdout
+
+
+def _git_environment() -> dict[str, str]:
+    """Keep ambient Git repository redirects and replacement refs out of reads."""
+    import os
+
+    environment = os.environ.copy()
+    for name in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ):
+        environment.pop(name, None)
+    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return environment
 
 
 def _revision(repo: Path, revision: str) -> str:
@@ -127,6 +147,38 @@ def _abort_process(proc: subprocess.Popen[bytes]) -> None:
         pass
 
 
+def _start_git_guards(
+    proc: subprocess.Popen[bytes], timeout_seconds: float = 60
+) -> tuple[threading.Timer, threading.Event, bytearray, threading.Thread | None]:
+    timed_out = threading.Event()
+    stderr_bytes = bytearray()
+
+    def kill_at_deadline() -> None:
+        timed_out.set()
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    def drain_stderr() -> None:
+        stream = getattr(proc, "stderr", None)
+        if stream is None:
+            return
+        while chunk := stream.read(65536):
+            remaining = 4096 - len(stderr_bytes)
+            if remaining > 0:
+                stderr_bytes.extend(chunk[:remaining])
+
+    timer = threading.Timer(timeout_seconds, kill_at_deadline)
+    stderr_stream = getattr(proc, "stderr", None)
+    thread = None
+    if stderr_stream is not None:
+        thread = threading.Thread(target=drain_stderr, daemon=True)
+        thread.start()
+    timer.start()
+    return timer, timed_out, stderr_bytes, thread
+
+
 def _git_read_bounded(
     repo: Path,
     *args: str,
@@ -137,52 +189,59 @@ def _git_read_bounded(
         raise ProjectRunError(
             limit_message or f"git output exceeds byte limit ({max_bytes})"
         )
-    with tempfile.TemporaryFile() as stderr_file:
-        try:
-            proc = subprocess.Popen(
-                ["git", "-C", str(repo), *args],
-                stdout=subprocess.PIPE,
-                stderr=stderr_file,
-                stdin=subprocess.DEVNULL,
-            )
-        except OSError as exc:
-            raise ProjectRunError(f"git command failed: {args[0]}") from exc
-        assert proc.stdout is not None
-        chunks: list[bytes] = []
-        total = 0
-        deadline = time.monotonic() + 60
-        try:
-            while True:
-                if time.monotonic() > deadline:
-                    _abort_process(proc)
-                    raise ProjectRunError(f"git command failed: {args[0]}")
-                remaining = max_bytes - total
-                chunk = proc.stdout.read(min(65536, remaining + 1))
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_bytes:
-                    _abort_process(proc)
-                    raise ProjectRunError(
-                        limit_message or f"git output exceeds byte limit ({max_bytes})"
-                    )
-                chunks.append(chunk)
-            returncode = proc.wait(timeout=max(1.0, deadline - time.monotonic()))
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            _abort_process(proc)
-            raise ProjectRunError(f"git command failed: {args[0]}") from exc
-        finally:
-            proc.stdout.close()
-        if returncode:
-            stderr_file.seek(0)
-            detail = stderr_file.read(4096).decode(errors="replace").strip()
-            raise ProjectRunError(f"git {args[0]} failed: {detail}")
-        return b"".join(chunks)
+    try:
+        proc = subprocess.Popen(
+            ["git", "-C", str(repo), *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            env=_git_environment(),
+        )
+    except OSError as exc:
+        raise ProjectRunError(f"git command failed: {args[0]}") from exc
+    assert proc.stdout is not None
+    timer, timed_out, stderr_bytes, stderr_thread = _start_git_guards(proc)
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        while True:
+            remaining = max_bytes - total
+            chunk = proc.stdout.read(min(65536, remaining + 1))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                _abort_process(proc)
+                raise ProjectRunError(
+                    limit_message or f"git output exceeds byte limit ({max_bytes})"
+                )
+            chunks.append(chunk)
+        returncode = proc.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _abort_process(proc)
+        raise ProjectRunError(f"git command failed: {args[0]}") from exc
+    finally:
+        timer.cancel()
+        proc.stdout.close()
+        if stderr_thread is not None:
+            stderr_thread.join(timeout=1)
+        stderr_stream = getattr(proc, "stderr", None)
+        if stderr_stream is not None:
+            stderr_stream.close()
+    if timed_out.is_set():
+        raise ProjectRunError(f"git command failed: {args[0]} (deadline exceeded)")
+    if returncode:
+        detail = stderr_bytes.decode(errors="replace").strip()
+        raise ProjectRunError(f"git {args[0]} failed: {detail}")
+    return b"".join(chunks)
 
 
 def _parse_ls_tree_entry(entry: bytes) -> tuple[str, str, str, int] | None:
-    metadata, raw_path = entry.split(b"\t", 1)
-    fields = metadata.decode("ascii").split()
+    try:
+        metadata, raw_path = entry.split(b"\t", 1)
+        fields = metadata.decode("ascii").split()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ProjectRunError("unexpected git ls-tree entry format") from exc
     if len(fields) != 4:
         raise ProjectRunError("unexpected git ls-tree entry format")
     mode, kind, blob, raw_size = fields
@@ -195,7 +254,7 @@ def _parse_ls_tree_entry(entry: bytes) -> tuple[str, str, str, int] | None:
         raise ProjectRunError(f"symlink is unsupported in project snapshot: {path}")
     if mode not in {"100644", "100755"}:
         raise ProjectRunError(f"unsupported Git file mode for {path}")
-    if not raw_size.isdigit():
+    if not raw_size.isdigit() or not raw_path:
         raise ProjectRunError(f"invalid Git blob size for {path}")
     return mode, blob, path, int(raw_size)
 
@@ -232,60 +291,61 @@ def _list_tree_entries(
             )
         pending.append((mode, blob, path))
 
-    with tempfile.TemporaryFile() as stderr_file:
-        try:
-            proc = subprocess.Popen(
-                ["git", "-C", str(repo), "ls-tree", "-rzl", "--full-tree", revision],
-                stdout=subprocess.PIPE,
-                stderr=stderr_file,
-                stdin=subprocess.DEVNULL,
-            )
-        except OSError as exc:
-            raise ProjectRunError("git command failed: ls-tree") from exc
-        assert proc.stdout is not None
-        deadline = time.monotonic() + 60
-        try:
+    try:
+        proc = subprocess.Popen(
+            ["git", "-C", str(repo), "ls-tree", "-rzl", "--full-tree", revision],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            env=_git_environment(),
+        )
+    except OSError as exc:
+        raise ProjectRunError("git command failed: ls-tree") from exc
+    assert proc.stdout is not None
+    timer, timed_out, stderr_bytes, stderr_thread = _start_git_guards(proc)
+    try:
+        while True:
+            chunk = proc.stdout.read(65536)
+            if not chunk:
+                break
+            listing_bytes += len(chunk)
+            if listing_bytes > max_listing_bytes:
+                _abort_process(proc)
+                raise ProjectRunError(
+                    f"project snapshot listing exceeds byte limit ({max_listing_bytes})"
+                )
+            buffer.extend(chunk)
             while True:
-                if time.monotonic() > deadline:
-                    _abort_process(proc)
-                    raise ProjectRunError("git command failed: ls-tree")
-                chunk = proc.stdout.read(65536)
-                if not chunk:
+                sep = buffer.find(b"\0")
+                if sep == -1:
                     break
-                listing_bytes += len(chunk)
-                if listing_bytes > max_listing_bytes:
-                    _abort_process(proc)
-                    raise ProjectRunError(
-                        f"project snapshot listing exceeds byte limit ({max_listing_bytes})"
-                    )
-                buffer.extend(chunk)
-                while True:
-                    sep = buffer.find(b"\0")
-                    if sep == -1:
-                        break
-                    entry = bytes(buffer[:sep])
-                    del buffer[: sep + 1]
-                    try:
-                        handle_entry(entry)
-                    except ProjectRunError:
-                        _abort_process(proc)
-                        raise
-            if buffer:
+                entry = bytes(buffer[:sep])
+                del buffer[: sep + 1]
                 try:
-                    handle_entry(bytes(buffer))
+                    handle_entry(entry)
                 except ProjectRunError:
                     _abort_process(proc)
                     raise
-            returncode = proc.wait(timeout=max(1.0, deadline - time.monotonic()))
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        if buffer:
             _abort_process(proc)
-            raise ProjectRunError("git command failed: ls-tree") from exc
-        finally:
-            proc.stdout.close()
-        if returncode:
-            stderr_file.seek(0)
-            detail = stderr_file.read(4096).decode(errors="replace").strip()
-            raise ProjectRunError(f"git ls-tree failed: {detail}")
+            raise ProjectRunError("git ls-tree returned an unterminated entry")
+        returncode = proc.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _abort_process(proc)
+        raise ProjectRunError("git command failed: ls-tree") from exc
+    finally:
+        timer.cancel()
+        proc.stdout.close()
+        if stderr_thread is not None:
+            stderr_thread.join(timeout=1)
+        stderr_stream = getattr(proc, "stderr", None)
+        if stderr_stream is not None:
+            stderr_stream.close()
+    if timed_out.is_set():
+        raise ProjectRunError("git command failed: ls-tree (deadline exceeded)")
+    if returncode:
+        detail = stderr_bytes.decode(errors="replace").strip()
+        raise ProjectRunError(f"git ls-tree failed: {detail}")
     return pending
 
 
@@ -335,13 +395,53 @@ def _is_dependency_manifest(path: str) -> bool:
     if _MANIFEST_NAME_RE.fullmatch(name) is not None:
         return True
     return (
+        name.startswith(("requirements", "constraints"))
+        and name.endswith((".txt", ".in"))
+    ) or (
         len(parts) >= 2
-        and parts[-2].casefold() == "requirements"
+        and parts[-2].casefold() in {"requirements", "constraints"}
         and name.endswith((".txt", ".in"))
     )
 
 
+def _dependency_inputs(files: dict[str, bytes]) -> set[str]:
+    """Include direct requirement/constraint files referenced by known inputs."""
+    found = {path for path in files if _is_dependency_manifest(path)}
+    pending = list(found)
+    while pending:
+        current = pending.pop()
+        if current not in files:
+            continue
+        for raw_line in files[current].decode("utf-8", errors="replace").splitlines():
+            line = raw_line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            reference: str | None = None
+            for option in ("--requirement", "--constraint", "-r", "-c"):
+                if line == option:
+                    continue
+                if line.startswith(option + " ") or line.startswith(option + "="):
+                    reference = line[len(option) :].lstrip(" =").strip()
+                    break
+                if option in {"-r", "-c"} and line.startswith(option) and len(line) > 2:
+                    reference = line[2:].strip()
+                    break
+            if not reference:
+                continue
+            candidate = str((Path(current).parent / reference).as_posix())
+            try:
+                normalized = _validate_staged_path(candidate).as_posix()
+            except SandboxError:
+                continue
+            if normalized not in found:
+                found.add(normalized)
+                pending.append(normalized)
+    return found
+
+
 def _normalize_source_roots(source_roots: Sequence[str]) -> tuple[str, ...]:
+    if isinstance(source_roots, (str, bytes)):
+        raise ProjectRunError("source_roots must be a sequence of paths")
     normalized: list[str] = []
     seen: set[str] = set()
     for raw in source_roots:
@@ -372,12 +472,7 @@ def _is_expected_module_origin(
         return False
     module_path = name.replace(".", "/")
     bases = (module_path, *(f"{root}/{module_path}" for root in source_roots))
-    return any(
-        origin == base + ".py"
-        or origin == base + "/__init__.py"
-        or origin.startswith(base + "/")
-        for base in bases
-    )
+    return any(origin in {base + ".py", base + "/__init__.py"} for base in bases)
 
 
 def _validate_snapshot_paths(paths: Sequence[str]) -> None:
@@ -417,6 +512,7 @@ def _is_ancestor(repo: Path, ancestor: str, revision: str) -> bool:
         capture_output=True,
         check=False,
         timeout=60,
+        env=_git_environment(),
     )
     if completed.returncode == 0:
         return True
@@ -503,12 +599,16 @@ def _pytest_evidence_plugin(
         f"_paths=frozenset({tuple(files)!r})\n"
         f"_roots={roots!r}\n"
         f"_marker={_EVIDENCE_MARKER!r}\n"
-        "_executed=0\n"
+        "_calls={}; _executed=0; _collection_failed=False\n"
         "def pytest_runtest_logreport(report):\n"
         " global _executed\n"
-        " if report.when=='call' and report.outcome in ('passed','failed'): _executed+=1\n"
+        " if report.when=='call': _calls[report.nodeid]=report.outcome\n"
+        " elif report.when=='teardown' and report.nodeid in _calls and report.outcome!='skipped' and _calls[report.nodeid] in ('passed','failed'): _executed+=1\n"
+        "def pytest_collectreport(report):\n"
+        " global _collection_failed\n"
+        " if report.failed: _collection_failed=True\n"
         "def pytest_sessionfinish(session, exitstatus):\n"
-        " root=pathlib.Path.cwd().resolve(); found=[]\n"
+        " root=pathlib.Path(__file__).resolve().parents[1]; found=[]\n"
         " for name in _names:\n"
         "  module=sys.modules.get(name)\n"
         "  if module is None: raise RuntimeError('expected module was not loaded during tests: '+name)\n"
@@ -517,9 +617,9 @@ def _pytest_evidence_plugin(
         "  rel=pathlib.Path(origin).resolve().relative_to(root).as_posix()\n"
         "  base=name.replace('.','/')\n"
         "  bases=(base,)+tuple(r+'/'+base for r in _roots)\n"
-        "  if rel not in _paths or not any(rel==b+'.py' or rel==b+'/__init__.py' or rel.startswith(b+'/') for b in bases): raise RuntimeError('wrong import origin: '+name+'='+rel)\n"
+        "  if rel not in _paths or not any(rel==b+'.py' or rel==b+'/__init__.py' for b in bases): raise RuntimeError('wrong import origin: '+name+'='+rel)\n"
         "  found.append([name,rel])\n"
-        " data={'imports':found,'python_version':platform.python_version(),'executed_tests':_executed}\n"
+        " data={'imports':found,'python_version':platform.python_version(),'executed_tests':_executed,'collection_failed':_collection_failed}\n"
         " sys.__stdout__.write('\\n'+_marker+json.dumps(data,separators=(',',':'))+'\\n'); sys.__stdout__.flush()\n"
     )
 
@@ -541,7 +641,7 @@ def _read_pytest_evidence(
     if len(matches) != 1:
         raise ProjectRunError("pytest process did not emit unique runtime evidence")
     try:
-        raw = json.loads(matches[0])
+        raw = json.loads(matches[0], object_pairs_hook=_unique_json_pairs)
     except (ValueError, RecursionError) as exc:
         raise ProjectRunError(
             "pytest process emitted invalid runtime evidence"
@@ -550,6 +650,7 @@ def _read_pytest_evidence(
         "imports",
         "python_version",
         "executed_tests",
+        "collection_failed",
     }:
         raise ProjectRunError("pytest process emitted invalid runtime evidence")
     origins_raw = raw["imports"]
@@ -569,14 +670,30 @@ def _read_pytest_evidence(
         if not _is_expected_module_origin(name, origin, files, roots):
             raise ProjectRunError("pytest process reported an import outside snapshot")
     version = raw["python_version"]
-    if type(version) is not str or not version:
+    if (
+        type(version) is not str
+        or re.fullmatch(r"\d+\.\d+\.\d+(?:[A-Za-z0-9.+-]*)?", version) is None
+    ):
         raise ProjectRunError("pytest process emitted invalid Python version")
+    if type(raw["collection_failed"]) is not bool:
+        raise ProjectRunError("pytest process emitted invalid runtime evidence")
+    if raw["collection_failed"]:
+        raise ProjectRunError("pytest collection reported errors")
     executed_tests = raw["executed_tests"]
     if type(executed_tests) is not int or executed_tests < 0:
         raise ProjectRunError("pytest process emitted invalid executed-test count")
     if executed_tests == 0:
         raise ProjectRunError("pytest process executed no tests")
     return origins, version
+
+
+def _unique_json_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
 
 
 def run_project_tests(
@@ -712,9 +829,7 @@ def run_project_tests(
             return incomplete("trusted dependency lock is missing")
         if files[lockfile] != trusted_files[lockfile]:
             return incomplete("dependency lock changed; reviewer approval required")
-    manifests = sorted(
-        {path for path in (*trusted_files, *files) if _is_dependency_manifest(path)}
-    )
+    manifests = sorted(_dependency_inputs(trusted_files) | _dependency_inputs(files))
     for manifest in manifests:
         in_trusted = manifest in trusted_files
         in_head = manifest in files
@@ -742,14 +857,21 @@ def run_project_tests(
         return incomplete(
             "expected staged imports are required for verified project runs", digest
         )
-    with tempfile.TemporaryDirectory(prefix="specoracle-project-") as temporary:
+    try:
+        temporary_directory = tempfile.TemporaryDirectory(prefix="specoracle-project-")
+    except OSError as exc:
+        return incomplete(f"host snapshot staging failed: {exc}", digest)
+    with temporary_directory as temporary:
         root = Path(temporary)
         sources: dict[str, Path] = {}
-        for path, content in files.items():
-            target = root.joinpath(*_validate_staged_path(path).parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
-            sources[path] = target
+        try:
+            for path, content in files.items():
+                target = root.joinpath(*_validate_staged_path(path).parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+                sources[path] = target
+        except (OSError, SandboxError) as exc:
+            return incomplete(f"host snapshot staging failed: {exc}", digest)
         plugin_path = "__specoracle__/project_run_evidence.py"
         result: SandboxResult | None = None
         try:

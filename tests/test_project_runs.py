@@ -580,7 +580,7 @@ def _runtime_evidence(origin: str = "pkg/__init__.py", executed_tests: int = 1) 
         + origin
         + '"]],"python_version":"3.12.3","executed_tests":'
         + str(executed_tests)
-        + "}\n"
+        + ',"collection_failed":false}\n'
     )
 
 
@@ -593,6 +593,54 @@ def test_pytest_evidence_rejects_collection_without_executed_tests() -> None:
             ("pkg",),
             {"pkg/__init__.py": b""},
         )
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        '__SPECO_PROJECT_EVIDENCE__{"imports":[],"imports":[],"python_version":"3.12.3","executed_tests":1,"collection_failed":false}\n',
+        '__SPECO_PROJECT_EVIDENCE__{"imports":[["pkg","pkg/__init__.py"]],"python_version":"3.12.\\ud800","executed_tests":1,"collection_failed":false}\n',
+    ],
+)
+def test_pytest_evidence_rejects_duplicate_keys_and_invalid_versions(
+    evidence: str,
+) -> None:
+    from specoracle.verify.project_runs import _read_pytest_evidence
+
+    with pytest.raises(
+        ProjectRunError, match="invalid runtime evidence|invalid Python version"
+    ):
+        _read_pytest_evidence(evidence, ("pkg",), {"pkg/__init__.py": b""})
+
+
+def test_snapshot_tree_parser_rejects_missing_nul_entry_separator() -> None:
+    from specoracle.verify.project_runs import _parse_ls_tree_entry
+
+    with pytest.raises(ProjectRunError, match="entry format"):
+        _parse_ls_tree_entry(b"bad")
+
+
+def test_source_roots_rejects_a_bare_string() -> None:
+    from specoracle.verify.project_runs import _normalize_source_roots
+
+    with pytest.raises(ProjectRunError, match="sequence of paths"):
+        _normalize_source_roots("src")
+
+
+def test_dependency_inputs_include_referenced_constraints() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"-c team/ci.in\npytest==8.4.1\n",
+        "team/ci.in": b"-r nested/base.txt\n",
+        "team/nested/base.txt": b"typing-extensions>=4\n",
+    }
+
+    assert _dependency_inputs(files) == {
+        "requirements.txt",
+        "team/ci.in",
+        "team/nested/base.txt",
+    }
 
 
 def test_runtime_evidence_starts_on_its_own_stdout_line() -> None:
@@ -1112,7 +1160,15 @@ def test_plugin_rejects_expected_module_never_loaded_during_tests(
 
 @pytest.mark.parametrize(
     "manifest",
-    ["setup.cfg", "requirements-dev.txt", "requirements/test.txt", "poetry.lock"],
+    [
+        "setup.cfg",
+        "requirements-dev.txt",
+        "requirements/test.txt",
+        "constraints-ci.txt",
+        "requirementsdev.txt",
+        "MANIFEST.in",
+        "poetry.lock",
+    ],
 )
 def test_project_run_blocks_additional_dependency_manifest_drift(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest: str
@@ -1178,7 +1234,9 @@ def test_malformed_evidence_oversized_json_integer_returns_incomplete(
     )
     oversized = (
         '__SPECO_PROJECT_EVIDENCE__{"imports":[["pkg","pkg/__init__.py"]],'
-        '"python_version":"3.12.3","executed_tests":' + ("9" * 5000) + "}\n"
+        '"python_version":"3.12.3","executed_tests":'
+        + ("9" * 5000)
+        + ',"collection_failed":false}\n'
     )
     monkeypatch.setattr(
         "specoracle.verify.project_runs.run_sandbox",

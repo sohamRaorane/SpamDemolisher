@@ -3,7 +3,7 @@
 - ID: P1-01
 - Approved spec: [Phase 1: Make verdicts honest](../specs/p1-honest-verdicts.md)
 - Assigned tier: Builder — OpenCode free models `opencode/hy4-flash-free` and final fixes `opencode/flint-v1.1-free`
-- Status: Implementation complete; full suite and static checks pass; independent review pending
+- Status: Implementation, full verification, and independent review complete; latest full suite 843 passed, 2 skipped
 
 ## Goal
 

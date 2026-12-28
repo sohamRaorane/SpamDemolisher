@@ -5,13 +5,13 @@
 ## Implemented behavior
 
 - Stages every regular file from a committed revision and rejects symlinks, submodules, Windows path aliases, and collisions with the reserved `__specoracle__` namespace.
-- Enforces host-side file-count and aggregate-byte bounds before reading blobs in `_tree` (`MAX_SNAPSHOT_FILES=10,000`, `MAX_SNAPSHOT_TOTAL_BYTES=64 MiB`, using `git ls-tree -rzl --full-tree` two-pass validation plus an actual-bytes check), bounds `external_lockfile` reads (`MAX_LOCKFILE_BYTES=1 MiB`), and enforces staging/manifest limits in `sandbox.py` (`MAX_STAGED_FILES=10,000`, `MAX_STAGED_TOTAL_BYTES=64 MiB`, `MAX_MANIFEST_BYTES=4 MiB`).
-- Requires a trusted ancestor revision and compares dependency manifests with that revision.
+- Streams `git ls-tree -rzl --full-tree` with a listing byte budget (`MAX_LS_TREE_BYTES=16 MiB`), file-count limit (`MAX_SNAPSHOT_FILES=10,000`), and declared aggregate-byte limit (`MAX_SNAPSHOT_TOTAL_BYTES=64 MiB`), aborting Git as soon as a limit is crossed. Bounds individual blob reads (`cat-file blob`) against the remaining byte budget before buffering. Also bounds `external_lockfile` reads (`MAX_LOCKFILE_BYTES=1 MiB`) and enforces staging/manifest limits in `sandbox.py` (`MAX_STAGED_FILES=10,000`, `MAX_STAGED_TOTAL_BYTES=64 MiB`, `MAX_MANIFEST_BYTES=4 MiB`).
+- Requires a trusted ancestor revision and compares presence and bytes of common Python dependency manifests (`pyproject.toml`, `requirements.txt`, `requirements.in`, `requirements*.txt`/`*.in`, `requirements/*.txt`/`*.in`, `setup.py`, `setup.cfg`, `Pipfile`, `Pipfile.lock`, `poetry.lock`, `uv.lock`, `pdm.lock`, `conda*.yml`/`*.yaml`, `environment*.yml`/`*.yaml`) against that revision.
 - Supports reviewer-owned external lock bytes, checks their SHA-256 against the resolved image's lock label, and records revision, image, lock, command, limits, Python version, module origins, status, and sandbox result.
 - Compares `python_version` using `major.minor` matching when given a two-part specifier such as the default `"3.12"` (matching `"3.12.3"`, rejecting `"3.120.1"` and `"3.13.0"`), while still requiring exact matching for three-part pins such as `"3.12.3"`.
-- The Dockerfile validates the installed lock bytes against its build digest and derives the image label from the same digest. `artifacts/phase-2/.gitattributes` pins the lock to LF across checkouts.
-- Restricts accepted project commands to `python -m pytest`. A pytest plugin emits **process-reported** import origins, Python version, and executed-test count from the pytest process after tests; reported paths must point to files in the committed snapshot.
-- Classifies pytest exits 2–5 and Docker startup/interruption exit codes as `INCOMPLETE`; assertions failing with exit 1 are `FAIL`.
+- The Dockerfile validates the installed lock bytes against its build digest and derives the image label from the same digest. `artifacts/phase-2/.gitattributes` pins the lock to LF across checkouts. The trailing blank line at the end of `artifacts/phase-2/Dockerfile` was removed (no image rebuild required for whitespace-only removal).
+- Restricts accepted project commands to `python -m pytest`. A pytest plugin emits **process-reported** import origins, Python version, and executed-test count from the pytest process after tests. It counts only completed, non-skipped test calls (`outcome in ('passed', 'failed')`), does not auto-import missing expected modules (requires them in `sys.modules`), and checks resolved module origins against the snapshot root or reviewer-declared `source_roots` (optional, defaulting to `()`).
+- Classifies sandbox failures (`timed_out`, `stdout_truncated`, `stderr_truncated`, `cleanup_error`, missing `exit_code`, and any `exit_code` not in `{0, 1}`) as `INCOMPLETE` **before** parsing the runtime evidence marker. Catches `ValueError` (including oversized JSON integers) and `RecursionError` when decoding the marker line and maps them to `INCOMPLETE`. Reserves `FAIL` strictly for pytest exit code `1` with valid runtime evidence and matching Python version. Retains `result` on Python version mismatch.
 - Keeps the host bind mount (`/work`) read-only, then copies the snapshot into container tmpfs (`/tmp`), restores each committed Git mode and verifies it before launching pytest inside the same restricted container. No PR code runs before the mode check.
 
 The Docker Desktop Windows bind mount exposes ordinary files as executable. The runner restores modes in its isolated no-exec tmpfs before executing the project command, so host mount mode behavior does not affect the committed snapshot. The mode restoration and execution share one container and one timeout budget.
@@ -33,13 +33,12 @@ The full-project command previously returned 1,413 passed/4 failed/1 skipped for
 
 ## Verification
 
-- `$env:PYTHONPATH = Join-Path (Get-Location) 'src'; python -B -m pytest -q -rs -p no:cacheprovider tests/test_project_runs.py tests/test_sandbox.py` — exit 0, 122 passed, 1 skipped (POSIX-only high descriptor polling) in 115.34s.
-- `ruff check src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py tests/test_project_runs.py tests/test_sandbox.py` — exit 0.
-- `ruff format --check src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py tests/test_project_runs.py tests/test_sandbox.py` — exit 0 (after formatting `project_runs.py`).
-- `python -m mypy src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py` — exit 0.
+- `$env:PYTHONPATH = 'src'; python -B -m pytest -q -rs -p no:cacheprovider tests/test_project_runs.py tests/test_sandbox.py` — exit 0, 137 passed, 1 skipped (POSIX-only high descriptor polling) in 127.87s.
+- `python -m ruff check src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py tests/test_project_runs.py tests/test_sandbox.py` — exit 0.
+- `python -m ruff format --check src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py tests/test_project_runs.py tests/test_sandbox.py` — exit 0 (after formatting `tests/test_project_runs.py`).
+- `python -m mypy src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py` — exit 0 (2 source files).
 - `python -m compileall -q src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py` — exit 0.
-- Earlier Docker checks (unchanged Dockerfile/image): build succeeded, inspect confirmed the lock label, runtime reported Python 3.12.3, and the copied lock hash matched. HTTPX #4002 Docker runs were not re-run in this pass; the two P1 limitations and full-project failures remain open. No Phase 2 acceptance or milestone pass is claimed.
+- `git diff --check` — exit 0 (LF/CRLF warnings only on working-copy files).
+- Earlier Docker checks (only a trailing blank line was removed from `artifacts/phase-2/Dockerfile`; image rebuild not required): build succeeded, inspect confirmed the lock label, runtime reported Python 3.12.3, and the copied lock hash matched. HTTPX #4002 Docker runs were not re-run in this pass; the two P1 limitations and full-project failures remain open. No Phase 2 acceptance or milestone pass is claimed.
 
-- Independent review found no new actionable P1/P2 findings beyond the two documented single-container P1 limitations (one `.gitattributes` path wording nit was corrected).
-
-Committed locally on `phase/2-reproducible-project-runs`. No push, merge, or milestone pass update was performed.
+All 5 P2 and 3 P3 findings from the GPT-6.2-Sol medium review were addressed in the working tree (uncommitted for final review). No push, merge, or milestone pass update was performed.

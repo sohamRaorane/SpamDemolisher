@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -27,8 +28,27 @@ class ProjectRunError(ValueError):
 
 MAX_SNAPSHOT_FILES = 10_000
 MAX_SNAPSHOT_TOTAL_BYTES = 64 * 1024 * 1024
+MAX_LS_TREE_BYTES = 16 * 1024 * 1024
 MAX_LOCKFILE_BYTES = 1 * 1024 * 1024
 _MAJOR_MINOR_RE = re.compile(r"^\d+\.\d+$")
+_EXACT_DEPENDENCY_MANIFESTS = frozenset(
+    {
+        "pyproject.toml",
+        "setup.py",
+        "setup.cfg",
+        "pipfile",
+        "pipfile.lock",
+        "poetry.lock",
+        "uv.lock",
+        "pdm.lock",
+        "requirements.txt",
+        "requirements.in",
+    }
+)
+_MANIFEST_NAME_RE = re.compile(
+    r"^(?:requirements[._-].*\.(?:txt|in)|conda(?:[._-].*)?\.ya?ml|environment(?:[._-].*)?\.ya?ml)$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -94,38 +114,114 @@ def _python_version_matches(expected: str, actual: str) -> bool:
     return actual == expected
 
 
-def _tree(
+def _abort_process(proc: subprocess.Popen[bytes]) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def _git_read_bounded(
+    repo: Path,
+    *args: str,
+    max_bytes: int,
+    limit_message: str | None = None,
+) -> bytes:
+    if max_bytes < 0:
+        raise ProjectRunError(
+            limit_message or f"git output exceeds byte limit ({max_bytes})"
+        )
+    with tempfile.TemporaryFile() as stderr_file:
+        try:
+            proc = subprocess.Popen(
+                ["git", "-C", str(repo), *args],
+                stdout=subprocess.PIPE,
+                stderr=stderr_file,
+                stdin=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            raise ProjectRunError(f"git command failed: {args[0]}") from exc
+        assert proc.stdout is not None
+        chunks: list[bytes] = []
+        total = 0
+        deadline = time.monotonic() + 60
+        try:
+            while True:
+                if time.monotonic() > deadline:
+                    _abort_process(proc)
+                    raise ProjectRunError(f"git command failed: {args[0]}")
+                remaining = max_bytes - total
+                chunk = proc.stdout.read(min(65536, remaining + 1))
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    _abort_process(proc)
+                    raise ProjectRunError(
+                        limit_message or f"git output exceeds byte limit ({max_bytes})"
+                    )
+                chunks.append(chunk)
+            returncode = proc.wait(timeout=max(1.0, deadline - time.monotonic()))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            _abort_process(proc)
+            raise ProjectRunError(f"git command failed: {args[0]}") from exc
+        finally:
+            proc.stdout.close()
+        if returncode:
+            stderr_file.seek(0)
+            detail = stderr_file.read(4096).decode(errors="replace").strip()
+            raise ProjectRunError(f"git {args[0]} failed: {detail}")
+        return b"".join(chunks)
+
+
+def _parse_ls_tree_entry(entry: bytes) -> tuple[str, str, str, int] | None:
+    metadata, raw_path = entry.split(b"\t", 1)
+    fields = metadata.decode("ascii").split()
+    if len(fields) != 4:
+        raise ProjectRunError("unexpected git ls-tree entry format")
+    mode, kind, blob, raw_size = fields
+    path = raw_path.decode("utf-8", errors="surrogateescape")
+    if kind == "commit":
+        raise ProjectRunError("submodules are unsupported in project snapshots")
+    if kind != "blob":
+        return None
+    if mode == "120000":
+        raise ProjectRunError(f"symlink is unsupported in project snapshot: {path}")
+    if mode not in {"100644", "100755"}:
+        raise ProjectRunError(f"unsupported Git file mode for {path}")
+    if not raw_size.isdigit():
+        raise ProjectRunError(f"invalid Git blob size for {path}")
+    return mode, blob, path, int(raw_size)
+
+
+def _list_tree_entries(
     repo: Path,
     revision: str,
-    executable_paths: set[str] | None = None,
     *,
-    max_files: int = MAX_SNAPSHOT_FILES,
-    max_total_bytes: int = MAX_SNAPSHOT_TOTAL_BYTES,
-) -> dict[str, bytes]:
-    entries = _git(repo, "ls-tree", "-rzl", "--full-tree", revision).split(b"\0")
+    max_files: int,
+    max_total_bytes: int,
+    max_listing_bytes: int = MAX_LS_TREE_BYTES,
+) -> list[tuple[str, str, str]]:
     pending: list[tuple[str, str, str]] = []
     file_count = 0
     declared_bytes = 0
-    for entry in entries:
+    listing_bytes = 0
+    buffer = bytearray()
+
+    def handle_entry(entry: bytes) -> None:
+        nonlocal file_count, declared_bytes
         if not entry:
-            continue
-        metadata, raw_path = entry.split(b"\t", 1)
-        fields = metadata.decode("ascii").split()
-        if len(fields) != 4:
-            raise ProjectRunError("unexpected git ls-tree entry format")
-        mode, kind, blob, raw_size = fields
-        path = raw_path.decode("utf-8", errors="surrogateescape")
-        if kind == "commit":
-            raise ProjectRunError("submodules are unsupported in project snapshots")
-        if kind != "blob":
-            continue
-        if mode == "120000":
-            raise ProjectRunError(f"symlink is unsupported in project snapshot: {path}")
-        if mode not in {"100644", "100755"}:
-            raise ProjectRunError(f"unsupported Git file mode for {path}")
-        if not raw_size.isdigit():
-            raise ProjectRunError(f"invalid Git blob size for {path}")
-        blob_size = int(raw_size)
+            return
+        parsed = _parse_ls_tree_entry(entry)
+        if parsed is None:
+            return
+        mode, blob, path, blob_size = parsed
         file_count += 1
         if file_count > max_files:
             raise ProjectRunError(f"project snapshot exceeds file limit ({max_files})")
@@ -136,19 +232,152 @@ def _tree(
             )
         pending.append((mode, blob, path))
 
+    with tempfile.TemporaryFile() as stderr_file:
+        try:
+            proc = subprocess.Popen(
+                ["git", "-C", str(repo), "ls-tree", "-rzl", "--full-tree", revision],
+                stdout=subprocess.PIPE,
+                stderr=stderr_file,
+                stdin=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            raise ProjectRunError("git command failed: ls-tree") from exc
+        assert proc.stdout is not None
+        deadline = time.monotonic() + 60
+        try:
+            while True:
+                if time.monotonic() > deadline:
+                    _abort_process(proc)
+                    raise ProjectRunError("git command failed: ls-tree")
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                listing_bytes += len(chunk)
+                if listing_bytes > max_listing_bytes:
+                    _abort_process(proc)
+                    raise ProjectRunError(
+                        f"project snapshot listing exceeds byte limit ({max_listing_bytes})"
+                    )
+                buffer.extend(chunk)
+                while True:
+                    sep = buffer.find(b"\0")
+                    if sep == -1:
+                        break
+                    entry = bytes(buffer[:sep])
+                    del buffer[: sep + 1]
+                    try:
+                        handle_entry(entry)
+                    except ProjectRunError:
+                        _abort_process(proc)
+                        raise
+            if buffer:
+                try:
+                    handle_entry(bytes(buffer))
+                except ProjectRunError:
+                    _abort_process(proc)
+                    raise
+            returncode = proc.wait(timeout=max(1.0, deadline - time.monotonic()))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            _abort_process(proc)
+            raise ProjectRunError("git command failed: ls-tree") from exc
+        finally:
+            proc.stdout.close()
+        if returncode:
+            stderr_file.seek(0)
+            detail = stderr_file.read(4096).decode(errors="replace").strip()
+            raise ProjectRunError(f"git ls-tree failed: {detail}")
+    return pending
+
+
+def _tree(
+    repo: Path,
+    revision: str,
+    executable_paths: set[str] | None = None,
+    *,
+    max_files: int = MAX_SNAPSHOT_FILES,
+    max_total_bytes: int = MAX_SNAPSHOT_TOTAL_BYTES,
+    max_listing_bytes: int = MAX_LS_TREE_BYTES,
+) -> dict[str, bytes]:
+    pending = _list_tree_entries(
+        repo,
+        revision,
+        max_files=max_files,
+        max_total_bytes=max_total_bytes,
+        max_listing_bytes=max_listing_bytes,
+    )
     files: dict[str, bytes] = {}
     actual_bytes = 0
+    limit_message = f"project snapshot exceeds byte limit ({max_total_bytes})"
     for mode, blob, path in pending:
-        content = _git(repo, "cat-file", "blob", blob)
+        remaining = max_total_bytes - actual_bytes
+        content = _git_read_bounded(
+            repo,
+            "cat-file",
+            "blob",
+            blob,
+            max_bytes=remaining,
+            limit_message=limit_message,
+        )
         actual_bytes += len(content)
         if actual_bytes > max_total_bytes:
-            raise ProjectRunError(
-                f"project snapshot exceeds byte limit ({max_total_bytes})"
-            )
+            raise ProjectRunError(limit_message)
         if mode == "100755" and executable_paths is not None:
             executable_paths.add(path)
         files[path] = content
     return files
+
+
+def _is_dependency_manifest(path: str) -> bool:
+    parts = path.split("/")
+    name = parts[-1].casefold()
+    if name in _EXACT_DEPENDENCY_MANIFESTS:
+        return True
+    if _MANIFEST_NAME_RE.fullmatch(name) is not None:
+        return True
+    return (
+        len(parts) >= 2
+        and parts[-2].casefold() == "requirements"
+        and name.endswith((".txt", ".in"))
+    )
+
+
+def _normalize_source_roots(source_roots: Sequence[str]) -> tuple[str, ...]:
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw in source_roots:
+        if type(raw) is not str or not raw or "\\" in raw or "\x00" in raw:
+            raise ProjectRunError("source_roots must contain relative POSIX paths")
+        if raw.startswith("/") or raw.endswith("/"):
+            raise ProjectRunError(f"invalid source root path: {raw}")
+        try:
+            _validate_staged_path(raw)
+        except SandboxError as exc:
+            raise ProjectRunError(str(exc)) from exc
+        folded = raw.casefold()
+        if folded == "__specoracle__" or folded.startswith("__specoracle__/"):
+            raise ProjectRunError("source root cannot use __specoracle__ namespace")
+        if raw not in seen:
+            seen.add(raw)
+            normalized.append(raw)
+    return tuple(normalized)
+
+
+def _is_expected_module_origin(
+    name: str,
+    origin: str,
+    paths: dict[str, bytes] | frozenset[str] | set[str],
+    source_roots: Sequence[str] = (),
+) -> bool:
+    if origin not in paths:
+        return False
+    module_path = name.replace(".", "/")
+    bases = (module_path, *(f"{root}/{module_path}" for root in source_roots))
+    return any(
+        origin == base + ".py"
+        or origin == base + "/__init__.py"
+        or origin.startswith(base + "/")
+        for base in bases
+    )
 
 
 def _validate_snapshot_paths(paths: Sequence[str]) -> None:
@@ -248,7 +477,10 @@ _EVIDENCE_MARKER = "__SPECO_PROJECT_EVIDENCE__"
 
 
 def _pytest_evidence_plugin(
-    expected_imports: Sequence[str], files: dict[str, bytes]
+    expected_imports: Sequence[str],
+    files: dict[str, bytes],
+    *,
+    source_roots: Sequence[str] = (),
 ) -> str:
     """Build a pytest plugin that reports import origins, Python version, and count.
 
@@ -264,23 +496,28 @@ def _pytest_evidence_plugin(
         for name in names
     ):
         raise ProjectRunError("expected_imports must contain unique module names")
+    roots = _normalize_source_roots(source_roots)
     return (
-        "import importlib,json,pathlib,platform,sys\n"
+        "import json,pathlib,platform,sys\n"
         f"_names={names!r}\n"
         f"_paths=frozenset({tuple(files)!r})\n"
+        f"_roots={roots!r}\n"
         f"_marker={_EVIDENCE_MARKER!r}\n"
         "_executed=0\n"
         "def pytest_runtest_logreport(report):\n"
         " global _executed\n"
-        " if report.when=='call': _executed+=1\n"
+        " if report.when=='call' and report.outcome in ('passed','failed'): _executed+=1\n"
         "def pytest_sessionfinish(session, exitstatus):\n"
         " root=pathlib.Path.cwd().resolve(); found=[]\n"
         " for name in _names:\n"
-        "  module=importlib.import_module(name); origin=getattr(module,'__file__',None)\n"
+        "  module=sys.modules.get(name)\n"
+        "  if module is None: raise RuntimeError('expected module was not loaded during tests: '+name)\n"
+        "  origin=getattr(module,'__file__',None)\n"
         "  if not origin: raise RuntimeError('module has no file origin: '+name)\n"
         "  rel=pathlib.Path(origin).resolve().relative_to(root).as_posix()\n"
         "  base=name.replace('.','/')\n"
-        "  if rel not in _paths or not (rel==base+'.py' or rel==base+'/__init__.py' or rel.startswith(base+'/')): raise RuntimeError('wrong import origin: '+name+'='+rel)\n"
+        "  bases=(base,)+tuple(r+'/'+base for r in _roots)\n"
+        "  if rel not in _paths or not any(rel==b+'.py' or rel==b+'/__init__.py' or rel.startswith(b+'/') for b in bases): raise RuntimeError('wrong import origin: '+name+'='+rel)\n"
         "  found.append([name,rel])\n"
         " data={'imports':found,'python_version':platform.python_version(),'executed_tests':_executed}\n"
         " sys.__stdout__.write('\\n'+_marker+json.dumps(data,separators=(',',':'))+'\\n'); sys.__stdout__.flush()\n"
@@ -288,9 +525,14 @@ def _pytest_evidence_plugin(
 
 
 def _read_pytest_evidence(
-    stdout: str, expected_imports: Sequence[str], files: dict[str, bytes]
+    stdout: str,
+    expected_imports: Sequence[str],
+    files: dict[str, bytes],
+    *,
+    source_roots: Sequence[str] = (),
 ) -> tuple[tuple[tuple[str, str], ...], str]:
     """Parse process-reported runtime evidence emitted by pytest stdout."""
+    roots = _normalize_source_roots(source_roots)
     matches = [
         line[len(_EVIDENCE_MARKER) :]
         for line in stdout.splitlines()
@@ -300,7 +542,7 @@ def _read_pytest_evidence(
         raise ProjectRunError("pytest process did not emit unique runtime evidence")
     try:
         raw = json.loads(matches[0])
-    except (json.JSONDecodeError, RecursionError, UnicodeError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise ProjectRunError(
             "pytest process emitted invalid runtime evidence"
         ) from exc
@@ -324,12 +566,7 @@ def _read_pytest_evidence(
     ):
         raise ProjectRunError("pytest process omitted expected import evidence")
     for name, origin in origins:
-        module_path = name.replace(".", "/")
-        if origin not in files or not (
-            origin == module_path + ".py"
-            or origin == module_path + "/__init__.py"
-            or origin.startswith(module_path + "/")
-        ):
+        if not _is_expected_module_origin(name, origin, files, roots):
             raise ProjectRunError("pytest process reported an import outside snapshot")
     version = raw["python_version"]
     if type(version) is not str or not version:
@@ -352,6 +589,7 @@ def run_project_tests(
     image_lock_digest: str | None = None,
     external_lockfile: Path | None = None,
     expected_imports: Sequence[str] = (),
+    source_roots: Sequence[str] = (),
     image: str = DEFAULT_IMAGE,
     python_version: str = "3.12",
     limits: SandboxLimits = SandboxLimits(
@@ -381,6 +619,7 @@ def run_project_tests(
         raise ProjectRunError("project test command must be non-empty strings")
     if len(command) < 3 or tuple(command[:3]) != ("python", "-m", "pytest"):
         raise ProjectRunError("project test command must use python -m pytest")
+    normalized_roots = _normalize_source_roots(source_roots)
     repo_path = Path(repo).resolve(strict=True)
     commit = _revision(repo_path, revision)
     trusted = _revision(repo_path, trusted_revision)
@@ -473,7 +712,10 @@ def run_project_tests(
             return incomplete("trusted dependency lock is missing")
         if files[lockfile] != trusted_files[lockfile]:
             return incomplete("dependency lock changed; reviewer approval required")
-    for manifest in ("pyproject.toml", "requirements.txt"):
+    manifests = sorted(
+        {path for path in (*trusted_files, *files) if _is_dependency_manifest(path)}
+    )
+    for manifest in manifests:
         in_trusted = manifest in trusted_files
         in_head = manifest in files
         if in_trusted != in_head:
@@ -514,7 +756,10 @@ def run_project_tests(
             plugin_source = root / plugin_path
             plugin_source.parent.mkdir(parents=True, exist_ok=True)
             plugin_source.write_text(
-                _pytest_evidence_plugin(expected_imports, files), encoding="utf-8"
+                _pytest_evidence_plugin(
+                    expected_imports, files, source_roots=normalized_roots
+                ),
+                encoding="utf-8",
             )
             sources[plugin_path] = plugin_source
             run_command = (
@@ -532,34 +777,39 @@ def run_project_tests(
                 docker_executable=docker_executable,
                 executable_files=executable_paths,
             )
-            import_origins, actual_python_version = _read_pytest_evidence(
-                result.stdout, expected_imports, files
-            )
-            version_verified = True
-            if not _python_version_matches(python_version, actual_python_version):
-                return incomplete(
-                    f"sandbox Python version mismatch: expected {python_version}, got {actual_python_version}",
-                    digest,
-                )
         except (SandboxError, ProjectRunError) as exc:
             return incomplete(
                 f"sandbox setup or execution failed: {exc}", digest, result
             )
     if result.timed_out:
-        status, reason = "INCOMPLETE", "project test command timed out"
-    elif result.stdout_truncated or result.stderr_truncated:
-        status, reason = "INCOMPLETE", "project test output was truncated"
-    elif result.cleanup_error:
-        status, reason = "INCOMPLETE", "sandbox cleanup failed"
-    elif result.exit_code is None:
-        status, reason = "INCOMPLETE", "sandbox returned no test exit status"
-    elif result.exit_code == 0:
-        status, reason = "PASS", None
-    elif result.exit_code in {2, 3, 4, 5, 125, 126, 127, 137, 143}:
-        status, reason = (
-            "INCOMPLETE",
-            "test collection or sandbox execution did not complete",
+        return incomplete("project test command timed out", digest, result)
+    if result.stdout_truncated or result.stderr_truncated:
+        return incomplete("project test output was truncated", digest, result)
+    if result.cleanup_error:
+        return incomplete("sandbox cleanup failed", digest, result)
+    if result.exit_code is None:
+        return incomplete("sandbox returned no test exit status", digest, result)
+    if result.exit_code not in {0, 1}:
+        return incomplete(
+            "test collection or sandbox execution did not complete", digest, result
         )
+    try:
+        import_origins, actual_python_version = _read_pytest_evidence(
+            result.stdout,
+            expected_imports,
+            files,
+            source_roots=normalized_roots,
+        )
+    except ProjectRunError as exc:
+        return incomplete(f"sandbox setup or execution failed: {exc}", digest, result)
+    if not _python_version_matches(python_version, actual_python_version):
+        return incomplete(
+            f"sandbox Python version mismatch: expected {python_version}, got {actual_python_version}",
+            digest,
+            result,
+        )
+    if result.exit_code == 0:
+        status, reason = "PASS", None
     else:
         status, reason = "FAIL", "project test command failed"
     return ProjectRun(
@@ -568,8 +818,8 @@ def run_project_tests(
         image,
         digest,
         lock_digest,
-        actual_python_version if version_verified else python_version,
-        version_verified,
+        actual_python_version,
+        True,
         tuple(command),
         selected_lockfile,
         import_origins,

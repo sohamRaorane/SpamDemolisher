@@ -141,11 +141,19 @@ Phase 1 is complete on its separate branch `phase/1-honest-verdicts` at commit `
 
 ## Real-PR readiness Phase 2 status
 
-Phase 2 implementation is committed on `phase/2-reproducible-project-runs`, based on `3ca135aa91c4566ede42efe32eb492154084d983`. It stages committed project snapshots with host-side bounds, validates a reviewer-owned external dependency lock against the pinned Docker image label, restores committed Git modes in isolated tmpfs inside the restricted container, and runs `python -m pytest` through the sandbox.
+Phase 2 implementation is on `phase/2-reproducible-project-runs`, based on `3ca135aa91c4566ede42efe32eb492154084d983` (current HEAD `e2011c2`, with uncommitted fixes for the 5 P2 and 3 P3 findings from the GPT-6.2-Sol medium review). It stages committed project snapshots with streaming host-side bounds, validates a reviewer-owned external dependency lock against the pinned Docker image label, checks common Python dependency manifests against the trusted ancestor revision, restores committed Git modes in isolated tmpfs inside the restricted container, and runs `python -m pytest` through the sandbox.
 
-- Focused suite (`tests/test_project_runs.py tests/test_sandbox.py`): exit 0, 122 passed, 1 POSIX-only skip.
-- Static checks (`ruff check`, `ruff format --check`, `mypy`, `compileall`, `git diff --check`): all exit 0 on touched files.
-- Independent review found **no new actionable P1/P2 findings** beyond the two documented single-container P1 limitations (process-reported runtime evidence and mutable tmpfs snapshot owned by `65534:65534` during pytest). One doc nit (`artifacts/phase-2/.gitattributes` path) was fixed.
-- HTTPX #4002 selected-file Docker gate (`sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21`): base 149/149 pass, head 189/189 pass, cross-pair 168 pass / 21 expected optimization-specific failures.
+- P2/P3 fixes in working tree:
+  1. Stream `git ls-tree -rzl --full-tree` with listing byte budget (`MAX_LS_TREE_BYTES=16 MiB`), file count, and declared byte limits, aborting Git immediately on overflow; bound `cat-file blob` reads against remaining byte budget.
+  2. Count only completed, non-skipped test calls (`outcome in ('passed', 'failed')`) in the pytest evidence plugin so all-skipped suites return `INCOMPLETE`.
+  3. Remove `importlib.import_module` fallback in the evidence plugin; require expected modules to already be present in `sys.modules`.
+  4. Expand dependency manifest drift checks beyond root `pyproject.toml`/`requirements.txt` to detect common Python dependency manifests (`setup.py`, `setup.cfg`, `requirements*.txt`/`*.in`, `requirements/*.txt`/`*.in`, `Pipfile`, `Pipfile.lock`, `poetry.lock`, `uv.lock`, `pdm.lock`, `conda*.yml`/`*.yaml`, `environment*.yml`/`*.yaml`).
+  5. Catch `ValueError` (including oversized JSON integers) and `RecursionError` when decoding the runtime evidence marker line and map to `INCOMPLETE`.
+  6. Add optional `source_roots: Sequence[str] = ()` to support declared source layouts such as `src/`.
+  7. Classify sandbox failures (`timed_out`, `stdout_truncated`/`stderr_truncated`, `cleanup_error`, missing `exit_code`, and any `exit_code` not in `{0, 1}`) before parsing runtime evidence, retain `result` on Python version mismatch, and reserve `FAIL` strictly for pytest exit code `1`.
+  8. Remove trailing blank line from `artifacts/phase-2/Dockerfile` (no image rebuild required for whitespace-only removal).
+- Focused suite (`tests/test_project_runs.py tests/test_sandbox.py`): exit 0, 137 passed, 1 POSIX-only skip in 127.87s.
+- Static checks (`ruff check`, `ruff format --check`, `mypy`, `compileall`, `git diff --check`): all exit 0 on touched files (after formatting `tests/test_project_runs.py`).
+- HTTPX #4002 selected-file Docker gate (`sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21`): previously recorded base 149/149 pass, head 189/189 pass, cross-pair 168 pass / 21 expected optimization-specific failures (not re-run in this pass).
 - Full-project HTTPX #4002 command remains **not a clean pass** under `--network none`: 1,413/4/1 (base), 1,453/4/1 (head), 1,432/25/1 (cross); 3 common failures require external network access and 1 is a Click `DeprecationWarning` treated as an error. The owner's reported 874/914 selection remains unknown. See `artifacts/phase-2-project-runs.md` and `artifacts/phase-2/httpx-test-selection.md`.
 - The Phase 2 acceptance gate remains honestly marked **blocked** by the two single-container P1 trust-boundary limitations and the full-project failures. No milestone `passes` field, push, or merge was performed.

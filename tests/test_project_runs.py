@@ -868,6 +868,39 @@ def test_python_version_mismatch_returns_incomplete(
     assert result.status == "INCOMPLETE"
     assert "Python version mismatch" in (result.reason or "")
     assert result.python_version_verified is False
+    assert result.result is not None
+
+
+class _FakeStdout:
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = list(chunks)
+        self.closed = False
+
+    def read(self, _size: int = -1) -> bytes:
+        if not self._chunks:
+            return b""
+        return self._chunks.pop(0)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakePopen:
+    def __init__(self, chunks: list[bytes], returncode: int = 0) -> None:
+        self.stdout = _FakeStdout(chunks)
+        self._returncode = returncode
+        self.killed = False
+        self.waited = False
+
+    def poll(self) -> int | None:
+        return self._returncode if self.killed else None
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.waited = True
+        return self._returncode
 
 
 def test_tree_rejects_file_count_over_limit_before_reading_blobs(
@@ -875,21 +908,26 @@ def test_tree_rejects_file_count_over_limit_before_reading_blobs(
 ) -> None:
     from specoracle.verify import project_runs
 
+    fake_proc = _FakePopen(
+        [
+            b"100644 blob " + b"a" * 40 + b" 4\ta.py\0"
+            b"100644 blob " + b"b" * 40 + b" 4\tb.py\0"
+        ]
+    )
     cat_file_calls: list[tuple[str, ...]] = []
 
-    def fake_git(_repo: Path, *args: str) -> bytes:
-        if args[0] == "ls-tree":
-            return (
-                b"100644 blob " + b"a" * 40 + b" 4\ta.py\0"
-                b"100644 blob " + b"b" * 40 + b" 4\tb.py\0"
-            )
-        cat_file_calls.append(args)
-        return b"pass"
-
-    monkeypatch.setattr(project_runs, "_git", fake_git)
+    monkeypatch.setattr(
+        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: fake_proc
+    )
+    monkeypatch.setattr(
+        project_runs,
+        "_git_read_bounded",
+        lambda _repo, *args, **_kwargs: (cat_file_calls.append(args), b"pass")[1],
+    )
 
     with pytest.raises(ProjectRunError, match="file limit"):
         project_runs._tree(tmp_path, "HEAD", max_files=1)
+    assert fake_proc.killed is True
     assert cat_file_calls == []
 
 
@@ -898,22 +936,47 @@ def test_tree_rejects_declared_byte_limit_before_reading_blobs(
 ) -> None:
     from specoracle.verify import project_runs
 
+    fake_proc = _FakePopen(
+        [
+            b"100644 blob " + b"a" * 40 + b" 6\ta.py\0"
+            b"100644 blob " + b"b" * 40 + b" 6\tb.py\0"
+        ]
+    )
     cat_file_calls: list[tuple[str, ...]] = []
 
-    def fake_git(_repo: Path, *args: str) -> bytes:
-        if args[0] == "ls-tree":
-            return (
-                b"100644 blob " + b"a" * 40 + b" 6\ta.py\0"
-                b"100644 blob " + b"b" * 40 + b" 6\tb.py\0"
-            )
-        cat_file_calls.append(args)
-        return b"123456"
-
-    monkeypatch.setattr(project_runs, "_git", fake_git)
+    monkeypatch.setattr(
+        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: fake_proc
+    )
+    monkeypatch.setattr(
+        project_runs,
+        "_git_read_bounded",
+        lambda _repo, *args, **_kwargs: (cat_file_calls.append(args), b"123456")[1],
+    )
 
     with pytest.raises(ProjectRunError, match="byte limit"):
         project_runs._tree(tmp_path, "HEAD", max_total_bytes=10)
+    assert fake_proc.killed is True
     assert cat_file_calls == []
+
+
+def test_tree_aborts_ls_tree_when_listing_exceeds_byte_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.verify import project_runs
+
+    fake_proc = _FakePopen(
+        [
+            b"100644 blob " + b"a" * 40 + b" 1\ta.py\0",
+            b"100644 blob " + b"b" * 40 + b" 1\tb.py\0",
+        ]
+    )
+    monkeypatch.setattr(
+        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: fake_proc
+    )
+
+    with pytest.raises(ProjectRunError, match="listing exceeds byte limit"):
+        project_runs._tree(tmp_path, "HEAD", max_listing_bytes=40)
+    assert fake_proc.killed is True
 
 
 def test_tree_rejects_actual_byte_limit_when_blob_exceeds_declared_size(
@@ -921,15 +984,17 @@ def test_tree_rejects_actual_byte_limit_when_blob_exceeds_declared_size(
 ) -> None:
     from specoracle.verify import project_runs
 
-    def fake_git(_repo: Path, *args: str) -> bytes:
-        if args[0] == "ls-tree":
-            return b"100644 blob " + b"a" * 40 + b" 4\ta.py\0"
-        return b"0123456789abcdef"
+    ls_proc = _FakePopen([b"100644 blob " + b"a" * 40 + b" 4\ta.py\0"])
+    cat_proc = _FakePopen([b"0123456789abcdef"])
+    procs = [ls_proc, cat_proc]
 
-    monkeypatch.setattr(project_runs, "_git", fake_git)
+    monkeypatch.setattr(
+        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: procs.pop(0)
+    )
 
     with pytest.raises(ProjectRunError, match="byte limit"):
         project_runs._tree(tmp_path, "HEAD", max_total_bytes=10)
+    assert cat_proc.killed is True
 
 
 def test_external_lockfile_over_size_limit_is_rejected(
@@ -951,3 +1016,325 @@ def test_external_lockfile_over_size_limit_is_rejected(
             trusted_revision=revision,
             external_lockfile=external,
         )
+
+
+def test_plugin_does_not_count_body_skipped_tests_as_executed(tmp_path: Path) -> None:
+    import sys
+
+    from specoracle.verify.project_runs import (
+        _pytest_evidence_plugin,
+        _read_pytest_evidence,
+    )
+
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "test_skip.py").write_text(
+        "import pkg, pytest\ndef test_skipped():\n    pytest.skip('skip in body')\n",
+        encoding="utf-8",
+    )
+    plugin_dir = tmp_path / "__specoracle__"
+    plugin_dir.mkdir()
+    files = {
+        "pkg/__init__.py": b"value = 1\n",
+        "test_skip.py": b"",
+    }
+    (plugin_dir / "project_run_evidence.py").write_text(
+        _pytest_evidence_plugin(("pkg",), files), encoding="utf-8"
+    )
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "__specoracle__.project_run_evidence",
+            "-q",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    with pytest.raises(ProjectRunError, match="executed no tests"):
+        _read_pytest_evidence(completed.stdout, ("pkg",), files)
+
+
+def test_plugin_rejects_expected_module_never_loaded_during_tests(
+    tmp_path: Path,
+) -> None:
+    import sys
+
+    from specoracle.verify.project_runs import _pytest_evidence_plugin
+
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("value = 1\n", encoding="utf-8")
+    (tmp_path / "test_unloaded.py").write_text(
+        "def test_ok():\n    assert True\n", encoding="utf-8"
+    )
+    plugin_dir = tmp_path / "__specoracle__"
+    plugin_dir.mkdir()
+    files = {
+        "pkg/__init__.py": b"value = 1\n",
+        "test_unloaded.py": b"",
+    }
+    (plugin_dir / "project_run_evidence.py").write_text(
+        _pytest_evidence_plugin(("pkg",), files), encoding="utf-8"
+    )
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "__specoracle__.project_run_evidence",
+            "-q",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode != 0
+    assert "__SPECO_PROJECT_EVIDENCE__" not in completed.stdout
+    assert "expected module was not loaded during tests: pkg" in (
+        completed.stdout + completed.stderr
+    )
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    ["setup.cfg", "requirements-dev.txt", "requirements/test.txt", "poetry.lock"],
+)
+def test_project_run_blocks_additional_dependency_manifest_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest: str
+) -> None:
+    repo = tmp_path / "repo"
+    trusted = _evidence_repo(repo)
+    target = repo / manifest
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("changed = true\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "add-manifest",
+        ],
+        check=True,
+    )
+    head = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+    external = tmp_path / "reviewer.lock"
+    external.write_bytes(b"pytest==8.4.1\n")
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: calls.append("image")
+    )
+
+    result = run_project_tests(
+        repo,
+        head,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=trusted,
+        external_lockfile=external,
+        image_lock_digest=_lock_bytes_digest(external),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert manifest in (result.reason or "")
+    assert calls == []
+
+
+def test_malformed_evidence_oversized_json_integer_returns_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    revision = _evidence_repo(repo)
+    external = tmp_path / "reviewer.lock"
+    external.write_bytes(b"pytest==8.4.1\n")
+    digest = _lock_bytes_digest(external)
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "b" * 64
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._image_lock_digest", lambda *_: digest
+    )
+    oversized = (
+        '__SPECO_PROJECT_EVIDENCE__{"imports":[["pkg","pkg/__init__.py"]],'
+        '"python_version":"3.12.3","executed_tests":' + ("9" * 5000) + "}\n"
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda _command, **_kwargs: _sandbox_result(stdout=oversized),
+    )
+
+    result = run_project_tests(
+        repo,
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        external_lockfile=external,
+        image_lock_digest=digest,
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert "invalid runtime evidence" in (result.reason or "")
+    assert result.result is not None
+
+
+def test_source_roots_allows_src_layout_imports_when_declared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    revision = _repo(
+        repo,
+        {
+            "pyproject.toml": "[project]\nname='sample'\n",
+            "src/pkg/__init__.py": "value = 1\n",
+            "tests/test_pkg.py": "def test_value(): assert True\n",
+        },
+    )
+    external = tmp_path / "reviewer.lock"
+    external.write_bytes(b"pytest==8.4.1\n")
+    digest = _lock_bytes_digest(external)
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "b" * 64
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._image_lock_digest", lambda *_: digest
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda _command, **_kwargs: _sandbox_result(
+            stdout=_runtime_evidence("src/pkg/__init__.py")
+        ),
+    )
+
+    rejected = run_project_tests(
+        repo,
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        external_lockfile=external,
+        image_lock_digest=digest,
+        expected_imports=("pkg",),
+    )
+    assert rejected.status == "INCOMPLETE"
+    assert "outside snapshot" in (rejected.reason or "")
+
+    accepted = run_project_tests(
+        repo,
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        external_lockfile=external,
+        image_lock_digest=digest,
+        expected_imports=("pkg",),
+        source_roots=("src",),
+    )
+    assert accepted.status == "PASS", accepted.reason
+    assert accepted.import_origins == (("pkg", "src/pkg/__init__.py"),)
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected_status", "expected_reason"),
+    [
+        (
+            {"timed_out": True, "stdout": ""},
+            "INCOMPLETE",
+            "project test command timed out",
+        ),
+        (
+            {"stdout_truncated": True, "stdout": ""},
+            "INCOMPLETE",
+            "project test output was truncated",
+        ),
+        (
+            {"cleanup_error": "rm failed", "stdout": ""},
+            "INCOMPLETE",
+            "sandbox cleanup failed",
+        ),
+        (
+            {"exit_code": 2, "stdout": ""},
+            "INCOMPLETE",
+            "test collection or sandbox execution did not complete",
+        ),
+        (
+            {"exit_code": 99, "stdout": ""},
+            "INCOMPLETE",
+            "test collection or sandbox execution did not complete",
+        ),
+        (
+            {"exit_code": 1, "stdout": _runtime_evidence()},
+            "FAIL",
+            "project test command failed",
+        ),
+    ],
+)
+def test_sandbox_failure_classified_before_evidence_parsing_and_fail_reserved_for_exit_1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    changes: dict[str, object],
+    expected_status: str,
+    expected_reason: str,
+) -> None:
+    repo = tmp_path / "repo"
+    revision = _evidence_repo(repo)
+    external = tmp_path / "reviewer.lock"
+    external.write_bytes(b"pytest==8.4.1\n")
+    digest = _lock_bytes_digest(external)
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "b" * 64
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._image_lock_digest", lambda *_: digest
+    )
+    result_data: dict[str, object] = {
+        "exit_code": 0,
+        "timed_out": False,
+        "stdout": "",
+        "stderr": "",
+        "duration_seconds": 0.1,
+        "container_name": "test",
+        "cleanup_error": None,
+        "stdout_truncated": False,
+        "stderr_truncated": False,
+    }
+    result_data.update(changes)
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda _command, **_kwargs: SimpleNamespace(**result_data),
+    )
+
+    result = run_project_tests(
+        repo,
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        external_lockfile=external,
+        image_lock_digest=digest,
+        expected_imports=("pkg",),
+        python_version="3.12.3",
+    )
+
+    assert result.status == expected_status
+    assert result.reason == expected_reason
+    assert result.result is not None

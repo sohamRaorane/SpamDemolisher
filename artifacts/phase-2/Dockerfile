@@ -5,5 +5,3 @@ COPY httpx-test-requirements.lock /tmp/httpx-test-requirements.lock
 RUN printf '%s  %s\n' "$REQUIREMENTS_LOCK_SHA256" /tmp/httpx-test-requirements.lock | sha256sum --check - \
     && python -m pip install --no-cache-dir --require-hashes -r /tmp/httpx-test-requirements.lock
 LABEL org.specoracle.requirements-lock-sha256="${REQUIREMENTS_LOCK_SHA256}"
-
-

@@ -304,6 +304,25 @@ def test_staged_path_prefix_conflicts_are_rejected_before_copy(
         run_sandbox(["python", "-V"], files=files, source_root=tmp_path)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX execute bits are unavailable")
+def test_executable_files_keep_their_mode_in_staging(tmp_path: Path) -> None:
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    source = source_root / "tool.py"
+    source.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    stage_root = tmp_path / "stage"
+    stage_root.mkdir()
+
+    sandbox_module._stage_files(
+        stage_root,
+        {"bin/tool.py": source},
+        source_root,
+        executable_files=("bin/tool.py",),
+    )
+
+    assert (stage_root / "bin/tool.py").stat().st_mode & 0o111 == 0o111
+
+
 @pytest.mark.skipif(os.name != "nt", reason="NTFS short-name aliases are Windows-only")
 def test_staged_path_rejects_ntfs_short_name_aliases_before_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

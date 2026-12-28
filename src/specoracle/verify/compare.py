@@ -135,9 +135,9 @@ def _revision(repo: Path, revision: str) -> str:
     )
 
 
-def _tree(repo: Path, revision: str) -> dict[str, bytes]:
+def _tree_entries(repo: Path, revision: str) -> dict[str, tuple[bytes, str]]:
     entries = _git(repo, "ls-tree", "-rz", "--full-tree", revision).split(b"\0")
-    files: dict[str, bytes] = {}
+    files: dict[str, tuple[bytes, str]] = {}
     for entry in entries:
         if not entry:
             continue
@@ -155,12 +155,20 @@ def _tree(repo: Path, revision: str) -> dict[str, bytes]:
             raise CompareError(f"symlink is unsupported in project snapshot: {path}")
         if mode not in {"100644", "100755"}:
             raise CompareError(f"unsupported Git file mode for {path}")
-        files[path] = _git(repo, "cat-file", "blob", blob)
+        files[path] = (_git(repo, "cat-file", "blob", blob), mode)
     try:
         _validate_snapshot_paths(tuple(files))
     except ProjectRunError as exc:
         raise CompareError(str(exc)) from exc
     return files
+
+
+def _tree(repo: Path, revision: str) -> dict[str, bytes]:
+    """Return snapshot contents while preserving the established byte-map API."""
+    return {
+        path: content
+        for path, (content, _mode) in _tree_entries(repo, revision).items()
+    }
 
 
 def _parse_decimal(raw: str) -> Decimal:
@@ -598,7 +606,7 @@ def _execute_side(
     docker_executable: str,
 ) -> tuple[CompareRun, dict[str, dict[str, Any]] | None]:
     try:
-        files = _tree(repo, revision)
+        files = _tree_entries(repo, revision)
         if any(path.casefold().startswith("__specoracle__/") for path in files):
             raise CompareError(
                 "project snapshot collides with the reserved harness namespace"
@@ -606,7 +614,7 @@ def _execute_side(
         _validate_snapshot_paths(tuple(files))
         with tempfile.TemporaryDirectory(prefix="specoracle-compare-") as temporary:
             root = Path(temporary)
-            for path, content in files.items():
+            for path, (content, _mode) in files.items():
                 target = root.joinpath(*path.split("/"))
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
@@ -627,6 +635,9 @@ def _execute_side(
                 ["python", "/work/__specoracle__/runner.py"],
                 files=sources,
                 source_root=root,
+                executable_files=tuple(
+                    path for path, (_content, mode) in files.items() if mode == "100755"
+                ),
                 image=image_digest,
                 limits=limits,
                 docker_executable=docker_executable,

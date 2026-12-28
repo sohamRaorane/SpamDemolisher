@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -251,6 +253,105 @@ def test_report_write_stays_anchored_after_parent_path_is_replaced(
     assert not report.exists()
     assert (moved / report.name).read_text(encoding="utf-8") == "report"
     assert not tuple(moved.glob(".specoracle-report-*.tmp"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory sharing semantics")
+def test_compare_cli_blocks_report_directory_move_while_publishing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    harness = tmp_path / "harness.py"
+    harness.write_text("pass\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        cli,
+        "compare_revisions",
+        lambda *_args, **_kwargs: _result("NO DIFFERENCE OBSERVED"),
+    )
+    real_write = cli._write_report_windows_locked
+    move_was_blocked = False
+
+    def check_move_is_blocked(
+        parent: Path, filename: str, content: str, handles: list[int]
+    ) -> None:
+        nonlocal move_was_blocked
+        with pytest.raises(OSError):
+            parent.rename(moved)
+        move_was_blocked = True
+        real_write(parent, filename, content, handles)
+
+    monkeypatch.setattr(cli, "_write_report_windows_locked", check_move_is_blocked)
+
+    temporary = Path(tempfile.mkdtemp(dir=tmp_path))
+    try:
+        report_parent = Path(temporary) / "report-parent"
+        report_parent.mkdir()
+        report = report_parent / "report.md"
+        moved = Path(temporary) / "moved-report-parent"
+        try:
+            preflight_handles = cli._lock_windows_directory_chain(report_parent)
+        except OSError as exc:
+            pytest.skip(f"Windows denied an exclusive directory handle: {exc}")
+        else:
+            cli._close_windows_directory_chain(preflight_handles)
+        code = cli.main(
+            [
+                "compare",
+                "--base",
+                "base",
+                "--head",
+                "head",
+                "--harness",
+                str(harness),
+                "--image",
+                "trusted:image",
+                "--expected-import",
+                "pkg",
+                "--report",
+                str(report),
+            ]
+        )
+
+        assert code == 0
+        assert move_was_blocked
+        assert report.is_file()
+        assert not moved.exists()
+    finally:
+        shutil.rmtree(temporary)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NT relative opens are Windows-only")
+def test_windows_relative_directory_open_uses_utf16_byte_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, int] = {}
+
+    class FakeFunction:
+        argtypes = None
+        restype = None
+
+        def __call__(self, handle, _access, attributes, _status, share, _options):
+            captured["length"] = attributes._obj.ObjectName.contents.Length
+            captured["share"] = share
+            handle._obj.value = 123
+            return 0
+
+    class FakeNtdll:
+        NtOpenFile = FakeFunction()
+
+    monkeypatch.setattr(cli.ctypes, "WinDLL", lambda *_args, **_kwargs: FakeNtdll())
+    component = "report-😀"
+
+    handle = cli._open_windows_directory_relative(1, component, 0x80)
+
+    assert handle == 123
+    assert captured["length"] == len(component.encode("utf-16-le"))
+    assert captured["share"] == 0x01 | 0x02 | 0x04
+
+    cli._open_windows_directory_relative(1, component, 0x80, share_delete=False)
+
+    assert captured["share"] == 0x01 | 0x02
 
 
 def test_compare_cli_does_not_overwrite_oversized_harness_with_error_report(

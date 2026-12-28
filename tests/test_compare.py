@@ -53,6 +53,38 @@ def _harness(tmp_path: Path) -> Path:
     return path
 
 
+def test_tree_keeps_executable_mode_for_sandbox_staging(tmp_path: Path) -> None:
+    repo, _base, head = _repo(tmp_path)
+    subprocess.run(
+        ["git", "-C", str(repo), "update-index", "--chmod=+x", "pkg.py"],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "executable",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    executable_head = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+    files = module._tree_entries(repo, executable_head)
+
+    assert files["pkg.py"][1] == "100755"
+    assert module._tree_entries(repo, head)["pkg.py"][1] == "100644"
+
+
 def _case(result: int) -> dict[str, object]:
     return {
         "case_id": "value/default",
@@ -307,7 +339,9 @@ def test_execute_side_rejects_reserved_namespace_collision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        module, "_tree", lambda *_: {"__SpecOracle__/runner.py": b"project code"}
+        module,
+        "_tree_entries",
+        lambda *_: {"__SpecOracle__/runner.py": (b"project code", "100644")},
     )
 
     run, records = module._execute_side(

@@ -554,7 +554,16 @@ def _lock_windows_directory_chain(parent: Path) -> list[int]:
             access = 0x80  # FILE_READ_ATTRIBUTES
             if index == len(parent.parts[1:]) - 1:
                 access |= 0x01 | 0x02 | 0x40  # list, add and delete children
-            handle = _open_windows_directory_relative(handles[-1], component, access)
+            is_destination = index == len(parent.parts[1:]) - 1
+            try:
+                handle = _open_windows_directory_relative(
+                    handles[-1], component, access, share_delete=not is_destination
+                )
+            except OSError as exc:
+                raise OSError(
+                    f"could not open report directory {current / component} "
+                    f"for destination parent {parent}: {exc}"
+                ) from exc
             handles.append(handle)
             _validate_windows_directory_handle(handle)
             current /= component
@@ -593,7 +602,7 @@ def _open_windows_directory_handle(path: Path, access: int) -> int:
 
 
 def _open_windows_directory_relative(
-    parent_handle: int, component: str, access: int
+    parent_handle: int, component: str, access: int, *, share_delete: bool = True
 ) -> int:
     """Open a child directory using its parent's held NT handle."""
     from ctypes import wintypes
@@ -616,9 +625,10 @@ def _open_windows_directory_relative(
         ]
 
     name_buffer = ctypes.create_unicode_buffer(component)
+    encoded_component = component.encode("utf-16-le")
     name = UNICODE_STRING(
-        len(component) * 2,
-        len(component) * 2,
+        len(encoded_component),
+        len(encoded_component),
         ctypes.cast(name_buffer, wintypes.LPWSTR),
     )
     attributes = OBJECT_ATTRIBUTES(
@@ -641,17 +651,20 @@ def _open_windows_directory_relative(
         wintypes.ULONG,
     ]
     ntdll.NtOpenFile.restype = wintypes.LONG
+    share_access = 0x01 | 0x02 | (0x04 if share_delete else 0)
     status = ntdll.NtOpenFile(
         ctypes.byref(handle),
         access | 0x00100000,
         ctypes.byref(attributes),
         io_status,
-        0x01 | 0x02 | 0x04,
+        share_access,
         0x01 | 0x20 | 0x00200000,
     )
     if status < 0:
         raise OSError(
-            f"NtOpenFile(report directory) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+            f"NtOpenFile(report directory component {component!r}) failed with "
+            f"NTSTATUS 0x{status & 0xFFFFFFFF:08X}, "
+            f"share_delete={share_delete}"
         )
     if handle.value is None:
         raise OSError("NtOpenFile(report directory) returned no handle")

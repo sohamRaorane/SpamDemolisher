@@ -237,8 +237,14 @@ def _stage_files(
     stage_root: Path,
     files: Mapping[str, Path],
     source_root: Path | None,
+    executable_files: Sequence[str] = (),
 ) -> None:
     """Copy *files* into *stage_root* with container-readable permissions."""
+    executable_set = set(executable_files)
+    if len(executable_set) != len(executable_files) or not executable_set.issubset(
+        files
+    ):
+        raise SandboxError("executable_files must name unique staged files")
     resolved_sources = _validate_staging_request(files, source_root)
     os.chmod(stage_root, 0o755)
     created_directories: dict[tuple[str, ...], tuple[str, ...]] = {}
@@ -257,7 +263,7 @@ def _stage_files(
     for target, source_path in resolved_sources:
         destination = stage_root / target
         shutil.copyfile(source_path, destination)
-        os.chmod(destination, 0o644)
+        os.chmod(destination, 0o755 if target.as_posix() in executable_set else 0o644)
 
 
 def _validate_staging_request(
@@ -799,6 +805,7 @@ def run_sandbox(
     *,
     files: Mapping[str, Path] | None = None,
     source_root: Path | None = None,
+    executable_files: Sequence[str] = (),
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
     docker_executable: str = "docker",
@@ -824,7 +831,7 @@ def run_sandbox(
 
     stage_root = Path(tempfile.mkdtemp(prefix="specoracle-stage-")).resolve()
     try:
-        _stage_files(stage_root, files or {}, source_root)
+        _stage_files(stage_root, files or {}, source_root, executable_files)
         container_name = _new_container_name()
         argv = build_docker_command(
             image=image,

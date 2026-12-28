@@ -137,7 +137,7 @@ untouched. Phase 1 must use its own branch after Phase 0 review and closeout.
 
 ## Real-PR readiness Phase 1 closeout
 
-Phase 1 is complete on its separate branch `phase/1-honest-verdicts` at commit `4cdbfb101cf20571b9dbf5bb35be45f2f68f21c8`. Its latest full suite exited 0 with 843 passed and 2 POSIX-only skips in 508.43 seconds. Ruff check and format, mypy, compileall, and diff check passed. The independent GPT-6-Luna review found no actionable P1/P2 findings. No push or merge was made.
+Phase 1 is complete on its separate branch `phase/1-honest-verdicts` at commit `5063ad025ce484ceb4ff45d692ec1ef66ac3f92f`. Its latest full suite exited 0 with 843 passed and 2 POSIX-only skips in 508.43 seconds. Ruff check and format, mypy, compileall, and diff check passed. The independent GPT-6-Luna review found no actionable P1/P2 findings. No push or merge was made.
 
 ## Real-PR readiness Phase 2 status
 

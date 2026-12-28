@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import html
 import math
 from collections.abc import Sequence
@@ -14,7 +13,7 @@ from .requirements import RequirementEvidence
 from .verify.boundary_witness import BoundaryWitnessResult
 from .verify.mutation_runner import MutationReport
 from .verify.adapter_result import AdapterOutcome, render_adapter_outcome
-from .verify.compare import CompareResult
+from .verify.compare import CompareResult, _dumps_json
 
 
 @dataclass(frozen=True)
@@ -148,22 +147,12 @@ def render_compare_markdown(result: CompareResult) -> str:
         lines.extend(["## Case observations", ""])
         for case_id, base_observation, head_observation in result.case_observations:
             base_text = (
-                json.dumps(
-                    base_observation,
-                    sort_keys=True,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
+                _dumps_json(base_observation, sort_keys=True)
                 if base_observation is not None
                 else "missing"
             )
             head_text = (
-                json.dumps(
-                    head_observation,
-                    sort_keys=True,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
+                _dumps_json(head_observation, sort_keys=True)
                 if head_observation is not None
                 else "missing"
             )
@@ -177,12 +166,7 @@ def render_compare_markdown(result: CompareResult) -> str:
             lines.append(f"### {side.title()} run {run_index}")
             lines.append("")
             for case_id, observation in sorted(records.items()):
-                encoded = json.dumps(
-                    observation,
-                    sort_keys=True,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
+                encoded = _dumps_json(observation, sort_keys=True)
                 lines.append(
                     f"- `{_safe_inline(case_id)}`\n\n  <pre><code>{html.escape(encoded)}</code></pre>"
                 )
@@ -191,16 +175,12 @@ def render_compare_markdown(result: CompareResult) -> str:
         lines.extend(["## Stable case differences", ""])
         for item in result.differences:
             base = (
-                json.dumps(
-                    item.base, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-                )
+                _dumps_json(item.base, sort_keys=True)
                 if item.base is not None
                 else "missing"
             )
             head = (
-                json.dumps(
-                    item.head, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-                )
+                _dumps_json(item.head, sort_keys=True)
                 if item.head is not None
                 else "missing"
             )

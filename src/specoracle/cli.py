@@ -317,6 +317,7 @@ def _validate_local_report_path(
     raw_report: str,
     base_dir: Path,
     protected_paths: Sequence[tuple[Path, Path]],
+    forbid_inside_repo: bool = False,
 ) -> Path:
     """Validate local-mode report destination without following leaf symlinks."""
     if type(raw_report) is not str or not raw_report.strip():
@@ -348,6 +349,14 @@ def _validate_local_report_path(
     parent_resolved = lexical.parent.resolve(strict=False)
     resolved = parent_resolved / lexical.name
 
+    if forbid_inside_repo and (
+        lexical.is_relative_to(repo_lexical)
+        or lexical.is_relative_to(repo_real)
+        or resolved.is_relative_to(repo_lexical)
+        or resolved.is_relative_to(repo_real)
+    ):
+        raise ValueError("report path must be outside the evaluated checkout")
+
     for protected_lexical, protected_resolved in protected_paths:
         if lexical == protected_lexical or resolved == protected_resolved:
             raise ValueError("report path must not alias a trusted reviewer input file")
@@ -373,6 +382,7 @@ def _write_local_report_atomic(
     content: str,
     base_dir: Path,
     protected_paths: Sequence[tuple[Path, Path]],
+    forbid_inside_repo: bool = False,
 ) -> Path:
     """Write a local-mode report via temp file and atomic replace after checks."""
     target = _validate_local_report_path(
@@ -380,6 +390,7 @@ def _write_local_report_atomic(
         raw_report=raw_report,
         base_dir=base_dir,
         protected_paths=protected_paths,
+        forbid_inside_repo=forbid_inside_repo,
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     # Re-validate after creating parent directories (not a formal TOCTOU proof).
@@ -388,6 +399,7 @@ def _write_local_report_atomic(
         raw_report=raw_report,
         base_dir=base_dir,
         protected_paths=protected_paths,
+        forbid_inside_repo=forbid_inside_repo,
     )
     tmp_path: str | None = None
     try:
@@ -1461,6 +1473,7 @@ def _run_compare(args: argparse.Namespace) -> int:
             raw_report=args.report,
             base_dir=cwd,
             protected_paths=protected,
+            forbid_inside_repo=True,
         )
         if report_path.is_relative_to(repo):
             report_path = None
@@ -1506,8 +1519,9 @@ def _run_compare(args: argparse.Namespace) -> int:
             content=report,
             base_dir=cwd,
             protected_paths=protected,
+            forbid_inside_repo=True,
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         print(f"specoracle compare report could not be written: {exc}", file=sys.stderr)
         return 2
     if status == "NO DIFFERENCE OBSERVED":

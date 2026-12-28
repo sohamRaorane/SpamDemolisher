@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from pathlib import Path
 from pathlib import PurePosixPath
@@ -22,6 +23,9 @@ _MAX_VALUE_DEPTH = 16
 _MAX_VALUE_BYTES = 8192
 _MAX_OUTPUT_BYTES = 64 * 1024
 _MAX_TRACKED_CHANGED_LINES = 100_000
+_MAX_NUMBER_CHARS = 1024
+_MAX_DECIMAL_DIGITS = 1000
+_MAX_DECIMAL_EXPONENT = 10_000
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -101,11 +105,73 @@ def _git(repo: Path, *args: str) -> bytes:
     return result.stdout
 
 
+def _parse_decimal(raw: str) -> Decimal:
+    if len(raw) > _MAX_NUMBER_CHARS:
+        raise ValueError("JSON number exceeds the length limit")
+    try:
+        value = Decimal(raw)
+    except InvalidOperation as exc:
+        raise ValueError("invalid JSON decimal number") from exc
+    if not value.is_finite():
+        raise ValueError("non-finite number")
+    if len(value.as_tuple().digits) > _MAX_DECIMAL_DIGITS:
+        raise ValueError("JSON number exceeds the digit limit")
+    if value and abs(value.adjusted()) > _MAX_DECIMAL_EXPONENT:
+        raise ValueError("JSON number exceeds the exponent limit")
+    return value
+
+
+def _reject_constant(_: str) -> Any:
+    raise ValueError("non-finite number")
+
+
+def _dumps_json(value: Any, *, sort_keys: bool = True) -> str:
+    if value is None or type(value) in (bool, int, str):
+        return json.dumps(value, ensure_ascii=False)
+    if type(value) is Decimal:
+        if not value.is_finite():
+            raise ValueError("non-finite number")
+        return str(value)
+    if type(value) is float:
+        if not (value == value and abs(value) != float("inf")):
+            raise ValueError("non-finite number")
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    if type(value) is list:
+        return (
+            "["
+            + ",".join(_dumps_json(item, sort_keys=sort_keys) for item in value)
+            + "]"
+        )
+    if type(value) is dict:
+        items = (
+            sorted(value.items(), key=lambda pair: pair[0])
+            if sort_keys
+            else value.items()
+        )
+        return (
+            "{"
+            + ",".join(
+                json.dumps(key, ensure_ascii=False)
+                + ":"
+                + _dumps_json(item, sort_keys=sort_keys)
+                for key, item in items
+            )
+            + "}"
+        )
+    raise TypeError(f"unsupported JSON value type: {type(value).__name__}")
+
+
 def _json_value(value: Any, depth: int = 0) -> bool:
     if depth > _MAX_VALUE_DEPTH:
         return False
     if value is None or type(value) in (str, bool, int):
         return True
+    if type(value) is Decimal:
+        return (
+            value.is_finite()
+            and len(value.as_tuple().digits) <= _MAX_DECIMAL_DIGITS
+            and (not value or abs(value.adjusted()) <= _MAX_DECIMAL_EXPONENT)
+        )
     if type(value) is float:
         return value == value and abs(value) != float("inf")
     if type(value) is list:
@@ -120,9 +186,7 @@ def _json_value(value: Any, depth: int = 0) -> bool:
 
 def _canonical_records(records: dict[str, dict[str, Any]]) -> dict[str, str]:
     return {
-        case_id: json.dumps(
-            record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        )
+        case_id: _dumps_json(record, sort_keys=True)
         for case_id, record in records.items()
     }
 
@@ -138,9 +202,8 @@ def _parse_output(
         payload = json.loads(
             output,
             object_pairs_hook=_unique_object,
-            parse_constant=lambda _: (_ for _ in ()).throw(
-                ValueError("non-finite number")
-            ),
+            parse_float=_parse_decimal,
+            parse_constant=_reject_constant,
         )
     except (json.JSONDecodeError, ValueError, RecursionError, UnicodeError) as exc:
         raise CompareError("harness output is not valid JSON") from exc
@@ -180,14 +243,7 @@ def _parse_output(
             raise CompareError(
                 "harness case contains an unsupported or oversized value"
             )
-        if (
-            len(
-                json.dumps(case, ensure_ascii=False, separators=(",", ":")).encode(
-                    "utf-8"
-                )
-            )
-            > _MAX_VALUE_BYTES
-        ):
+        if len(_dumps_json(case, sort_keys=False).encode("utf-8")) > _MAX_VALUE_BYTES:
             raise CompareError("harness case exceeds the byte limit")
         by_id[case_id] = case
     encoded_lines = payload["executed_changed_bits"]
@@ -232,6 +288,7 @@ def _runner_source(
     tracked_lines: Sequence[tuple[str, int]],
 ) -> str:
     return """import contextlib, io, json, runpy, sys, threading
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 sys.path.insert(0, '/work')
@@ -294,7 +351,35 @@ try:
                 raise ValueError('duplicate JSON object key')
             result[key] = value
         return result
-    harness_payload = json.loads(raw, object_pairs_hook=unique_object)
+    def parse_decimal(token):
+        if len(token) > 1024:
+            raise ValueError('JSON number exceeds the length limit')
+        try:
+            value = Decimal(token)
+        except InvalidOperation as exc:
+            raise ValueError('invalid JSON decimal number') from exc
+        if not value.is_finite():
+            raise ValueError('non-finite number')
+        if len(value.as_tuple().digits) > 1000:
+            raise ValueError('JSON number exceeds the digit limit')
+        if value and abs(value.adjusted()) > 10000:
+            raise ValueError('JSON number exceeds the exponent limit')
+        return value
+    def reject_constant(_):
+        raise ValueError('non-finite number')
+    def dumps_json(value):
+        if value is None or type(value) in (bool, int, str):
+            return json.dumps(value, ensure_ascii=False)
+        if type(value) is Decimal:
+            if not value.is_finite():
+                raise ValueError('non-finite number')
+            return str(value)
+        if type(value) is list:
+            return '[' + ','.join(dumps_json(item) for item in value) + ']'
+        if type(value) is dict:
+            return '{' + ','.join(json.dumps(key, ensure_ascii=False) + ':' + dumps_json(item) for key, item in value.items()) + '}'
+        raise TypeError('unsupported JSON value type')
+    harness_payload = json.loads(raw, object_pairs_hook=unique_object, parse_float=parse_decimal, parse_constant=reject_constant)
 except Exception as exc:
     raise RuntimeError('harness did not emit one JSON object') from exc
 if not isinstance(harness_payload, dict) or set(harness_payload) != {'schema_version', 'cases'}:
@@ -304,7 +389,7 @@ for index in seen:
     bits[index // 8] |= 1 << (index %% 8)
 harness_payload['executed_changed_bits'] = bits.hex()
 harness_payload['import_origins'] = origins
-print(json.dumps(harness_payload, ensure_ascii=False, separators=(',', ':')))
+print(dumps_json(harness_payload))
 """ % (harness_path, seed, tuple(expected_imports), tuple(tracked_lines))
 
 
@@ -339,6 +424,7 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
             "--no-ext-diff",
             "--no-textconv",
             "--unified=0",
+            "--inter-hunk-context=0",
             "--text",
             "--no-color",
             "--no-renames",
@@ -626,8 +712,8 @@ def compare_revisions(
             case_id, base_records[0].get(case_id), head_records[0].get(case_id)
         )
         for case_id in sorted(set(base_records[0]) | set(head_records[0]))
-        if json.dumps(base_records[0].get(case_id), ensure_ascii=False, sort_keys=True)
-        != json.dumps(head_records[0].get(case_id), ensure_ascii=False, sort_keys=True)
+        if _dumps_json(base_records[0].get(case_id), sort_keys=True)
+        != _dumps_json(head_records[0].get(case_id), sort_keys=True)
     )
     exercised = set(head_runs_list[0].executed_lines) | set(
         head_runs_list[1].executed_lines

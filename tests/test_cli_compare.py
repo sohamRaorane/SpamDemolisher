@@ -247,3 +247,63 @@ def test_compare_cli_passes_unresolved_harness_path_to_compare_revisions(
 
     assert code == 2
     assert seen_harness == [link.absolute()]
+
+
+def test_compare_cli_blocks_report_redirected_into_checkout_during_compare(
+    tmp_path: Path, monkeypatch
+) -> None:
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    harness = tmp_path / "harness.py"
+    harness.write_text("pass\n", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    parent_link = tmp_path / "parent_link"
+    report = parent_link / "report.md"
+    use_symlink = False
+    try:
+        parent_link.symlink_to(outside, target_is_directory=True)
+        use_symlink = True
+    except OSError:
+        parent_link.mkdir()
+
+    redirected = {"active": False}
+    original_resolve = Path.resolve
+
+    def patched_resolve(self: Path, strict: bool = False) -> Path:
+        if not use_symlink and redirected["active"] and self == parent_link:
+            return repo.resolve(strict=False)
+        return original_resolve(self, strict=strict)
+
+    def compare(*_args, **_kwargs):
+        if use_symlink:
+            parent_link.unlink()
+            parent_link.symlink_to(repo, target_is_directory=True)
+        else:
+            redirected["active"] = True
+        return _result("NO DIFFERENCE OBSERVED")
+
+    monkeypatch.setattr(Path, "resolve", patched_resolve)
+    monkeypatch.setattr(cli, "compare_revisions", compare)
+    monkeypatch.chdir(repo)
+
+    code = cli.main(
+        [
+            "compare",
+            "--base",
+            "a" * 40,
+            "--head",
+            "b" * 40,
+            "--harness",
+            str(harness),
+            "--image",
+            "trusted:image",
+            "--expected-import",
+            "httpx",
+            "--report",
+            str(report),
+        ]
+    )
+
+    assert code == 2
+    assert not (repo / "report.md").exists()

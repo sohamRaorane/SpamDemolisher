@@ -7,7 +7,9 @@ Status: **implementation, fresh Docker comparison, planted-defect check, and ind
 - Base: `e347fb5e93b91f7cf63a575f595f33db8d90fe20`
 - Head: `2710ee095137b83f1c81cd9d25d1b05e8f14f479`
 - Rebuilt Phase 2 image: `sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21`
-- Harness SHA-256 (current, after constructor-failure `exc.request` and unavailable response-state fix): `sha256:ce7a5f294b82064e51d73252aaf935b8b0d5b23ea2947f35af44f67db408b7e7`
+- Harness SHA-256 (current, after constructor-failure `exc.request` and unavailable response-state fix):
+  - Windows CRLF working tree used for the recorded Docker run (10,090 bytes): `sha256:ce7a5f294b82064e51d73252aaf935b8b0d5b23ea2947f35af44f67db408b7e7`
+  - Committed LF Git blob (`git show 286d921:artifacts/phase-3/httpx-behavior-harness.py`, 9,790 bytes): `sha256:f9269ce2740ea66bdff4b7f2dcd213e7f9e03b375ea4c27968cb057a6da35e56`
 - Seed: `4002`
 - Harness cases: 19 fixed plus 12 seeded, 31 total.
 - Base result: 31 cases, two identical runs; output SHA-256 `sha256:fcb791c23cb698e53029ac4da1d5700b61dc25baaf3dc729ac0ed5522bc341be`.

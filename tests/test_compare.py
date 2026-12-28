@@ -390,3 +390,93 @@ def test_compare_revisions_returns_incomplete_for_bare_cr_changed_file(
 
     assert result.status == "INCOMPLETE"
     assert "bare CR" in (result.incomplete_reason or "")
+
+
+def test_parse_output_preserves_exact_decimals_and_rejects_non_finite() -> None:
+    def payload_for(number_token: str) -> str:
+        return (
+            '{"schema_version":1,"cases":[{"case_id":"num/precision","input":{},'
+            f'"result":{number_token},"exception_type":null,"visible_state":null'
+            '}],"executed_changed_bits":"","import_origins":[]}'
+        )
+
+    base_records, _, _ = module._parse_output(payload_for("0.1"))
+    head_records, _, _ = module._parse_output(payload_for("0.10000000000000001"))
+
+    assert module._canonical_records(base_records) != module._canonical_records(
+        head_records
+    )
+
+    source = module._runner_source("__specoracle__/harness.py", 1, ("pkg",), ())
+    assert "parse_float=parse_decimal" in source
+    assert "parse_constant=reject_constant" in source
+    assert "dumps_json(harness_payload)" in source
+
+    for bad_token in ("NaN", "Infinity", "-Infinity", "1e20000"):
+        with pytest.raises(module.CompareError, match="valid JSON"):
+            module._parse_output(payload_for(bad_token))
+
+
+def test_compare_revisions_detects_distinct_decimal_numbers_as_different(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.report import render_compare_markdown
+
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setattr(module, "_resolve_image_id", lambda *_: "sha256:" + "a" * 64)
+
+    base_records, _, _ = module._parse_output(
+        '{"schema_version":1,"cases":[{"case_id":"num/precision","input":{},'
+        '"result":0.1,"exception_type":null,"visible_state":null'
+        '}],"executed_changed_bits":"00","import_origins":[]}',
+        (("pkg.py", 2),),
+    )
+    head_records, _, _ = module._parse_output(
+        '{"schema_version":1,"cases":[{"case_id":"num/precision","input":{},'
+        '"result":0.10000000000000001,"exception_type":null,"visible_state":null'
+        '}],"executed_changed_bits":"00","import_origins":[]}',
+        (("pkg.py", 2),),
+    )
+
+    def execute(
+        _repo: Path, revision: str, *_args: object
+    ) -> tuple[module.CompareRun, dict[str, dict[str, object]]]:
+        records = base_records if revision == base else head_records
+        run = module.CompareRun("PASS", 1, "sha256:" + "b" * 64, (), ())
+        return run, records
+
+    monkeypatch.setattr(module, "_execute_side", execute)
+
+    result = module.compare_revisions(
+        repo,
+        base,
+        head,
+        _harness(tmp_path),
+        "trusted:image",
+        7,
+        SandboxLimits(),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "DIFFERENT"
+    assert [item.case_id for item in result.differences] == ["num/precision"]
+    rendered = render_compare_markdown(result)
+    assert "0.10000000000000001" in rendered
+
+
+def test_changed_lines_ignores_inter_hunk_context_git_config(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    base_lines = [f"line_{i} = {i}" for i in range(1, 11)]
+    head_lines = list(base_lines)
+    head_lines[0] = "line_1 = 101"
+    head_lines[9] = "line_10 = 110"
+    base = _commit(repo, "pkg.py", "\n".join(base_lines) + "\n")
+    head = _commit(repo, "pkg.py", "\n".join(head_lines) + "\n")
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "diff.interHunkContext", "100"],
+        check=True,
+    )
+
+    assert module._changed_lines(repo, base, head) == (("pkg.py", 1), ("pkg.py", 10))

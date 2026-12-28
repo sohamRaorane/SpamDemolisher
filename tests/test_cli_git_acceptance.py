@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from src.specoracle.verify.fixture import BOUNDARY_CASE_DIR
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +27,21 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def test_check_uses_committed_snapshot_and_fails_closed(tmp_path: Path) -> None:
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.skip("Docker CLI is unavailable")
+    engine = subprocess.run(
+        [docker, "info"], capture_output=True, timeout=10, check=False
+    )
+    image = subprocess.run(
+        [docker, "image", "inspect", "specoracle-boundary-eligibility:latest"],
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if engine.returncode or image.returncode:
+        pytest.skip("Docker engine or acceptance image is unavailable")
+
     repo = tmp_path / "demo"
     case = repo / "evals" / "cases" / "boundary_eligibility"
     case.mkdir(parents=True)

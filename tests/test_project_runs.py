@@ -474,6 +474,55 @@ def test_project_run_maps_sandbox_setup_error_to_incomplete(
     assert result.image_digest == "sha256:" + "e" * 64
 
 
+def test_project_run_maps_host_snapshot_write_error_to_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.verify import project_runs
+
+    revision = _repo(
+        tmp_path / "repo",
+        {
+            "requirements.lock": "pytest==8.0\n",
+            "pkg/__init__.py": "value = 1\n",
+            "tests/test_core.py": "def test_ok(): pass\n",
+        },
+    )
+    monkeypatch.setattr(project_runs, "_run_digest", lambda *_: "sha256:" + "e" * 64)
+    monkeypatch.setattr(
+        project_runs,
+        "_image_lock_digest",
+        lambda *_: _lock_digest("pytest==8.0\n"),
+    )
+    original_write_bytes = Path.write_bytes
+
+    def fail_staging_write(path: Path, data: bytes) -> int:
+        if "specoracle-project-" in str(path):
+            raise OSError("synthetic disk full")
+        return original_write_bytes(path, data)
+
+    monkeypatch.setattr(Path, "write_bytes", fail_staging_write)
+    result = run_project_tests(
+        tmp_path / "repo",
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        lockfile="requirements.lock",
+        image_lock_digest=_lock_digest("pytest==8.0\n"),
+        expected_imports=("pkg",),
+    )
+    assert result.status == "INCOMPLETE"
+    assert result.reason is not None and "synthetic disk full" in result.reason
+    assert result.result is None
+
+
+def test_git_environment_ignores_graft_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    from specoracle.verify.project_runs import _git_environment
+
+    monkeypatch.setenv("GIT_GRAFT_FILE", "reviewer-controlled-grafts")
+
+    assert "GIT_GRAFT_FILE" not in _git_environment()
+
+
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
@@ -600,6 +649,7 @@ def test_pytest_evidence_rejects_collection_without_executed_tests() -> None:
     [
         '__SPECO_PROJECT_EVIDENCE__{"imports":[],"imports":[],"python_version":"3.12.3","executed_tests":1,"collection_failed":false}\n',
         '__SPECO_PROJECT_EVIDENCE__{"imports":[["pkg","pkg/__init__.py"]],"python_version":"3.12.\\ud800","executed_tests":1,"collection_failed":false}\n',
+        '__SPECO_PROJECT_EVIDENCE__{"imports":[["pkg","pkg/__init__.py"]],"python_version":"3.12.3garbage","executed_tests":1,"collection_failed":false}\n',
     ],
 )
 def test_pytest_evidence_rejects_duplicate_keys_and_invalid_versions(
@@ -641,6 +691,27 @@ def test_dependency_inputs_include_referenced_constraints() -> None:
         "team/ci.in",
         "team/nested/base.txt",
     }
+
+
+def test_dependency_inputs_normalizes_quoted_parent_paths() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "team/requirements.txt": b'--requirement "../constraints/base.in"\n',
+        "constraints/base.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {
+        "team/requirements.txt",
+        "constraints/base.in",
+    }
+
+
+def test_dependency_inputs_rejects_missing_include() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    with pytest.raises(ProjectRunError, match="missing from snapshot"):
+        _dependency_inputs({"requirements.txt": b"-r team/ci.in\n"})
 
 
 def test_runtime_evidence_starts_on_its_own_stdout_line() -> None:

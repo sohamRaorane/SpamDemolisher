@@ -27,7 +27,7 @@ Reviewers investigating a real pull request need exact inputs, repeatability evi
 
 ## Design
 
-The CLI accepts a local reviewer-owned harness file, hashes and stages it separately from the PR snapshot, and invokes it against each committed revision using the same immutable image and seed. The harness emits one bounded JSON record per deterministic case with `case_id`, `result`, `exception_type`, and `visible_state`. The comparator validates schema and size limits, checks two runs per side for determinism, compares base/head records, and reports changed head lines not covered by recorded execution. All runs use existing sandbox isolation and resource caps.
+The CLI accepts a local reviewer-owned harness file, hashes and stages it separately from the PR snapshot, and invokes `python <harness> --seed <integer>` against each committed revision using the same immutable image and seed. The harness writes one JSON object to stdout: `{"schema_version": 1, "cases": [...]}`. Each case has exactly `case_id`, `input`, `result`, `exception_type`, and `visible_state`; values are bounded JSON and `exception_type` is either a type name or null. The comparator validates schema and size limits, checks two runs per side for determinism, compares base/head records, and reports changed head lines not covered by recorded execution. All runs use existing sandbox isolation and resource caps.
 
 ## Failure cases
 

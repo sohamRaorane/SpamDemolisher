@@ -154,6 +154,103 @@ def test_assessment_marks_only_executed_complete_coverage_complete() -> None:
     )
 
 
+def test_assessment_preserves_failed_linked_requirement_when_other_evidence_is_incomplete() -> (
+    None
+):
+    coverage = build_requirement_coverage(
+        parse_requirement_clauses("1. First\n"),
+        (ChangedCallable("case/a.py", "one"),),
+        (RequirementLink("R1", "case/a.py", "one"),),
+    )
+    failed = assess_requirement_coverage(
+        coverage, executed_outcomes={"case/a.py::one": "failed"}
+    )
+    incomplete = assess_requirement_coverage(
+        coverage, executed_outcomes={"case/a.py::one": "incomplete"}
+    )
+
+    assert [item.state for item in failed.clauses] == ["failed"]
+    assert failed.complete is False
+    assert [item.state for item in incomplete.clauses] == ["incomplete"]
+    assert incomplete.complete is False
+
+
+def test_failed_linked_requirement_takes_precedence_over_missing_link() -> None:
+    coverage = build_requirement_coverage(
+        parse_requirement_clauses("1. First\n"),
+        (ChangedCallable("case/a.py", "one"),),
+        (
+            RequirementLink("R1", "case/a.py", "one"),
+            RequirementLink("R1", "case/a.py", "missing"),
+        ),
+    )
+
+    evidence = assess_requirement_coverage(
+        coverage, executed_outcomes={"case/a.py::one": "failed"}
+    )
+
+    assert [item.state for item in evidence.clauses] == ["failed"]
+    assert evidence.clauses[0].missing == ("case/a.py::missing",)
+    assert evidence.complete is False
+    assert any("failed during execution" in item for item in evidence.limitations)
+    assert any("has missing links" in item for item in evidence.limitations)
+
+
+def test_missing_link_stays_partial_when_resolved_callable_did_not_run() -> None:
+    coverage = build_requirement_coverage(
+        parse_requirement_clauses("1. First\n"),
+        (ChangedCallable("case/a.py", "one"),),
+        (
+            RequirementLink("R1", "case/a.py", "one"),
+            RequirementLink("R1", "case/a.py", "missing"),
+        ),
+    )
+
+    evidence = assess_requirement_coverage(
+        coverage, executed_outcomes={"case/a.py::other": "passed"}
+    )
+
+    assert [item.state for item in evidence.clauses] == ["partial"]
+    assert evidence.clauses[0].missing == ("case/a.py::missing",)
+    assert any("has missing links" in item for item in evidence.limitations)
+
+
+def test_missing_link_stays_partial_when_resolved_callable_is_incomplete() -> None:
+    coverage = build_requirement_coverage(
+        parse_requirement_clauses("1. First\n"),
+        (ChangedCallable("case/a.py", "one"),),
+        (
+            RequirementLink("R1", "case/a.py", "one"),
+            RequirementLink("R1", "case/a.py", "missing"),
+        ),
+    )
+
+    evidence = assess_requirement_coverage(
+        coverage, executed_outcomes={"case/a.py::one": "incomplete"}
+    )
+
+    assert [item.state for item in evidence.clauses] == ["partial"]
+    assert evidence.clauses[0].missing == ("case/a.py::missing",)
+    assert any("has missing links" in item for item in evidence.limitations)
+
+
+def test_missing_only_link_remains_partial() -> None:
+    coverage = build_requirement_coverage(
+        parse_requirement_clauses("1. First\n"),
+        (ChangedCallable("case/a.py", "one"),),
+        (RequirementLink("R1", "case/a.py", "missing"),),
+    )
+
+    evidence = assess_requirement_coverage(
+        coverage, executed_outcomes={"case/a.py::one": "passed"}
+    )
+
+    assert [item.state for item in evidence.clauses] == ["partial"]
+    assert evidence.clauses[0].linked == ()
+    assert evidence.clauses[0].missing == ("case/a.py::missing",)
+    assert any("has missing links" in item for item in evidence.limitations)
+
+
 def test_assessment_reports_partial_unmatched_and_uncertain() -> None:
     clauses = parse_requirement_clauses("1. First\n2. Second\n3. Third\n")
     links = (

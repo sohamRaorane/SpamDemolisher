@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -136,6 +137,163 @@ def _package_root_for(repo: Path, head: str, relative_path: str) -> str | None:
         else:
             break
     return root
+
+
+_TARGET_SUPPORT_REASON = (
+    "SpecOracle only evaluates public top-level synchronous functions "
+    "matching the approved plan"
+)
+
+
+def _class_methods(
+    class_node: ast.ClassDef,
+) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    methods: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+    for item in class_node.body:
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            methods.append(item)
+        elif isinstance(item, ast.ClassDef):
+            methods.extend(_class_methods(item))
+    return methods
+
+
+def _matching_classes(
+    body: Sequence[ast.stmt], path: Sequence[str]
+) -> list[ast.ClassDef]:
+    if not path:
+        return []
+    matches: list[ast.ClassDef] = []
+    for node in body:
+        if isinstance(node, ast.ClassDef) and node.name == path[0]:
+            if len(path) == 1:
+                matches.append(node)
+            else:
+                matches.extend(_matching_classes(node.body, path[1:]))
+    return matches
+
+
+def _target_rejection_reason(
+    *,
+    source: str,
+    relative_path: str,
+    target: str,
+    label: str,
+    plan: TestPlan,
+) -> str | None:
+    try:
+        tree = ast.parse(source, filename=relative_path)
+    except SyntaxError:
+        return (
+            f"{label} cannot be classified: head snapshot {relative_path} "
+            f"has a syntax error; {_TARGET_SUPPORT_REASON}"
+        )
+
+    parts = target.split(".")
+    leaf = parts[-1]
+    class_path = parts[:-1]
+    top_level = [
+        node
+        for node in tree.body
+        if not class_path
+        and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == leaf
+    ]
+    if class_path:
+        methods = [
+            (".".join(class_path), method)
+            for class_node in _matching_classes(tree.body, class_path)
+            for method in class_node.body
+            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and method.name == leaf
+        ]
+    else:
+        methods = [
+            (class_node.name, method)
+            for class_node in tree.body
+            if isinstance(class_node, ast.ClassDef)
+            for method in _class_methods(class_node)
+            if method.name == leaf
+        ]
+
+    if not top_level and not methods:
+        return (
+            f"{label} is absent from the head snapshot ({relative_path}); "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+    if len(top_level) > 1:
+        lines = ", ".join(str(node.lineno) for node in top_level)
+        return (
+            f"{label} is ambiguous in the head snapshot "
+            f"({relative_path}: {len(top_level)} top-level definitions at lines {lines}); "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+    if (top_level and top_level[0].name.startswith("_")) or (
+        methods and leaf.startswith("_")
+    ):
+        return (
+            f"{label} is private (leading '_') and unsupported in the head snapshot "
+            f"({relative_path}); {_TARGET_SUPPORT_REASON}"
+        )
+    if methods and not top_level:
+        classes = ", ".join(dict.fromkeys(name for name, _ in methods))
+        return (
+            f"{label} is a method on class {classes} and unsupported in the head "
+            f"snapshot ({relative_path}); {_TARGET_SUPPORT_REASON}"
+        )
+    if top_level and isinstance(top_level[0], ast.AsyncFunctionDef):
+        return (
+            f"{label} is an async function and unsupported in the head snapshot "
+            f"({relative_path}); {_TARGET_SUPPORT_REASON}"
+        )
+
+    interfaces = parse_public_functions(source, relative_path)
+    matching = [item for item in interfaces if item.name == target]
+    if len(matching) != 1:
+        return (
+            f"{label} cannot be resolved in the head snapshot ({relative_path}); "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+    try:
+        compile_plan_tests(plan, approved_interface=matching[0], module_name="impl")
+    except PlanValidationError as exc:
+        return (
+            f"{label} has an unsupported signature for the approved plan "
+            f"({matching[0].signature}: {exc}); {_TARGET_SUPPORT_REASON}"
+        )
+    return None
+
+
+def _resolve_target_interface(
+    *,
+    repo: Path,
+    head: str,
+    relative_path: str,
+    source: str,
+    target: str,
+    label: str,
+    plan: TestPlan,
+) -> PublicFunction:
+    if source != _head_blob(repo, head, relative_path):
+        raise ValueError(
+            f"target source does not match the exact committed head snapshot: {relative_path}"
+        )
+    rejection = _target_rejection_reason(
+        source=source,
+        relative_path=relative_path,
+        target=target,
+        label=label,
+        plan=plan,
+    )
+    if rejection is not None:
+        raise ValueError(rejection)
+    interfaces = parse_public_functions(source, relative_path)
+    matching = [item for item in interfaces if item.name == target]
+    if len(matching) != 1:
+        raise ValueError(
+            f"{label} cannot be resolved in the head snapshot ({relative_path}); "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+    return matching[0]
 
 
 def _build_staged_sources(
@@ -387,6 +545,7 @@ def _write_local_report_atomic(
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
+            newline="\n",
             dir=target.parent,
             prefix=".specoracle-report-",
             suffix=".tmp",
@@ -620,26 +779,29 @@ def _linked_execution_targets(
 
 
 def _resolve_linked_target(
-    repo: Path, head: str, extraction: object, target: ChangedCallable
+    repo: Path,
+    head: str,
+    extraction: object,
+    target: ChangedCallable,
+    plan: TestPlan,
 ) -> tuple[str, PublicFunction, set[int]]:
     source = _head_blob(repo, head, target.path)
     changed_lines_map = getattr(extraction, "changed_lines", {})
     changed_lines = set(changed_lines_map.get(target.path, ()))
+    interface = _resolve_target_interface(
+        repo=repo,
+        head=head,
+        relative_path=target.path,
+        source=source,
+        target=target.qualified_name,
+        label=f"linked callable {target.identifier}",
+        plan=plan,
+    )
     if not changed_lines:
         raise ValueError(
             f"head diff contains no changed lines for linked callable {target.identifier}"
         )
-    matching = [
-        item
-        for item in parse_public_functions(source, target.path)
-        if item.name == target.qualified_name
-    ]
-    if len(matching) != 1:
-        raise ValueError(
-            "linked callable is absent or ambiguous in the head snapshot: "
-            f"{target.identifier}"
-        )
-    return source, matching[0], changed_lines
+    return source, interface, changed_lines
 
 
 def _combine_verifications(
@@ -674,7 +836,13 @@ def _combine_verifications(
     reports: list[MutationReport] = []
     unrun = 0
     reasons: list[str] = []
+    all_mutation_evidence_complete = True
     for identifier, verification in executions:
+        if (
+            not verification.mutation.complete
+            or type(verification.mutation.evidence) is not MutationReport
+        ):
+            all_mutation_evidence_complete = False
         if not verification.mutation.complete:
             mutation_complete = False
         mutation_limitations.extend(
@@ -711,9 +879,14 @@ def _combine_verifications(
         resolved = killed + survived
         if resolved:
             score: float | None = killed / resolved
-        else:
+        elif all_mutation_evidence_complete:
             scores = [report.score for report in reports]
             score = 1.0 if scores and all(value == 1.0 for value in scores) else None
+        else:
+            score = None
+            reasons.append(
+                "mutation evidence is missing or incomplete for one or more targets"
+            )
         merged_report = MutationReport(
             baseline,
             baseline_error or None,
@@ -770,13 +943,16 @@ def _execution_outcomes(
 ) -> dict[str, str]:
     outcomes: dict[str, str] = {}
     for identifier, verification in executions:
-        if not verification.checks_complete:
-            outcomes[identifier] = "incomplete"
-        elif (
-            verification.exit_code != 0
-            or verification.property_check.evidence is not True
+        witness = verification.witness.evidence if verification.witness else None
+        if verification.property_check.evidence is False or (
+            witness is not None and witness.has_confirmed_mismatch
         ):
             outcomes[identifier] = "failed"
+        elif (
+            not verification.checks_complete
+            or verification.property_check.evidence is None
+        ):
+            outcomes[identifier] = "incomplete"
         else:
             outcomes[identifier] = "passed"
     return outcomes
@@ -833,7 +1009,7 @@ def _execute_targets(
     if coverage is not None:
         for linked in _linked_execution_targets(coverage, plan, primary_identifier):
             source, interface, changed_lines = _resolve_linked_target(
-                repo, head, extraction, linked
+                repo, head, extraction, linked, plan
             )
             targets.append((linked, source, interface, changed_lines))
     if len(targets) + 1 > _MAX_EXECUTION_TARGETS:
@@ -957,6 +1133,11 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         _, relative_ticket = _repository_input(repo, case_dir, args.ticket)
         _, relative_plan = _repository_input(repo, case_dir, args.plan)
         head_sha = _resolve_commit(repo, args.head)
+        if not _head_has_path(repo, head_sha, relative_implementation):
+            raise ValueError(
+                f"target {args.target!r} is absent from the head snapshot "
+                f"({relative_implementation}); {_TARGET_SUPPORT_REASON}"
+            )
         source = _head_blob(repo, head_sha, relative_implementation)
         ticket = _head_blob(repo, head_sha, relative_ticket)
         test_source = _head_blob(repo, head_sha, relative_tests)
@@ -965,16 +1146,18 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             base_ref=args.base, head_ref=head_sha, ticket_text=ticket, repo=repo
         )
         changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
+        plan = parse_plan_json(plan_source)
+        interface = _resolve_target_interface(
+            repo=repo,
+            head=head_sha,
+            relative_path=relative_implementation,
+            source=source,
+            target=args.target,
+            label=f"target {args.target!r}",
+            plan=plan,
+        )
         if not changed_lines:
             raise ValueError("head diff contains no changed implementation lines")
-        interfaces = parse_public_functions(source, relative_implementation)
-        matching = [item for item in interfaces if item.name == args.target]
-        if len(matching) != 1:
-            raise ValueError(
-                "target interface is absent or ambiguous in the head snapshot"
-            )
-        interface = matching[0]
-        plan = parse_plan_json(plan_source)
         if plan.criterion not in ticket:
             raise PlanValidationError("plan criterion is not an exact ticket substring")
         staged = _build_staged_sources(repo, head_sha, relative_implementation, source)
@@ -1048,21 +1231,30 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     ticket_digest = f"sha256:{hashlib.sha256(ticket.encode('utf-8')).hexdigest()}"
     base_sha = _resolve_commit(repo, args.base)
     head_sha = _resolve_commit(repo, args.head)
+    if not _head_has_path(repo, head_sha, relative_implementation):
+        raise ValueError(
+            f"target {args.target!r} is absent from the head snapshot "
+            f"({relative_implementation}); {_TARGET_SUPPORT_REASON}"
+        )
     source = _head_blob(repo, head_sha, relative_implementation)
     test_source = _head_blob(repo, head_sha, relative_tests)
     extraction = extract_changes(
         base_ref=base_sha, head_ref=head_sha, ticket_text=ticket, repo=repo
     )
     changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
+    approved_plan = parse_plan_json(approved_plan_source)
+    interface = _resolve_target_interface(
+        repo=repo,
+        head=head_sha,
+        relative_path=relative_implementation,
+        source=source,
+        target=args.target,
+        label=f"target {args.target!r}",
+        plan=approved_plan,
+    )
     if not changed_lines:
         raise ValueError("head diff contains no changed implementation lines")
-    interfaces = parse_public_functions(source, relative_implementation)
-    matching = [item for item in interfaces if item.name == args.target]
-    if len(matching) != 1:
-        raise ValueError("target interface is absent or ambiguous in the head snapshot")
-    interface = matching[0]
     primary_identifier = f"{relative_implementation}::{interface.name}"
-    approved_plan = parse_plan_json(approved_plan_source)
     requirement_coverage: RequirementCoverage | None = None
     if requirement_map_source is not None:
         requirement_map_text = _read_reviewer_file(
@@ -1540,9 +1732,29 @@ def main(argv: list[str] | None = None) -> int:
         requested_image = args.image
         image_id = _resolve_image_id(requested_image)
         if image_id is None:
+            if mode != "legacy":
+                assert repo is not None
+                approved_ticket = _read_reviewer_file(
+                    repo,
+                    args.local_ticket,
+                    max_bytes=_MAX_TICKET_BYTES,
+                    max_chars=_MAX_TICKET_CHARS,
+                    label="local ticket",
+                    base_dir=cwd,
+                )
+            else:
+                legacy_case_dir = Path(args.case_dir)
+                if not legacy_case_dir.is_absolute():
+                    legacy_case_dir = cwd / legacy_case_dir
+                legacy_case_dir = Path(os.path.abspath(legacy_case_dir))
+                _, relative_ticket = _repository_input(
+                    cwd, legacy_case_dir, args.ticket
+                )
+                head_sha = _resolve_commit(cwd, args.head)
+                approved_ticket = _head_blob(cwd, head_sha, relative_ticket)
             result = CheckResult(
                 head=args.head,
-                ticket="Ticket was not evaluated because Docker image identity could not be resolved.",
+                ticket=approved_ticket,
                 mutation=None,
                 limitations=(
                     "Docker image identity could not be resolved; no sandbox stage was run",
@@ -1587,7 +1799,7 @@ def main(argv: list[str] | None = None) -> int:
     ) as exc:
         print(f"specoracle check incomplete: {exc}", file=sys.stderr)
         return 2
-    if not result.checks_complete:
+    if not result.checks_complete and not result.has_confirmed_mismatch:
         print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
     elif exit_code != 0:
         print(f"CHECK FAILED: see {args.report}", file=sys.stderr)

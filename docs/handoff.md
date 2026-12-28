@@ -134,3 +134,38 @@ The HTTPX #4002 host run is independent evidence only and remains unsupported by
 SpecOracle; see `../artifacts/httpx-4002-independent-evidence.md`. No product
 code or milestone flags changed. The separate original feature worktree remains
 untouched. Phase 1 must use its own branch after Phase 0 review and closeout.
+
+## Real-PR readiness Phase 1 status
+
+Phase 1 is implemented on `phase/1-honest-verdicts` in `.phase-worktrees/phase1`, based on the Phase 0 review commit `3ca135aa91c4566ede42efe32eb492154084d983`. The latest full verification, after the final review fixes, is `python -B -m pytest -q -rs -p no:cacheprovider`: exit 0, 843 passed and 2 POSIX-only skips in 508.43s. Ruff check, Ruff format check, mypy (47 files), compileall, and `git diff --check` passed. An earlier full run briefly failed because Docker image identity was unresolved; the isolated regression and this complete rerun both passed. The independent GPT-6-Luna review found no actionable P1/P2 issues. No push or merge was made; this branch is ready for user review. See `docs/tasks/p1-01-mutation-and-verdict.md` and `docs/tasks/p1-02-target-diagnostics.md` for command-level evidence.
+
+Follow-up review fixes add regressions for property and boundary mismatches with timed-out mutation evidence, linked requirement failed/incomplete classification, malformed and partial delivery count rows, and deletion-only absent targets in both legacy and local replay modes. The delivery parser now reads count rows only inside the exact `## Mutation results` section. Follow-up focused command (with `PYTHONPATH` set to this worktree's `src`): `python -B -m pytest -q -p no:cacheprovider tests/test_cli_report.py tests/test_requirements.py tests/test_delivery_cli_runner.py tests/test_cli_local.py -k "not docker_timeout"` exited 0, 124 passed, 1 skipped in 60.56s. The later 843-test full-suite run above includes these changes.
+
+### 2026-12-28 GPT-6.2-Sol follow-up
+
+- Delivery parsing scopes mutation evidence to generated report content after `## Completion`; embedded ticket headings cannot replace generated evidence. A section mixing the unavailable marker and count rows is malformed.
+- Requirement assessment preserves `failed` when a linked callable failed despite another missing link, while retaining the missing-link detail.
+- Target resolution recognizes a missing committed implementation file before blob reads in legacy and local replay modes. Execution remains blocked.
+- Focused command with worktree `src` on `PYTHONPATH`: `python -B -m pytest -q -p no:cacheprovider tests/test_delivery_cli_runner.py tests/test_requirements.py tests/test_cli_local.py -k "not docker_timeout"` ? exit 0, 105 passed, 1 skipped in 114.90s.
+- Full command with worktree `src` on `PYTHONPATH`: `python -B -m pytest -q -rs -p no:cacheprovider` ? exit 0, 831 passed, 2 skipped in 573.39s. Skips: POSIX link traversal semantics (`tests/test_cli_local.py:1084`) and high-descriptor polling (`tests/test_sandbox.py:668`).
+- `python -m ruff check src tests`, `python -m ruff format --check src tests`, `python -m mypy src`, `python -m compileall -q src`, and `git diff --check` each exited 0. No commit, push, merge, or milestone `passes` change was made. Independent re-review remains pending.
+
+### 2026-12-28 remaining Phase 1 P2 remediation
+
+The two remaining GPT-6.2-Sol P2 findings are addressed in the Phase 1 worktree. Delivery fields are parsed only from their generated sections after the exact verified ticket content; ticket-injected headings/results/counts cannot supply evidence, and missing generated Completion or Mutation results sections are rejected. Requirement clause failure remains authoritative while missing-link details are reported independently; missing-only and not-executed cases remain partial.
+
+Verification: the full suite passed (835, 2 POSIX-only skips) before the final additional-boundary-section and missing-only-link refinements; delivery plus requirements tests passed after both refinements (45). Ruff check/format, mypy (47 files), compileall, and diff check passed after the final refinements. Exact commands are recorded in P1-01. No commit, push, merge, or milestone `passes` change was made. The findings are fixed in this worktree, with independent re-review still pending.
+
+### 2026-12-28 final P2 regression verification
+
+The delivery parser normalizes CRLF/CR in the approved ticket to LF, then verifies the complete ticket text before accepting generated report sections. Regression tests cover multiline CRLF ticket content and a same-length substituted ticket. Missing links retain partial classification when the resolved callable has incomplete execution; confirmed failed precedence and missing-link details remain covered.
+
+With this worktree's `src` on `PYTHONPATH`, focused delivery and requirement tests passed (47). The full suite passed (838, 2 POSIX-only skips). Ruff check/format (102 files), mypy (47 files), compileall, and `git diff --check` exited 0; diff check reported only the handoff line-ending warning. Exact commands and skip reasons are recorded in P1-01. No commit, push, merge, or milestone `passes` change was made. Independent re-review remains pending.
+
+### 2026-12-28 final reviewer findings
+
+- Delivery header validation is limited to generated report content before the ticket field, so ticket text cannot replace a missing `Status` or `Checked revision`. Tests cover each missing generated header with convincing replacement lines embedded in the approved ticket.
+- Docker image preflight `INCOMPLETE` reports preserve the validated ticket and Docker limitation. A delivery regression accepts and promotes the report.
+- Full verification: `python -B -m pytest -q -rs -p no:cacheprovider` exited 0 (841 passed, 2 POSIX-only skips). The suite ran before a type-only assertion cleanup; the relevant Docker/header regressions passed again afterward (4 passed).
+- `ruff check src tests`, `ruff format --check src tests` (102 files), `python -m mypy src` (47 files), `python -m compileall -q src`, and `git diff --check` exited 0. Diff check emitted only the existing CRLF conversion warning for this file.
+- No commit, push, merge, or milestone `passes` change was made. Independent re-review remains pending.

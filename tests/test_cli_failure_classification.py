@@ -12,7 +12,7 @@ import pytest
 from src.specoracle import cli
 from src.specoracle.generate.compiler import compile_hypothesis_tests
 from src.specoracle.generate.plan import StructuredTestPlan
-from src.specoracle.verify.mutation_runner import MutationReport
+from src.specoracle.verify.mutation_runner import MutantOutcome, MutationReport
 from src.specoracle.verify.sandbox import (
     SandboxError,
     SandboxLimits,
@@ -365,7 +365,7 @@ def test_check_reads_head_blobs_when_case_files_are_deleted(
         lambda *args, **kwargs: MutationReport(
             baseline=sandbox_ok,
             baseline_error=None,
-            outcomes=(),
+            outcomes=(MutantOutcome("L2C11:>=-to->", 2, ">=", "killed", 0.1),),
             unrun=0,
             score=1.0,
         ),

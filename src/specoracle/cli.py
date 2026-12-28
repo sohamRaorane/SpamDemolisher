@@ -548,7 +548,7 @@ def _lock_windows_directory_chain(parent: Path) -> list[int]:
             handle = kernel32.CreateFileW(
                 str(current),
                 access,
-                0x01 | 0x02,  # FILE_SHARE_READ | FILE_SHARE_WRITE; deny delete/rename
+                0x01 | 0x02 | 0x04,  # Keep the handle across path rename races.
                 None,
                 3,  # OPEN_EXISTING
                 0x02000000 | 0x00200000,  # BACKUP_SEMANTICS | OPEN_REPARSE_POINT
@@ -613,44 +613,167 @@ def _windows_directory_identity(handle: int) -> tuple[int, int]:
 def _write_report_windows_locked(
     parent: Path, filename: str, content: str, locks: Sequence[int]
 ) -> None:
-    """Atomically write and fail closed if path lookup reaches another directory."""
-    expected_identity = _windows_directory_identity(locks[-1])
-
-    def verify_parent() -> None:
-        try:
-            handle = _open_windows_directory_for_identity(parent)
-            try:
-                current = _windows_directory_identity(handle)
-            finally:
-                _close_windows_directory_chain((handle,))
-        except OSError as exc:
-            raise ValueError("report directory identity changed during write") from exc
-        if current != expected_identity:
-            raise ValueError("report directory identity changed during write")
-
-    temporary = parent / f".specoracle-report-{secrets.token_hex(16)}.tmp"
-    target = parent / filename
+    """Atomically write relative to the validated, held Windows directory handle."""
+    root_handle = locks[-1]
+    temporary_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
+    temporary_handle: int | None = None
     file_fd: int | None = None
     try:
-        verify_parent()
-        file_fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        temporary_handle = _create_windows_file_relative(root_handle, temporary_name)
+        file_fd = _open_windows_os_handle(temporary_handle)
+        temporary_handle = None  # ownership transferred to the CRT descriptor
         encoded = content.encode("utf-8")
         offset = 0
         while offset < len(encoded):
             offset += os.write(file_fd, encoded[offset:])
         os.fsync(file_fd)
-        os.close(file_fd)
-        file_fd = None
-        verify_parent()
-        os.replace(temporary, target)
-        verify_parent()
+        _rename_windows_file_relative(
+            _windows_os_handle(file_fd), root_handle, filename
+        )
     finally:
+        if temporary_handle is not None:
+            _close_windows_directory_chain((temporary_handle,))
         if file_fd is not None:
             os.close(file_fd)
-        try:
-            temporary.unlink()
-        except FileNotFoundError:
-            pass
+
+
+def _create_windows_file_relative(root_handle: int, name: str) -> int:
+    """Create a new file using an NT relative open rooted at a held directory."""
+    from ctypes import wintypes
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class OBJECT_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    encoded_name = name.encode("utf-16-le")
+    buffer = ctypes.create_unicode_buffer(name)
+    object_name = UNICODE_STRING(
+        len(encoded_name), len(encoded_name) + 2, ctypes.cast(buffer, wintypes.LPWSTR)
+    )
+    attributes = OBJECT_ATTRIBUTES(
+        ctypes.sizeof(OBJECT_ATTRIBUTES),
+        root_handle,
+        ctypes.pointer(object_name),
+        0x40,
+        None,
+        None,
+    )
+    io_status = ctypes.create_string_buffer(16)
+    handle = wintypes.HANDLE()
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtCreateFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(OBJECT_ATTRIBUTES),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+    ]
+    ntdll.NtCreateFile.restype = wintypes.LONG
+    status = ntdll.NtCreateFile(
+        ctypes.byref(handle),
+        0x00110083,  # Include DELETE so the temporary file can be renamed.
+        ctypes.byref(attributes),
+        ctypes.byref(io_status),
+        None,
+        0x80,
+        0x7,
+        2,
+        0x20 | 0x00200000,
+        None,
+        0,
+    )
+    if status < 0:
+        raise OSError(f"NtCreateFile failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}")
+    if handle.value is None:
+        raise OSError("NtCreateFile succeeded without returning a file handle")
+    return int(handle.value)
+
+
+def _open_windows_os_handle(handle: int) -> int:
+    import msvcrt
+
+    return msvcrt.open_osfhandle(handle, os.O_WRONLY)
+
+
+def _windows_os_handle(file_fd: int) -> int:
+    import msvcrt
+
+    return msvcrt.get_osfhandle(file_fd)
+
+
+def _rename_windows_file_relative(
+    file_handle: int, root_handle: int, name: str
+) -> None:
+    """Replace a report name relative to the held directory, without path lookup."""
+    from ctypes import wintypes
+
+    class FILE_RENAME_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("ReplaceIfExists", wintypes.BOOLEAN),
+            ("RootDirectory", wintypes.HANDLE),
+            ("FileNameLength", wintypes.ULONG),
+            ("FileName", wintypes.WCHAR * 1),
+        ]
+
+    class IO_STATUS_BLOCK(ctypes.Structure):
+        _fields_ = [
+            ("Status", wintypes.LONG),
+            ("Information", ctypes.c_size_t),
+        ]
+
+    encoded_name = name.encode("utf-16-le")
+    size = FILE_RENAME_INFORMATION.FileName.offset + len(encoded_name)
+    info = ctypes.create_string_buffer(size)
+    rename = ctypes.cast(info, ctypes.POINTER(FILE_RENAME_INFORMATION)).contents
+    rename.ReplaceIfExists = 1
+    rename.RootDirectory = root_handle
+    rename.FileNameLength = len(encoded_name)
+    ctypes.memmove(
+        ctypes.addressof(info) + FILE_RENAME_INFORMATION.FileName.offset,
+        encoded_name,
+        len(encoded_name),
+    )
+    io_status = IO_STATUS_BLOCK()
+    ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
+    ntdll.NtSetInformationFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(IO_STATUS_BLOCK),
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    ntdll.NtSetInformationFile.restype = wintypes.LONG
+    status = ntdll.NtSetInformationFile(
+        file_handle,
+        ctypes.byref(io_status),
+        info,
+        size,
+        10,  # FileRenameInformation
+    )
+    if status < 0:
+        raise OSError(
+            f"NtSetInformationFile(FileRenameInformation) failed with "
+            f"NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+        )
 
 
 def _open_windows_directory_for_identity(path: Path) -> int:

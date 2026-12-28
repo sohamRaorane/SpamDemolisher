@@ -275,7 +275,7 @@ def test_cli_requires_git_refs() -> None:
     assert exc_info.value.code == 2
 
 
-def test_windows_report_parent_lock_prevents_directory_swap(tmp_path: Path) -> None:
+def test_windows_report_directory_handle_survives_parent_swap(tmp_path: Path) -> None:
     if os.name != "nt":
         pytest.skip("Windows directory-handle locking is platform-specific")
     parent = tmp_path / "report-parent"
@@ -283,34 +283,77 @@ def test_windows_report_parent_lock_prevents_directory_swap(tmp_path: Path) -> N
     moved = tmp_path / "moved-report-parent"
     handles = cli._lock_windows_directory_chain(parent)
     try:
-        with pytest.raises(OSError):
-            parent.rename(moved)
+        parent.rename(moved)
     finally:
         cli._close_windows_directory_chain(handles)
-    assert parent.is_dir()
-    assert not moved.exists()
+    assert moved.is_dir()
+    assert not parent.exists()
 
 
-def test_windows_report_writer_rejects_parent_identity_swap(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_windows_report_handle_identity_survives_parent_swap(tmp_path: Path) -> None:
     if os.name != "nt":
         pytest.skip("Windows directory-handle identity is platform-specific")
+    import _winapi
+
     parent = tmp_path / "report-parent"
     parent.mkdir()
     external = tmp_path / "external"
     external.mkdir()
+    moved = tmp_path / "original-parent"
     locks = cli._lock_windows_directory_chain(parent)
-    real_open = cli._open_windows_directory_for_identity
+    replacement_handle: int | None = None
     try:
-        monkeypatch.setattr(
-            cli,
-            "_open_windows_directory_for_identity",
-            lambda _: real_open(external),
-        )
-        with pytest.raises(ValueError, match="identity changed"):
-            cli._write_report_windows_locked(parent, "report.md", "report", locks)
+        original_identity = cli._windows_directory_identity(locks[-1])
+        parent.rename(moved)
+        _winapi.CreateJunction(str(external), str(parent))
+        replacement_handle = cli._open_windows_directory_for_identity(parent)
+        assert cli._windows_directory_identity(replacement_handle) != original_identity
+        assert cli._windows_directory_identity(locks[-1]) == original_identity
+    finally:
+        if replacement_handle is not None:
+            cli._close_windows_directory_chain((replacement_handle,))
+        cli._close_windows_directory_chain(locks)
+        if parent.is_junction():
+            parent.rmdir()
+        if moved.exists():
+            moved.rename(parent)
+
+
+def test_windows_report_writer_keeps_in_place_junction_swap_anchored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows junction semantics")
+    import _winapi
+
+    parent = tmp_path / "report-parent"
+    parent.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    moved = tmp_path / "original-parent"
+    junction = tmp_path / "report-parent-junction"
+    locks = cli._lock_windows_directory_chain(parent)
+    real_create = cli._create_windows_file_relative
+    swapped = False
+
+    def swap_then_create(root_handle: int, name: str) -> int:
+        nonlocal swapped
+        parent.rename(moved)
+        _winapi.CreateJunction(str(external), str(parent))
+        swapped = True
+        return real_create(root_handle, name)
+
+    try:
+        monkeypatch.setattr(cli, "_create_windows_file_relative", swap_then_create)
+        cli._write_report_windows_locked(parent, "report.md", "anchored", locks)
     finally:
         cli._close_windows_directory_chain(locks)
-    assert not (parent / "report.md").exists()
+        if parent.is_junction():
+            parent.rmdir()
+        if moved.exists():
+            moved.rename(parent)
+        if junction.exists():
+            junction.rmdir()
+    assert swapped
+    assert (parent / "report.md").read_text(encoding="utf-8") == "anchored"
     assert not (external / "report.md").exists()

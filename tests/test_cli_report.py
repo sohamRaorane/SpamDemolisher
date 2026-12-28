@@ -289,3 +289,28 @@ def test_windows_report_parent_lock_prevents_directory_swap(tmp_path: Path) -> N
         cli._close_windows_directory_chain(handles)
     assert parent.is_dir()
     assert not moved.exists()
+
+
+def test_windows_report_writer_rejects_parent_identity_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows directory-handle identity is platform-specific")
+    parent = tmp_path / "report-parent"
+    parent.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    locks = cli._lock_windows_directory_chain(parent)
+    real_open = cli._open_windows_directory_for_identity
+    try:
+        monkeypatch.setattr(
+            cli,
+            "_open_windows_directory_for_identity",
+            lambda _: real_open(external),
+        )
+        with pytest.raises(ValueError, match="identity changed"):
+            cli._write_report_windows_locked(parent, "report.md", "report", locks)
+    finally:
+        cli._close_windows_directory_chain(locks)
+    assert not (parent / "report.md").exists()
+    assert not (external / "report.md").exists()

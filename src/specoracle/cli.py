@@ -465,7 +465,7 @@ def _write_local_report_atomic(
             )
             if current.parent != target.parent:
                 raise ValueError("report directory changed during validation")
-            _write_report_windows_locked(target.parent, target.name, content)
+            _write_report_windows_locked(target.parent, target.name, content, locks)
         finally:
             _close_windows_directory_chain(locks)
         return target
@@ -579,12 +579,60 @@ def _close_windows_directory_chain(handles: Sequence[int]) -> None:
         kernel32.CloseHandle(handle)
 
 
-def _write_report_windows_locked(parent: Path, filename: str, content: str) -> None:
-    """Atomically write within a parent whose directory chain is locked."""
+def _windows_directory_identity(handle: int) -> tuple[int, int]:
+    """Return volume serial and file index for an open Windows directory."""
+    from ctypes import wintypes
+
+    class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("dwFileAttributes", wintypes.DWORD),
+            ("ftCreationTime", wintypes.FILETIME),
+            ("ftLastAccessTime", wintypes.FILETIME),
+            ("ftLastWriteTime", wintypes.FILETIME),
+            ("dwVolumeSerialNumber", wintypes.DWORD),
+            ("nFileSizeHigh", wintypes.DWORD),
+            ("nFileSizeLow", wintypes.DWORD),
+            ("nNumberOfLinks", wintypes.DWORD),
+            ("nFileIndexHigh", wintypes.DWORD),
+            ("nFileIndexLow", wintypes.DWORD),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
+    ]
+    kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    info = BY_HANDLE_FILE_INFORMATION()
+    if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+        raise OSError(ctypes.get_last_error(), "could not inspect report directory")
+    file_index = (info.nFileIndexHigh << 32) | info.nFileIndexLow
+    return info.dwVolumeSerialNumber, file_index
+
+
+def _write_report_windows_locked(
+    parent: Path, filename: str, content: str, locks: Sequence[int]
+) -> None:
+    """Atomically write and fail closed if path lookup reaches another directory."""
+    expected_identity = _windows_directory_identity(locks[-1])
+
+    def verify_parent() -> None:
+        try:
+            handle = _open_windows_directory_for_identity(parent)
+            try:
+                current = _windows_directory_identity(handle)
+            finally:
+                _close_windows_directory_chain((handle,))
+        except OSError as exc:
+            raise ValueError("report directory identity changed during write") from exc
+        if current != expected_identity:
+            raise ValueError("report directory identity changed during write")
+
     temporary = parent / f".specoracle-report-{secrets.token_hex(16)}.tmp"
     target = parent / filename
     file_fd: int | None = None
     try:
+        verify_parent()
         file_fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         encoded = content.encode("utf-8")
         offset = 0
@@ -593,7 +641,9 @@ def _write_report_windows_locked(parent: Path, filename: str, content: str) -> N
         os.fsync(file_fd)
         os.close(file_fd)
         file_fd = None
+        verify_parent()
         os.replace(temporary, target)
+        verify_parent()
     finally:
         if file_fd is not None:
             os.close(file_fd)
@@ -601,6 +651,29 @@ def _write_report_windows_locked(parent: Path, filename: str, content: str) -> N
             temporary.unlink()
         except FileNotFoundError:
             pass
+
+
+def _open_windows_directory_for_identity(path: Path) -> int:
+    """Open a directory handle for a one-shot identity comparison."""
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    handle = kernel32.CreateFileW(
+        str(path), 0x80, 0x01 | 0x02 | 0x04, None, 3, 0x02000000 | 0x00200000, None
+    )
+    if handle == wintypes.HANDLE(-1).value:
+        raise OSError(ctypes.get_last_error(), "could not open report directory")
+    return handle
 
 
 def _validate_cache_directory(*, repo: Path, raw_path: str, base_dir: Path) -> Path:

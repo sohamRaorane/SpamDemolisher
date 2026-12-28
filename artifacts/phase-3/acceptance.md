@@ -75,3 +75,16 @@ The refreshed HTTPX #4002 comparison uses the pinned base `e347fb5e93b91f7cf63a5
 - `ruff check` and `ruff format --check` on six changed Python files ? exit 0; mypy on the three touched source modules ? exit 0; compileall and `git diff --check` ? exit 0.
 
 Independent GPT-6.2-Sol medium review still found a P2: path-based Windows `os.open`/`os.replace` can follow an in-place junction inserted after validation despite blocking ordinary parent renames. Two handle-relative rename attempts returned WinError 87 and were removed; the code remains functional but this path-swap security gate is not fixed. The harness and evaluated project also share a process and hostile evaluated code could forge observations. Phase 3 remains blocked and is not marked accepted. No push, merge, or milestone pass update was performed.
+
+## 2026-12-29 Windows report-parent follow-up
+
+The Windows writer now compares the directory identity held by its locked handle with a fresh path-opened handle before creating the temporary file, before replacement, and after replacement. A focused Windows regression supplies a handle to a different directory and verifies the writer rejects the mismatch without writing into either directory. This catches a changed path at the comparison points, but it does not close the check-to-use interval around path-based `os.open` and `os.replace`; a junction switch in that interval can still redirect an operation. No supported, verified handle-relative rename was found in this continuation, so the P2 race remains unresolved and acceptance stays blocked. The prior shared-process hostile-code limitation also remains.
+
+- Focused report/comparator tests `PYTHONPATH=src python -B -m pytest -q -rs -p no:cacheprovider tests/test_cli_report.py tests/test_cli_compare.py tests/test_compare.py` — exit 0, **55 passed, 1 skipped** (POSIX directory-handle test).
+- Full suite `PYTHONPATH=src python -B -m pytest -q -rs -p no:cacheprovider` — exit 0, **825 passed, 19 skipped** in 136.92s. Docker-dependent cases skipped because the Docker engine or required images were unavailable; platform-specific POSIX cases also skipped.
+- `python -m ruff check src/specoracle/cli.py tests/test_cli_report.py` — exit 0.
+- `python -m ruff format --check src/specoracle/cli.py tests/test_cli_report.py` — exit 0.
+- `python -m mypy src/specoracle/cli.py` — exit 0, no issues in 1 source file.
+- `python -m compileall -q src/specoracle/cli.py tests/test_cli_report.py` — exit 0.
+- `git diff --check` — exit 0.
+- No fresh Phase 3 Docker replay or planted-defect gate was run because Docker was unavailable. No push, merge, or milestone pass update was performed.

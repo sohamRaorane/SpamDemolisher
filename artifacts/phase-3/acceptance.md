@@ -1,6 +1,6 @@
 ﻿# Phase 3 deterministic comparison acceptance
 
-Status: **prior implementation, fresh Docker comparison, and planted-defect evidence recorded; current review remediation is implemented locally and awaits independent re-review** (with shared-process harness limitation recorded honestly). The latest review identified additional deterministic-number, transport, Git, and report-path concerns. The findings and current local verification are recorded at the end of this artifact.
+Status: **blocked by the Windows report-parent junction race found in independent GPT-6.2-Sol review and the shared-process hostile-code limitation.** Fresh Docker comparison and regression checks are recorded below.
 
 ## HTTPX #4002 comparison
 
@@ -63,3 +63,15 @@ Tractable P3 findings were also addressed: integer JSON tokens are bounded; Git 
 
 Focused verification after these changes: `PYTHONPATH=src python -B -m pytest -q -rs -p no:cacheprovider tests/test_compare.py tests/test_cli_compare.py tests/test_sandbox.py tests/test_cli_report.py` — exit 0, 112 passed, 5 skipped (1 POSIX-only and 4 Docker unavailable). Ruff check and format, mypy on the three touched source modules, compileall on those modules, and `git diff --check` all exited 0. The historical Docker comparison and planted-defect evidence above were not rerun; the new changes still await independent review. Phase 3 must not be called complete until that review passes and the required acceptance evidence is refreshed if the reviewer requests it.
 - Full test suite `PYTHONPATH=src python -B -m pytest -q -rs -p no:cacheprovider` — exit 1, 822 passed, 2 skipped (POSIX-only), 1 transient failure (`subprocess.TimeoutExpired` on `git add .` in `tests/test_cli_local.py::test_local_live_rejects_bad_or_unconfirmed_plans_before_execution[candidate_override0-unconfirmed]`). Isolated rerun of that test exited 0 (1 passed in 5.86s).
+
+
+## 2026-12-28 fresh verification
+
+The refreshed HTTPX #4002 comparison uses the pinned base `e347fb5e93b91f7cf63a575f595f33db8d90fe20`, head `2710ee095137b83f1c81cd9d25d1b05e8f14f479`, image `sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21`, and copied reviewer-owned harness SHA-256 `sha256:72f608273da323d511878433e6afd51d1194a056de80c399d0ed0ca4d724ccae`. The report is regenerated in `httpx-comparison.md`: two deterministic 31-case base runs and two deterministic 31-case head runs, `NO DIFFERENCE OBSERVED` for these inputs only. The comparator continues to state that 707 changed head lines were not exercised. Earlier planted-defect Docker coverage is also exercised by the passing `tests/test_phase3_gate.py` acceptance tests in this verification run.
+
+- Focused acceptance command `$env:PYTHONPATH='src'; python -B -m pytest -q -rs -p no:cacheprovider tests/test_compare.py tests/test_cli_compare.py tests/test_cli_report.py tests/test_httpx_behavior_harness.py tests/test_phase3_gate.py` ? exit 0, **67 passed, 1 skipped** (POSIX dirfd-only).
+- Report CLI regressions after the Windows writer fallback: `$env:PYTHONPATH='src'; python -B -m pytest -q -rs -p no:cacheprovider tests/test_cli_compare.py tests/test_cli_report.py` ? exit 0, **25 passed, 1 skipped** (POSIX dirfd-only); Windows ordinary parent-rename lock regression ran and passed.
+- Full repository suite `$env:PYTHONPATH='src'; python -B -m pytest -q -rs -p no:cacheprovider` ? exit 0, **840 passed, 3 skipped** (POSIX-only) in 223.13s.
+- `ruff check` and `ruff format --check` on six changed Python files ? exit 0; mypy on the three touched source modules ? exit 0; compileall and `git diff --check` ? exit 0.
+
+Independent GPT-6.2-Sol medium review still found a P2: path-based Windows `os.open`/`os.replace` can follow an in-place junction inserted after validation despite blocking ordinary parent renames. Two handle-relative rename attempts returned WinError 87 and were removed; the code remains functional but this path-swap security gate is not fixed. The harness and evaluated project also share a process and hostile evaluated code could forge observations. Phase 3 remains blocked and is not marked accepted. No push, merge, or milestone pass update was performed.

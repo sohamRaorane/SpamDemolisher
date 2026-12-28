@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import hashlib
 import json
 import os
+import secrets
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import replace
@@ -88,10 +89,33 @@ _MAX_PLAN_CHARS = 65_536
 _MAX_PLAN_BYTES = _MAX_PLAN_CHARS * 4
 
 
+def _git_environment() -> dict[str, str]:
+    """Make CLI Git reads independent from inherited repository selection."""
+    environment = os.environ.copy()
+    for name in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_GRAFT_FILE",
+        "GIT_LITERAL_PATHSPECS",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_DIFF_OPTS",
+    ):
+        environment.pop(name, None)
+    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return environment
+
+
 def _head_blob(repo: Path, head: str, relative_path: str) -> str:
     result = subprocess.run(
         ["git", "show", f"{head}:{relative_path}"],
         cwd=repo,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -105,6 +129,7 @@ def _head_has_path(repo: Path, head: str, relative_path: str) -> bool:
     result = subprocess.run(
         ["git", "cat-file", "-e", f"{head}:{relative_path}"],
         cwd=repo,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -116,6 +141,7 @@ def _head_tree_paths(repo: Path, head: str, root: str) -> tuple[str, ...]:
     result = subprocess.run(
         ["git", "ls-tree", "-r", "--name-only", head, "--", root],
         cwd=repo,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -206,6 +232,7 @@ def _resolve_commit(repo: Path, ref: str) -> str:
     result = subprocess.run(
         ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
         cwd=repo,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -220,6 +247,7 @@ def _resolve_git_root(cwd: Path) -> Path:
     result = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
         cwd=cwd,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -326,16 +354,7 @@ def _validate_local_report_path(
     repo_real = repo.resolve(strict=True)
     protected_roots = [repo_lexical, repo_real]
     if forbid_inside_repo:
-        git_env = os.environ.copy()
-        for key in (
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_COMMON_DIR",
-            "GIT_INDEX_FILE",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        ):
-            git_env.pop(key, None)
+        git_env = _git_environment()
         common_result = subprocess.run(
             [
                 "git",
@@ -418,7 +437,7 @@ def _write_local_report_atomic(
     protected_paths: Sequence[tuple[Path, Path]],
     forbid_inside_repo: bool = False,
 ) -> Path:
-    """Write a local-mode report via temp file and atomic replace after checks."""
+    """Write a report through a directory handle anchored to its validated parent."""
     target = _validate_local_report_path(
         repo=repo,
         raw_report=raw_report,
@@ -427,7 +446,6 @@ def _write_local_report_atomic(
         forbid_inside_repo=forbid_inside_repo,
     )
     target.parent.mkdir(parents=True, exist_ok=True)
-    # Re-validate after creating parent directories (not a formal TOCTOU proof).
     target = _validate_local_report_path(
         repo=repo,
         raw_report=raw_report,
@@ -435,40 +453,154 @@ def _write_local_report_atomic(
         protected_paths=protected_paths,
         forbid_inside_repo=forbid_inside_repo,
     )
+    if os.name == "nt":
+        locks = _lock_windows_directory_chain(target.parent)
+        try:
+            current = _validate_local_report_path(
+                repo=repo,
+                raw_report=raw_report,
+                base_dir=base_dir,
+                protected_paths=protected_paths,
+                forbid_inside_repo=forbid_inside_repo,
+            )
+            if current.parent != target.parent:
+                raise ValueError("report directory changed during validation")
+            _write_report_windows_locked(target.parent, target.name, content)
+        finally:
+            _close_windows_directory_chain(locks)
+        return target
+
+    parent_fd = _open_posix_directory_chain(target.parent)
+    tmp_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
+    file_fd: int | None = None
     try:
-        parent_stat = target.parent.stat()
-        parent_identity = (parent_stat.st_dev, parent_stat.st_ino)
-    except OSError as exc:
-        raise ValueError("report directory could not be verified") from exc
-    tmp_path: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=target.parent,
-            prefix=".specoracle-report-",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            tmp_path = handle.name
-            current = target.parent.stat()
-            if (current.st_dev, current.st_ino) != parent_identity:
-                raise ValueError("report directory changed during report creation")
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        current = target.parent.stat()
-        if (current.st_dev, current.st_ino) != parent_identity:
-            raise ValueError("report directory changed before report replacement")
-        os.replace(tmp_path, target)
-        tmp_path = None
+        file_fd = os.open(
+            tmp_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+            dir_fd=parent_fd,
+        )
+        encoded = content.encode("utf-8")
+        offset = 0
+        while offset < len(encoded):
+            offset += os.write(file_fd, encoded[offset:])
+        os.fsync(file_fd)
+        os.close(file_fd)
+        file_fd = None
+        os.replace(
+            tmp_name,
+            target.name,
+            src_dir_fd=parent_fd,
+            dst_dir_fd=parent_fd,
+        )
+        os.fsync(parent_fd)
     finally:
-        if tmp_path is not None:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
+        if file_fd is not None:
+            os.close(file_fd)
+        try:
+            os.unlink(tmp_name, dir_fd=parent_fd)
+        except FileNotFoundError:
+            pass
+        finally:
+            os.close(parent_fd)
     return target
+
+
+def _open_posix_directory_chain(parent: Path) -> int:
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    parts = parent.parts
+    if not parts or not parent.is_absolute():
+        raise ValueError("report directory must be absolute")
+    fd = os.open(parts[0], flags)
+    try:
+        for component in parts[1:]:
+            next_fd = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except OSError as exc:
+        os.close(fd)
+        raise ValueError("report directory could not be anchored") from exc
+
+
+def _lock_windows_directory_chain(parent: Path) -> list[int]:
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    handles: list[int] = []
+    current = Path(parent.anchor)
+    try:
+        for component in parent.parts[1:]:
+            current /= component
+            access = 0x80  # FILE_READ_ATTRIBUTES
+            if component == parent.parts[-1]:
+                access |= 0x01 | 0x02 | 0x40  # list, add and delete children
+            handle = kernel32.CreateFileW(
+                str(current),
+                access,
+                0x01 | 0x02,  # FILE_SHARE_READ | FILE_SHARE_WRITE; deny delete/rename
+                None,
+                3,  # OPEN_EXISTING
+                0x02000000 | 0x00200000,  # BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+                None,
+            )
+            if handle == wintypes.HANDLE(-1).value:
+                raise OSError(
+                    ctypes.get_last_error(), "could not lock report directory"
+                )
+            handles.append(handle)
+            entry = current.lstat()
+            if (
+                getattr(entry, "st_file_attributes", 0)
+                & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                raise ValueError("report directory must not traverse a reparse point")
+        return handles
+    except (OSError, ValueError):
+        _close_windows_directory_chain(handles)
+        raise
+
+
+def _close_windows_directory_chain(handles: Sequence[int]) -> None:
+    if os.name != "nt":
+        return
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    for handle in reversed(handles):
+        kernel32.CloseHandle(handle)
+
+
+def _write_report_windows_locked(parent: Path, filename: str, content: str) -> None:
+    """Atomically write within a parent whose directory chain is locked."""
+    temporary = parent / f".specoracle-report-{secrets.token_hex(16)}.tmp"
+    target = parent / filename
+    file_fd: int | None = None
+    try:
+        file_fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        encoded = content.encode("utf-8")
+        offset = 0
+        while offset < len(encoded):
+            offset += os.write(file_fd, encoded[offset:])
+        os.fsync(file_fd)
+        os.close(file_fd)
+        file_fd = None
+        os.replace(temporary, target)
+    finally:
+        if file_fd is not None:
+            os.close(file_fd)
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def _validate_cache_directory(*, repo: Path, raw_path: str, base_dir: Path) -> Path:
@@ -1505,6 +1637,23 @@ def _run_compare(args: argparse.Namespace) -> int:
     protected: tuple[tuple[Path, Path], ...] = ()
     try:
         repo = _resolve_git_root(cwd)
+        raw_harness = Path(args.harness)
+        if not raw_harness.is_absolute():
+            raw_harness = cwd / raw_harness
+        harness_lexical_candidate = Path(os.path.abspath(raw_harness))
+        protected = (
+            (
+                harness_lexical_candidate,
+                harness_lexical_candidate.resolve(strict=False),
+            ),
+        )
+        report_path = _validate_local_report_path(
+            repo=repo,
+            raw_report=args.report,
+            base_dir=cwd,
+            protected_paths=protected,
+            forbid_inside_repo=True,
+        )
         harness_lexical, harness_path = _reviewer_path_pair(args.harness, base_dir=cwd)
         repo_lexical = Path(os.path.abspath(repo))
         repo_real = repo.resolve(strict=True)

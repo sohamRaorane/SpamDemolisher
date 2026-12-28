@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from decimal import Decimal
 from pathlib import Path
 
@@ -272,3 +273,19 @@ def test_cli_requires_git_refs() -> None:
         cli.main(["check"])
 
     assert exc_info.value.code == 2
+
+
+def test_windows_report_parent_lock_prevents_directory_swap(tmp_path: Path) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows directory-handle locking is platform-specific")
+    parent = tmp_path / "report-parent"
+    parent.mkdir()
+    moved = tmp_path / "moved-report-parent"
+    handles = cli._lock_windows_directory_chain(parent)
+    try:
+        with pytest.raises(OSError):
+            parent.rename(moved)
+    finally:
+        cli._close_windows_directory_chain(handles)
+    assert parent.is_dir()
+    assert not moved.exists()

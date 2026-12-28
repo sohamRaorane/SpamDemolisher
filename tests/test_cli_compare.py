@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -109,6 +110,51 @@ def test_compare_cli_writes_incomplete_report_when_revision_is_invalid(
     assert "No comparison evidence was produced." in report.read_text(encoding="utf-8")
 
 
+def test_compare_cli_writes_report_when_harness_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    report = tmp_path / "report.md"
+    monkeypatch.chdir(repo)
+
+    code = cli.main(
+        [
+            "compare",
+            "--base",
+            "missing-base",
+            "--head",
+            "missing-head",
+            "--harness",
+            str(tmp_path / "missing-harness.py"),
+            "--image",
+            "trusted:image",
+            "--expected-import",
+            "httpx",
+            "--report",
+            str(report),
+        ]
+    )
+
+    assert code == 2
+    markdown = report.read_text(encoding="utf-8")
+    assert "**Status:** INCOMPLETE" in markdown
+    assert "missing-harness.py" in markdown
+
+
+def test_git_root_ignores_inherited_repository_redirects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    redirected = tmp_path / "redirected"
+    _git_repo(repo)
+    _git_repo(redirected)
+    monkeypatch.setenv("GIT_DIR", str(redirected / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(redirected))
+
+    assert cli._resolve_git_root(repo) == repo.resolve()
+
+
 def test_compare_cli_rejects_report_inside_checkout(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -173,42 +219,38 @@ def test_compare_cli_rejects_report_inside_common_git_directory(
     assert not report.exists()
 
 
-def test_report_write_aborts_if_parent_identity_changes(
+def test_report_write_stays_anchored_after_parent_path_is_replaced(
     tmp_path: Path, monkeypatch
 ) -> None:
+    if os.name == "nt":
+        pytest.skip("POSIX directory handles are platform-specific")
     repo = tmp_path / "repo"
     _git_repo(repo)
     report = tmp_path / "out" / "report.md"
     report.parent.mkdir()
-    original_stat = Path.stat
+    moved = tmp_path / "moved-report-parent"
+    original_open = cli._open_posix_directory_chain
 
-    def changing_stat(path: Path, *, follow_symlinks: bool = True):
-        result = original_stat(path, follow_symlinks=follow_symlinks)
-        if path == report.parent and any(path.iterdir()):
+    def replace_after_open(parent: Path) -> int:
+        parent_fd = original_open(parent)
+        parent.rename(moved)
+        parent.mkdir()
+        return parent_fd
 
-            class ChangedStat:
-                def __getattr__(self, name: str):
-                    if name == "st_ino":
-                        return result.st_ino + 1
-                    return getattr(result, name)
+    monkeypatch.setattr(cli, "_open_posix_directory_chain", replace_after_open)
 
-            return ChangedStat()
-        return result
-
-    monkeypatch.setattr(Path, "stat", changing_stat)
-
-    with pytest.raises(ValueError, match="directory changed"):
-        cli._write_local_report_atomic(
-            repo=repo,
-            raw_report=str(report),
-            content="report",
-            base_dir=repo,
-            protected_paths=(),
-            forbid_inside_repo=True,
-        )
+    cli._write_local_report_atomic(
+        repo=repo,
+        raw_report=str(report),
+        content="report",
+        base_dir=repo,
+        protected_paths=(),
+        forbid_inside_repo=True,
+    )
 
     assert not report.exists()
-    assert not tuple(report.parent.glob(".specoracle-report-*.tmp"))
+    assert (moved / report.name).read_text(encoding="utf-8") == "report"
+    assert not tuple(moved.glob(".specoracle-report-*.tmp"))
 
 
 def test_compare_cli_does_not_overwrite_oversized_harness_with_error_report(
@@ -273,7 +315,7 @@ def test_compare_cli_rejects_harness_inside_checkout_before_reading(
 
     assert code == 2
     assert harness.read_text(encoding="utf-8") == "pass\n"
-    assert not report.exists()
+    assert "INCOMPLETE" in report.read_text(encoding="utf-8")
 
 
 def test_compare_cli_passes_unresolved_harness_path_to_compare_revisions(

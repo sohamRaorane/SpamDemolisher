@@ -457,7 +457,22 @@ try:
         if type(value) is Decimal:
             if not value.is_finite():
                 raise ValueError('non-finite number')
-            return str(value)
+            parts = value.as_tuple()
+            if not value:
+                return '-0.0' if parts.sign else '0.0'
+            digits = list(parts.digits)
+            exponent = int(parts.exponent)
+            while len(digits) > 1 and digits[-1] == 0:
+                digits.pop()
+                exponent += 1
+            coefficient = ''.join(str(digit) for digit in digits)
+            sign = '-' if parts.sign else ''
+            if exponent >= 0:
+                return sign + coefficient + ('0' * exponent) + '.0'
+            point = len(coefficient) + exponent
+            if point > 0:
+                return sign + coefficient[:point] + '.' + coefficient[point:]
+            return sign + '0.' + ('0' * -point) + coefficient
         if type(value) is list:
             return '[' + ','.join(dumps_json(item) for item in value) + ']'
         if type(value) is dict:

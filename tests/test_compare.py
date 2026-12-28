@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import ast
 import json
 import subprocess
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -527,6 +529,50 @@ def test_parse_output_preserves_exact_decimals_and_rejects_non_finite() -> None:
     for bad_token in ("NaN", "Infinity", "-Infinity", "1e20000", "1" * 1025):
         with pytest.raises(module.CompareError, match="valid JSON"):
             module._parse_output(payload_for(bad_token))
+
+
+def test_runner_decimal_round_trip_preserves_decimal_type() -> None:
+    source = module._runner_source("__specoracle__/harness.py", 1, ("pkg",), ())
+    tree = ast.parse(source)
+    serializer = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "dumps_json"
+    )
+    namespace: dict[str, object] = {"Decimal": Decimal, "json": json}
+    exec(
+        compile(ast.Module(body=[serializer], type_ignores=[]), "<runner>", "exec"),
+        namespace,
+    )
+    dumps_json = namespace["dumps_json"]
+    assert callable(dumps_json)
+
+    def records_for(value: object) -> dict[str, dict[str, object]]:
+        payload = {
+            "schema_version": 1,
+            "cases": [
+                {
+                    "case_id": "number",
+                    "input": {},
+                    "result": value,
+                    "exception_type": None,
+                    "visible_state": None,
+                }
+            ],
+            "executed_changed_bits": "",
+            "import_origins": [],
+        }
+        wire = dumps_json(payload)
+        assert isinstance(wire, str)
+        return module._parse_output(wire)[0]
+
+    decimal_one = records_for(Decimal("1e0"))
+    decimal_two = records_for(Decimal("1.00"))
+    integer = records_for(1)
+    assert module._canonical_records(decimal_one) == module._canonical_records(
+        decimal_two
+    )
+    assert module._canonical_records(decimal_one) != module._canonical_records(integer)
 
 
 def test_git_disables_replacement_refs(monkeypatch: pytest.MonkeyPatch) -> None:

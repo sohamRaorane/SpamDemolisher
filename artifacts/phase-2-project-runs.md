@@ -39,18 +39,21 @@ The pinned commits are `e347fb5e93b91f7cf63a575f595f33db8d90fe20` (base) and
 `2710ee095137b83f1c81cd9d25d1b05e8f14f479` (head), with Python 3.12.3 and
 `chardet==5.2.0` as stated in
 [`httpx-4002-independent-evidence.md`](httpx-4002-independent-evidence.md).
-The base commit has no Dockerfile or fully pinned dependency lock. Its
-`requirements.txt` explicitly leaves package dependencies unpinned. Therefore
-there is no approved reproducible image to run here, and this implementation
-did not run either HTTPX test suite in Docker. Image preparation, import-origin
-verification inside the container, and matching the reported 874/914 counts
-remain acceptance blockers. No results from the independent host run are
-relabelled as SpecOracle results.
+Both source commits were fetched read-only for inspection. Their `pyproject.toml`
+and `requirements.txt` are unchanged, and neither tree contains a Dockerfile or
+dependency lock. `requirements.txt` explicitly says package dependencies are
+not pinned; the direct project dependencies in `pyproject.toml` also include
+ranges. There is no approved reproducible image to run here, so neither HTTPX
+test suite was run in Docker. Image preparation, import-origin verification
+inside the container, and matching the reported 874/914 counts remain
+acceptance blockers. No results from the independent host run are relabelled as
+SpecOracle results.
 
 ## Verification
 
 - `$env:PYTHONPATH='src'; python -B -m pytest -q -p no:cacheprovider tests/test_project_runs.py` —
-  exit 0, 11 passed after independent-review fixes.
+  exit 0, 15 passed after independent-review fixes, including timeout, output
+  truncation, cleanup failure, and missing-exit-status classifications.
 - `python -m ruff check src/specoracle/verify/project_runs.py src/specoracle/verify/__init__.py tests/test_project_runs.py`
   — exit 0.
 - `python -m mypy src/specoracle/verify/project_runs.py` — exit 0.
@@ -62,4 +65,4 @@ relabelled as SpecOracle results.
 - `docker compose ps` — exit 1 because this worktree has no Compose file; this
   is not a project test result.
 
-No commit, push, merge, or milestone pass update was performed.
+Implementation and review fixes are committed locally on `phase/2-reproducible-project-runs`. No push, merge, or milestone pass update was performed.

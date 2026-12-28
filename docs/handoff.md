@@ -134,3 +134,13 @@ The HTTPX #4002 host run is independent evidence only and remains unsupported by
 SpecOracle; see `../artifacts/httpx-4002-independent-evidence.md`. No product
 code or milestone flags changed. The separate original feature worktree remains
 untouched. Phase 1 must use its own branch after Phase 0 review and closeout.
+
+## Real-PR readiness Phase 1 closeout
+
+Phase 1 is complete on its separate branch `phase/1-honest-verdicts` at commit `4cdbfb101cf20571b9dbf5bb35be45f2f68f21c8`. Its latest full suite exited 0 with 843 passed and 2 POSIX-only skips in 508.43 seconds. Ruff check and format, mypy, compileall, and diff check passed. The independent GPT-6-Luna review found no actionable P1/P2 findings. No push or merge was made.
+
+## Real-PR readiness Phase 2 status
+
+Phase 2 implementation is on its separate branch `phase/2-reproducible-project-runs`, based on `3ca135aa91c4566ede42efe32eb492154084d983`. It stages committed project snapshots and routes their test command through the existing restricted Docker sandbox. Its focused suite passed 15 tests; touched-file Ruff, mypy, compileall, and diff check passed. Independent reviews found no remaining P1/P2 issues in path safety, trust-boundary/provenance, or status classification. The review fixes and evidence are recorded in `artifacts/phase-2-project-runs.md`.
+
+Phase 2's HTTPX #4002 acceptance gate remains open. The pinned base/head source was fetched read-only and inspected; both revisions have unchanged `pyproject.toml` and `requirements.txt`, no Dockerfile or dependency lock, and explicitly unpinned package dependencies. No HTTPX test suite was run in Docker and the owner-reported host results remain independent evidence only. A reviewer-approved fully pinned dependency lock and Docker build recipe are needed before base/head/cross runs, import-origin verification, the planted-defect check, and reported-count comparison. Adding this dependency setup requires separate user approval under `AGENTS.md`.

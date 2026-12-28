@@ -330,3 +330,56 @@ def test_project_run_maps_sandbox_setup_error_to_incomplete(
     assert result.status == "INCOMPLETE"
     assert result.reason == "sandbox setup or execution failed: docker unavailable"
     assert result.image_digest == "sha256:" + "e" * 64
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"timed_out": True}, "project test command timed out"),
+        ({"stdout_truncated": True}, "project test output was truncated"),
+        ({"stderr_truncated": True}, "project test output was truncated"),
+        ({"cleanup_error": "container cleanup failed"}, "sandbox cleanup failed"),
+    ],
+)
+def test_project_run_incomplete_for_missing_execution_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    changes: dict[str, object],
+    reason: str,
+) -> None:
+    revision = _repo(
+        tmp_path / "repo",
+        {
+            "requirements.lock": "pytest==8.0\n",
+            "tests/test_core.py": "def test_ok(): pass\n",
+        },
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "f" * 64
+    )
+    result_data: dict[str, object] = {
+        "exit_code": 0,
+        "timed_out": False,
+        "stdout": "",
+        "stderr": "",
+        "duration_seconds": 0.1,
+        "container_name": "test",
+        "cleanup_error": None,
+        "stdout_truncated": False,
+        "stderr_truncated": False,
+    }
+    result_data.update(changes)
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda *args, **kwargs: SimpleNamespace(**result_data),
+    )
+    result = run_project_tests(
+        tmp_path / "repo",
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        lockfile="requirements.lock",
+        image_lock_digest=_lock_digest("pytest==8.0\n"),
+    )
+    assert result.status == "INCOMPLETE"
+    assert result.reason == reason

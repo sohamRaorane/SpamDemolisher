@@ -21,6 +21,8 @@ Implement bounded two-runs-per-side harness execution, structured record validat
 - Use exact committed snapshots and the existing restricted sandbox.
 - Bound case count, input/output bytes, duration, and record fields.
 - Reject malformed records and duplicate IDs. Do not claim equivalence.
+- Export `compare_revisions(repo, base, head, harness, image, seed, limits, expected_imports=())` and a typed result with `status`, resolved base/head SHAs, image/harness digests, seed, per-side repeat results, stable differences, unexecuted changed head lines, and an incomplete reason.
+- Keep the public protocol from the spec: one stdout JSON object with `schema_version: 1` and bounded `cases`, each containing exactly `case_id`, `input`, `result`, `exception_type`, and `visible_state`.
 
 ## Acceptance criteria
 

@@ -26,7 +26,7 @@ _MAX_TRACKED_CHANGED_LINES = 100_000
 _MAX_NUMBER_CHARS = 1024
 _MAX_DECIMAL_DIGITS = 1000
 _MAX_DECIMAL_EXPONENT = 10_000
-_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 class CompareError(ValueError):
@@ -423,62 +423,78 @@ print(dumps_json(harness_payload))
 
 def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], ...]:
     found: set[tuple[str, int]] = set()
-    entries = _git(
+    raw_paths = _git(
         repo,
-        "--literal-pathspecs",
         "diff",
-        "--diff-algorithm=myers",
-        "--no-indent-heuristic",
         "--no-ext-diff",
         "--no-textconv",
-        "--numstat",
+        "--name-only",
         "-z",
         "--no-renames",
         base,
         head,
         "--",
+        ":(glob)**/*.py",
     ).split(b"\0")
-    for entry in entries:
-        if not entry:
+    changed_paths: set[str] = set()
+    for raw_path in raw_paths:
+        if not raw_path:
             continue
-        added, _deleted, raw_path = entry.split(b"\t", 2)
         try:
             path = raw_path.decode("utf-8", errors="strict")
         except UnicodeError as exc:
             raise CompareError("Git diff path is not valid UTF-8") from exc
-        if not path.endswith(".py"):
+        if "\n" in path or "\r" in path:
+            raise CompareError("changed Python path contains a line separator")
+        changed_paths.add(path)
+    if not changed_paths:
+        return ()
+
+    text = _git(
+        repo,
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--no-prefix",
+        "--diff-algorithm=myers",
+        "--no-indent-heuristic",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--unified=0",
+        "--inter-hunk-context=0",
+        "--text",
+        "--no-color",
+        "--no-renames",
+        base,
+        head,
+        "--",
+        ":(glob)**/*.py",
+    ).decode("utf-8", errors="strict")
+    active_path: str | None = None
+    hunk_remaining = 0
+    for line in text.split("\n"):
+        if hunk_remaining == 0 and line.startswith("+++ "):
+            new_path = line[4:]
+            active_path = None if new_path == "/dev/null" else new_path
+            if active_path is not None and active_path not in changed_paths:
+                raise CompareError("Git diff path does not match changed-path evidence")
             continue
-        text = _git(
-            repo,
-            "--literal-pathspecs",
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "--diff-algorithm=myers",
-            "--no-indent-heuristic",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--unified=0",
-            "--inter-hunk-context=0",
-            "--text",
-            "--no-color",
-            "--no-renames",
-            base,
-            head,
-            "--",
-            path,
-        ).decode("utf-8", errors="strict")
-        for line in text.split("\n"):
-            match = _HUNK_RE.match(line)
-            if match:
-                start = int(match.group(1))
-                count = int(match.group(2) or "1")
+        match = _HUNK_RE.match(line)
+        if match:
+            old_count = int(match.group(1) or "1")
+            start = int(match.group(2))
+            count = int(match.group(3) or "1")
+            if active_path is not None:
                 for number in range(start, start + count):
-                    found.add((path, number))
+                    found.add((active_path, number))
                     if len(found) > _MAX_TRACKED_CHANGED_LINES:
                         raise CompareError(
                             "changed-line evidence exceeds the bounded 100000-line limit"
                         )
+            hunk_remaining = old_count + count
+            continue
+        if hunk_remaining and line.startswith(("+", "-", " ")):
+            hunk_remaining -= 1
     head_files = _tree(repo, head)
     checked_paths: set[str] = set()
     for changed_path, changed_line in found:

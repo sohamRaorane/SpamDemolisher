@@ -301,13 +301,65 @@ def test_changed_lines_support_unicode_spaces_and_tabs_in_paths(
     def fake_git(_repo: Path, *args: str) -> bytes:
         nonlocal calls
         calls += 1
-        if "--numstat" in args:
-            return b"1\t0\tcaf\xc3\xa9 name\t.py\0"
-        return b"diff --git a/file b/file\n@@ -0,0 +1 @@\n+value = 3\n"
+        if "--name-only" in args:
+            return path.encode("utf-8") + b"\0"
+        return (
+            b"diff --git a/file b/file\n+++ "
+            + path.encode("utf-8")
+            + b"\n@@ -0,0 +1 @@\n+value = 3\n"
+        )
 
     monkeypatch.setattr(module, "_git", fake_git)
     monkeypatch.setattr(module, "_tree", lambda *_: {path: b"value = 3\n"})
     assert module._changed_lines(tmp_path, "base", "head") == ((path, 1),)
+
+
+def test_changed_lines_maps_python_file_to_directory_transition(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    base = _commit(repo, "pkg.py", "value = 1\n")
+    (repo / "pkg.py").unlink()
+    (repo / "pkg.py").mkdir()
+    (repo / "pkg.py" / "child.py").write_text("value = 2\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "replace file with directory",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    head = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+    assert module._changed_lines(repo, base, head) == (("pkg.py/child.py", 1),)
+
+
+def test_changed_lines_does_not_read_added_source_as_a_file_header(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    monkeypatch.setattr(
+        module,
+        "_git",
+        lambda _repo, *args: b"pkg.py\0"
+        if "--name-only" in args
+        else b"+++ pkg.py\n@@ -1 +1 @@\n-old\n+++ source text\n",
+    )
+    monkeypatch.setattr(module, "_tree", lambda *_: {"pkg.py": b"+++ source text\n"})
+
+    assert module._changed_lines(repo, "base", "head") == (("pkg.py", 1),)
 
 
 def test_changed_lines_ignores_git_diff_opts_context_override(
@@ -325,9 +377,9 @@ def test_changed_lines_rejects_evidence_outside_head_snapshot(
     monkeypatch.setattr(
         module,
         "_git",
-        lambda _repo, *args: b"1\t0\tmissing.py\0"
-        if "--numstat" in args
-        else b"@@ -0,0 +1 @@\n+value = 1\n",
+        lambda _repo, *args: b"missing.py\0"
+        if "--name-only" in args
+        else b"+++ missing.py\n@@ -0,0 +1 @@\n+value = 1\n",
     )
     monkeypatch.setattr(module, "_tree", lambda *_: {})
 
@@ -348,9 +400,9 @@ def test_changed_lines_accepts_crlf_and_lf_and_rejects_bare_cr(
     monkeypatch.setattr(
         module,
         "_git",
-        lambda _repo, *args: b"2\t0\tlines.py\0"
-        if "--numstat" in args
-        else b"@@ -0,0 +1,2 @@\n+a = 1\n+b = 2\n",
+        lambda _repo, *args: b"lines.py\0"
+        if "--name-only" in args
+        else b"+++ lines.py\n@@ -0,0 +1,2 @@\n+a = 1\n+b = 2\n",
     )
     monkeypatch.setattr(module, "_tree", lambda *_: {"lines.py": b"a = 1\r\nb = 2\n"})
     assert module._changed_lines(tmp_path, "base", "head") == (

@@ -189,7 +189,7 @@ def observe(case: dict[str, Any], *, httpx_module: Any | None = None) -> dict[st
                 request_attached = False
         return {
             "case_id": case["case_id"],
-            "input": {key: case[key] for key in case if key not in {"case_id", "action"}},
+            "input": {key: case[key] for key in case if key != "case_id"},
             "result": {"value": None, "encoding": None, "content_type": headers.get("content-type")},
             "exception_type": type(exc).__name__,
             "visible_state": {
@@ -257,7 +257,7 @@ def observe(case: dict[str, Any], *, httpx_module: Any | None = None) -> dict[st
                 request_attached = False
     return {
         "case_id": case["case_id"],
-        "input": {key: case[key] for key in case if key not in {"case_id", "action"}},
+        "input": {key: case[key] for key in case if key != "case_id"},
         "result": {
             "value": value,
             "encoding": response.encoding,

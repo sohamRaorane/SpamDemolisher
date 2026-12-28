@@ -122,6 +122,7 @@ def test_case_definitions_and_protocol_shape_are_bounded() -> None:
             "visible_state",
         }
         assert isinstance(case["case_id"], str)
+        assert isinstance(case["input"]["action"], str)
         assert case["exception_type"] is None or isinstance(case["exception_type"], str)
     assert len(json.dumps(result).encode()) <= harness.MAX_OUTPUT_BYTES
 

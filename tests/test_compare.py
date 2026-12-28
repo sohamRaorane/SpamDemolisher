@@ -190,6 +190,39 @@ def test_compare_revisions_returns_incomplete_for_nondeterminism(
 
     assert result.status == "INCOMPLETE"
     assert result.incomplete_reason == "harness results were nondeterministic"
+
+
+@pytest.mark.parametrize("missing_side", ["base", "head"])
+def test_compare_revisions_returns_incomplete_when_case_ids_differ(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_side: str
+) -> None:
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setattr(module, "_resolve_image_id", lambda *_: "sha256:" + "a" * 64)
+
+    def execute(
+        _repo: Path, revision: str, *_args: object
+    ) -> tuple[module.CompareRun, dict[str, dict[str, object]]]:
+        base_id = "base-only" if missing_side == "head" else "common"
+        head_id = "head-only" if missing_side == "base" else "common"
+        case_id = base_id if revision == base else head_id
+        run = module.CompareRun("PASS", 1, "sha256:" + "b" * 64, (), ())
+        return run, {case_id: _case(1)}
+
+    monkeypatch.setattr(module, "_execute_side", execute)
+    result = module.compare_revisions(
+        repo,
+        base,
+        head,
+        _harness(tmp_path),
+        "trusted:image",
+        7,
+        SandboxLimits(),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert "case IDs differ" in (result.incomplete_reason or "")
+    assert result.case_observations
     assert result.limits == SandboxLimits()
     assert [item[:2] for item in result.run_observations] == [
         ("base", 1),
@@ -346,6 +379,16 @@ def test_changed_lines_maps_python_file_to_directory_transition(tmp_path: Path) 
     assert module._changed_lines(repo, base, head) == (("pkg.py/child.py", 1),)
 
 
+def test_changed_lines_accepts_real_git_path_with_spaces(tmp_path: Path) -> None:
+    repo = tmp_path / "repo with space"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    base = _commit(repo, "pkg/module name.py", "value = 1\n")
+    head = _commit(repo, "pkg/module name.py", "value = 2\n")
+
+    assert module._changed_lines(repo, base, head) == (("pkg/module name.py", 1),)
+
+
 def test_changed_lines_does_not_read_added_source_as_a_file_header(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -469,6 +512,12 @@ def test_parse_output_preserves_exact_decimals_and_rejects_non_finite() -> None:
         integer
     )
 
+    for token in ("1e0", "1.0e0", "120", "1.2e2", "0.000", "-0.0"):
+        records, _, _ = module._parse_output(payload_for(token))
+        canonical = module._canonical_records(records)["num/precision"]
+        json.loads(canonical, parse_float=module._parse_decimal)
+        assert canonical
+
     source = module._runner_source("__specoracle__/harness.py", 1, ("pkg",), ())
     assert "parse_float=parse_decimal" in source
     assert "parse_int=parse_integer" in source
@@ -491,6 +540,16 @@ def test_git_disables_replacement_refs(monkeypatch: pytest.MonkeyPatch) -> None:
     module._git(Path.cwd(), "rev-parse", "HEAD")
 
     assert observed["env"]["GIT_NO_REPLACE_OBJECTS"] == "1"
+    assert "GIT_LITERAL_PATHSPECS" not in observed["env"]
+
+
+def test_changed_lines_ignores_inherited_literal_pathspecs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setenv("GIT_LITERAL_PATHSPECS", "1")
+
+    assert module._changed_lines(repo, base, head) == (("pkg.py", 2),)
 
 
 def test_compare_revisions_detects_distinct_decimal_numbers_as_different(

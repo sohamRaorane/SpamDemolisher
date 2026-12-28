@@ -14,7 +14,7 @@ from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Any, Sequence
 
-from .project_runs import ProjectRunError, _revision, _tree, _validate_snapshot_paths
+from .project_runs import ProjectRunError, _validate_snapshot_paths
 from .sandbox import SandboxError, SandboxLimits, _resolve_image_id, run_sandbox
 
 _CASE_FIELDS = {"case_id", "input", "result", "exception_type", "visible_state"}
@@ -87,7 +87,26 @@ class CompareResult:
 
 def _git(repo: Path, *args: str) -> bytes:
     environment = os.environ.copy()
-    environment.pop("GIT_DIFF_OPTS", None)
+    for key in tuple(environment):
+        if key.startswith("GIT_GLOB_PATHSPECS") or key.startswith(
+            "GIT_NOGLOB_PATHSPECS"
+        ):
+            environment.pop(key, None)
+    for key in (
+        "GIT_DIFF_OPTS",
+        "GIT_LITERAL_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_PREFIX",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_GRAFT_FILE",
+        "GIT_REPLACE_REF_BASE",
+    ):
+        environment.pop(key, None)
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     try:
         result = subprocess.run(
@@ -104,6 +123,44 @@ def _git(repo: Path, *args: str) -> bytes:
             f"git {args[0]} failed: {result.stderr.decode(errors='replace').strip()}"
         )
     return result.stdout
+
+
+def _revision(repo: Path, revision: str) -> str:
+    if not revision or revision.startswith("-"):
+        raise CompareError("revision must identify a committed Git tree")
+    return (
+        _git(repo, "rev-parse", "--verify", f"{revision}^{{commit}}")
+        .decode("ascii", errors="strict")
+        .strip()
+    )
+
+
+def _tree(repo: Path, revision: str) -> dict[str, bytes]:
+    entries = _git(repo, "ls-tree", "-rz", "--full-tree", revision).split(b"\0")
+    files: dict[str, bytes] = {}
+    for entry in entries:
+        if not entry:
+            continue
+        try:
+            metadata, raw_path = entry.split(b"\t", 1)
+            mode, kind, blob = metadata.decode("ascii").split()
+            path = raw_path.decode("utf-8", errors="surrogateescape")
+        except (UnicodeError, ValueError) as exc:
+            raise CompareError("Git tree output is malformed") from exc
+        if kind == "commit":
+            raise CompareError("submodules are unsupported in project snapshots")
+        if kind != "blob":
+            continue
+        if mode == "120000":
+            raise CompareError(f"symlink is unsupported in project snapshot: {path}")
+        if mode not in {"100644", "100755"}:
+            raise CompareError(f"unsupported Git file mode for {path}")
+        files[path] = _git(repo, "cat-file", "blob", blob)
+    try:
+        _validate_snapshot_paths(tuple(files))
+    except ProjectRunError as exc:
+        raise CompareError(str(exc)) from exc
+    return files
 
 
 def _parse_decimal(raw: str) -> Decimal:
@@ -139,22 +196,21 @@ def _dumps_json(value: Any, *, sort_keys: bool = True) -> str:
         if not value.is_finite():
             raise ValueError("non-finite number")
         parts = value.as_tuple()
-        exponent = int(parts.exponent)
-        if exponent >= 0:
-            return f"{value}e"
         if not value:
-            return "-0" if parts.sign else "0"
+            return "-0.0" if parts.sign else "0.0"
         digits = list(parts.digits)
+        exponent = int(parts.exponent)
         while len(digits) > 1 and digits[-1] == 0:
             digits.pop()
-        normalized = Decimal(
-            (
-                parts.sign,
-                tuple(digits),
-                exponent + len(parts.digits) - len(digits),
-            )
-        )
-        return format(normalized, "f")
+            exponent += 1
+        coefficient = "".join(str(digit) for digit in digits)
+        sign = "-" if parts.sign else ""
+        if exponent >= 0:
+            return f"{sign}{coefficient}{'0' * exponent}.0"
+        point = len(coefficient) + exponent
+        if point > 0:
+            return f"{sign}{coefficient[:point]}.{coefficient[point:]}"
+        return f"{sign}0.{('0' * -point)}{coefficient}"
     if type(value) is float:
         if not (value == value and abs(value) != float("inf")):
             raise ValueError("non-finite number")
@@ -474,7 +530,7 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
     hunk_remaining = 0
     for line in text.split("\n"):
         if hunk_remaining == 0 and line.startswith("+++ "):
-            new_path = line[4:]
+            new_path = line[4:].removesuffix("\t")
             active_path = None if new_path == "/dev/null" else new_path
             if active_path is not None and active_path not in changed_paths:
                 raise CompareError("Git diff path does not match changed-path evidence")
@@ -496,20 +552,20 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
         if hunk_remaining and line.startswith(("+", "-", " ")):
             hunk_remaining -= 1
     head_files = _tree(repo, head)
-    checked_paths: set[str] = set()
+    line_counts: dict[str, int] = {}
     for changed_path, changed_line in found:
         content = head_files.get(changed_path)
         if content is None:
             raise CompareError("changed-line evidence does not match the head snapshot")
-        if changed_path not in checked_paths:
+        if changed_path not in line_counts:
             if b"\r" in content.replace(b"\r\n", b""):
                 raise CompareError(
                     "changed-line mapping is ambiguous due to bare CR line endings"
                 )
-            checked_paths.add(changed_path)
-        lf_lines = content.count(b"\n") + (
-            0 if not content or content.endswith(b"\n") else 1
-        )
+            line_counts[changed_path] = content.count(b"\n") + (
+                0 if not content or content.endswith(b"\n") else 1
+            )
+        lf_lines = line_counts[changed_path]
         if changed_line < 1 or changed_line > lf_lines:
             raise CompareError("changed-line evidence does not match the head snapshot")
     return tuple(sorted(found))
@@ -758,6 +814,39 @@ def compare_revisions(
             (),
             (),
             "harness results were nondeterministic",
+            limits=limits,
+            run_observations=tuple(run_observations),
+        )
+    base_ids = set(base_records[0])
+    head_ids = set(head_records[0])
+    missing_on_base = sorted(head_ids - base_ids)
+    missing_on_head = sorted(base_ids - head_ids)
+    if missing_on_base or missing_on_head:
+        details = []
+        if missing_on_base:
+            details.append("missing on base: " + ", ".join(missing_on_base))
+        if missing_on_head:
+            details.append("missing on head: " + ", ".join(missing_on_head))
+        return CompareResult(
+            "INCOMPLETE",
+            base_sha,
+            head_sha,
+            image_digest,
+            harness_digest,
+            seed,
+            tuple(base_runs_list),
+            tuple(head_runs_list),
+            (),
+            (),
+            "case IDs differ between revisions (" + "; ".join(details) + ")",
+            case_observations=tuple(
+                (
+                    case_id,
+                    base_records[0].get(case_id),
+                    head_records[0].get(case_id),
+                )
+                for case_id in sorted(base_ids | head_ids)
+            ),
             limits=limits,
             run_observations=tuple(run_observations),
         )

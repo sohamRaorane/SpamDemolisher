@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import subprocess
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from specoracle.verify.project_runs import ProjectRunError, run_project_tests
+
+
+def _lock_digest(content: str) -> str:
+    return f"sha256:{sha256(content.encode()).hexdigest()}"
 
 
 def _repo(path: Path, files: dict[str, str]) -> str:
@@ -96,6 +101,7 @@ def test_project_snapshot_carries_package_context_and_rejects_dependency_drift(
         command=("python", "-m", "pytest", "-q"),
         trusted_revision=trusted,
         lockfile="requirements.lock",
+        image_lock_digest=_lock_digest("pytest==8.0\n"),
     )
     assert result.status == "INCOMPLETE"
     assert result.reason == "dependency lock changed; reviewer approval required"
@@ -146,6 +152,7 @@ def test_project_run_passes_complete_committed_tree_to_restricted_sandbox(
         command=("python", "-m", "pytest", "-q"),
         trusted_revision=revision,
         lockfile="requirements.lock",
+        image_lock_digest=_lock_digest("pytest==8.0\n"),
     )
     assert result.status == "PASS"
     assert result.revision == revision
@@ -198,4 +205,128 @@ def test_project_snapshot_rejects_submodules_and_symlinks(tmp_path: Path) -> Non
             command=("python", "-m", "pytest"),
             trusted_revision=revision,
             lockfile="requirements.lock",
+            image_lock_digest=_lock_digest("pytest==8.0\n"),
         )
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ("CON",),
+        ("requirements.txt:stream",),
+        ("../outside.py",),
+        ("Package/a.py", "package/b.py"),
+        ("README", "readme/child.txt"),
+    ],
+)
+def test_project_snapshot_rejects_windows_unsafe_or_ambiguous_paths(
+    paths: tuple[str, ...],
+) -> None:
+    from specoracle.verify.project_runs import _validate_snapshot_paths
+
+    with pytest.raises(ProjectRunError):
+        _validate_snapshot_paths(paths)
+
+
+def test_project_run_records_trusted_revision_and_lock_image_attestation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    revision = _repo(
+        tmp_path / "repo",
+        {"requirements.lock": "pytest==8.0\n", "tests/test_core.py": "def test_ok(): pass\n"},
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "c" * 64
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda *args, **kwargs: SimpleNamespace(
+            exit_code=0,
+            timed_out=False,
+            stdout="",
+            stderr="",
+            duration_seconds=0.1,
+            container_name="test",
+            cleanup_error=None,
+            stdout_truncated=False,
+            stderr_truncated=False,
+        ),
+    )
+    result = run_project_tests(
+        tmp_path / "repo",
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        lockfile="requirements.lock",
+        image_lock_digest=_lock_digest("pytest==8.0\n"),
+    )
+    assert result.trusted_revision == revision
+    assert result.lockfile_digest == _lock_digest("pytest==8.0\n")
+    assert result.python_version == "3.12"
+    assert result.python_version_verified is False
+
+
+def test_project_run_without_exit_status_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    revision = _repo(
+        tmp_path / "repo",
+        {"requirements.lock": "pytest==8.0\n", "tests/test_core.py": "def test_ok(): pass\n"},
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "d" * 64
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda *args, **kwargs: SimpleNamespace(
+            exit_code=None,
+            timed_out=False,
+            stdout="",
+            stderr="",
+            duration_seconds=0.1,
+            container_name="test",
+            cleanup_error=None,
+            stdout_truncated=False,
+            stderr_truncated=False,
+        ),
+    )
+    result = run_project_tests(
+        tmp_path / "repo",
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        lockfile="requirements.lock",
+        image_lock_digest=_lock_digest("pytest==8.0\n"),
+    )
+    assert result.status == "INCOMPLETE"
+    assert result.reason == "sandbox returned no test exit status"
+
+
+def test_project_run_maps_sandbox_setup_error_to_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.verify.sandbox import SandboxError
+
+    revision = _repo(
+        tmp_path / "repo",
+        {"requirements.lock": "pytest==8.0\n", "tests/test_core.py": "def test_ok(): pass\n"},
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "e" * 64
+    )
+
+    def unavailable(*args, **kwargs):
+        raise SandboxError("docker unavailable")
+
+    monkeypatch.setattr("specoracle.verify.project_runs.run_sandbox", unavailable)
+    result = run_project_tests(
+        tmp_path / "repo",
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        lockfile="requirements.lock",
+        image_lock_digest=_lock_digest("pytest==8.0\n"),
+    )
+    assert result.status == "INCOMPLETE"
+    assert result.reason == "sandbox setup or execution failed: docker unavailable"
+    assert result.image_digest == "sha256:" + "e" * 64

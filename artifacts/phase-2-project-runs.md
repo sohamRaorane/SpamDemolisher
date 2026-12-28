@@ -12,12 +12,23 @@ behavior. It does not claim Phase 2 accepted.
   snapshot.
 - Compares a named dependency file against a trusted base revision and returns
   `INCOMPLETE` if it is missing or changed.
+- Requires the caller to identify an independently approved ancestor revision
+  and attest that the reviewer-prepared image was built from that lockfile's
+  SHA-256 digest. Both the trusted revision and lock digest are retained in
+  run metadata. The attestation is an explicit caller trust boundary; this
+  runner does not inspect image build provenance.
+- Validates snapshot paths against Windows-safe sandbox rules and rejects
+  case-folded aliases, directory spelling conflicts, and file/directory
+  collisions before writing the snapshot.
 - Runs the supplied project command through the existing restricted Docker
   sandbox, pinned to the locally resolved immutable image ID.
 - Returns `INCOMPLETE` for timeout, output truncation, or cleanup failure; a
   nonzero project test exit is `FAIL`.
-- Carries revision, image reference and digest, Python version, command,
-  dependency file, resource limits, status, and sandbox result as run metadata.
+- Carries revision, image reference and digest, dependency lock digest,
+  trusted revision, Python version, command, resource limits, status, and
+  sandbox result as run metadata. Python version is recorded as requested and
+  marked unverified; interpreter verification remains open.
+- Maps Docker setup/execution errors and missing exit statuses to `INCOMPLETE`.
 
 The runner assumes a reviewer-prepared image already contains the project's
 test dependencies. It does not build that image or install dependencies.
@@ -38,8 +49,8 @@ relabelled as SpecOracle results.
 
 ## Verification
 
-- `$env:PYTHONPATH='src'; python -m pytest -q tests/test_project_runs.py` —
-  exit 0, 3 passed.
+- `$env:PYTHONPATH='src'; python -B -m pytest -q -p no:cacheprovider tests/test_project_runs.py` —
+  exit 0, 11 passed after independent-review fixes.
 - `python -m ruff check src/specoracle/verify/project_runs.py src/specoracle/verify/__init__.py tests/test_project_runs.py`
   — exit 0.
 - `python -m mypy src/specoracle/verify/project_runs.py` — exit 0.

@@ -21,6 +21,13 @@ from .sandbox import (
     run_sandbox,
 )
 from .project_runs import ProjectRun, ProjectRunError, run_project_tests
+from .compare import (
+    BehaviorDifference,
+    CompareError,
+    CompareResult,
+    CompareRun,
+    compare_revisions,
+)
 
 __all__ = [
     "DEFAULT_IMAGE",
@@ -33,6 +40,11 @@ __all__ = [
     "SandboxResult",
     "ProjectRun",
     "ProjectRunError",
+    "BehaviorDifference",
+    "CompareError",
+    "CompareResult",
+    "CompareRun",
+    "compare_revisions",
     "run_project_tests",
     "SqlitePlan",
     "WsgiPlan",

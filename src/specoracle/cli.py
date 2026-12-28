@@ -38,7 +38,13 @@ from .generate.plan import (
 from .generate.provider import ProviderError
 from .harness.coordinator import StageResult, VerificationResult, run_verification
 from .harness.limits import ReviewBudget
-from .report import CheckResult, render_adapter_markdown, render_markdown
+from .report import (
+    CheckResult,
+    render_adapter_markdown,
+    render_compare_error,
+    render_compare_markdown,
+    render_markdown,
+)
 from .requirements import (
     ChangedCallable,
     RequirementCoverage,
@@ -57,6 +63,7 @@ from .verify.adapter_result import (
 )
 from .verify.api_adapter import run_wsgi_plan
 from .verify.database_adapter import run_sqlite_plan
+from .verify.compare import compare_revisions
 from .verify.mutation_runner import MutationReport, evaluate_mutants
 from .verify.sandbox import (
     DEFAULT_IMAGE,
@@ -1433,6 +1440,86 @@ def _run_adapter_check(args: argparse.Namespace) -> int:
     return 1
 
 
+def _run_compare(args: argparse.Namespace) -> int:
+    """Run the bounded deterministic comparison and always write a report."""
+    cwd = Path.cwd().resolve()
+    report_path: Path | None = None
+    base, head = args.base, args.head
+    protected: tuple[tuple[Path, Path], ...] = ()
+    try:
+        repo = _resolve_git_root(cwd)
+        harness_lexical, harness_path = _reviewer_path_pair(args.harness, base_dir=cwd)
+        repo_lexical = Path(os.path.abspath(repo))
+        repo_real = repo.resolve(strict=True)
+        if harness_lexical.is_relative_to(repo_lexical) or harness_path.is_relative_to(
+            repo_real
+        ):
+            raise ValueError("reviewer harness must be outside the evaluated checkout")
+        protected = ((harness_lexical, harness_path),)
+        report_path = _validate_local_report_path(
+            repo=repo,
+            raw_report=args.report,
+            base_dir=cwd,
+            protected_paths=protected,
+        )
+        if report_path.is_relative_to(repo):
+            report_path = None
+            raise ValueError("comparison report must be outside the evaluated checkout")
+        if not harness_path.is_file() or harness_path.stat().st_size > 64 * 1024:
+            raise ValueError(
+                "reviewer harness must be a regular file no larger than 64 KiB"
+            )
+        limits = SandboxLimits(timeout_seconds=args.timeout)
+        result = compare_revisions(
+            repo,
+            base,
+            head,
+            harness_lexical,
+            args.image,
+            args.seed,
+            limits,
+            tuple(args.expected_import),
+        )
+        report = render_compare_markdown(result)
+        status = result.status
+    except (
+        OSError,
+        UnicodeError,
+        ValueError,
+        subprocess.SubprocessError,
+        SandboxError,
+    ) as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        report = render_compare_error(base=base, head=head, reason=reason)
+        status = "INCOMPLETE"
+    if report_path is None:
+        print(
+            "specoracle compare incomplete: report path could not be validated",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        repo = _resolve_git_root(cwd)
+        _write_local_report_atomic(
+            repo=repo,
+            raw_report=args.report,
+            content=report,
+            base_dir=cwd,
+            protected_paths=protected,
+        )
+    except OSError as exc:
+        print(f"specoracle compare report could not be written: {exc}", file=sys.stderr)
+        return 2
+    if status == "NO DIFFERENCE OBSERVED":
+        print(f"COMPLETE: report written to {report_path}")
+        return 0
+    if status == "DIFFERENT":
+        print(f"BEHAVIOR DIFFERENCE: see {report_path}", file=sys.stderr)
+        return 1
+    print(f"INCOMPLETE: see {report_path}", file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="specoracle")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1448,6 +1535,33 @@ def main(argv: list[str] | None = None) -> int:
     adapter_check.add_argument("--image", default=DEFAULT_IMAGE)
     adapter_check.add_argument("--timeout", type=float, default=30.0)
     adapter_check.add_argument("--report", required=True)
+    compare = subparsers.add_parser(
+        "compare", help="compare bounded behavior across Git revisions"
+    )
+    compare.add_argument("--base", required=True, help="exact base Git revision")
+    compare.add_argument("--head", required=True, help="exact head Git revision")
+    compare.add_argument(
+        "--harness", required=True, help="reviewer-owned Python harness"
+    )
+    compare.add_argument(
+        "--image", required=True, help="prebuilt immutable sandbox image"
+    )
+    compare.add_argument(
+        "--report", required=True, help="report path outside the checkout"
+    )
+    compare.add_argument(
+        "--seed", type=int, default=0, help="deterministic harness seed"
+    )
+    compare.add_argument(
+        "--timeout", type=float, default=60.0, help="per-run timeout in seconds"
+    )
+    compare.add_argument(
+        "--expected-import",
+        action="append",
+        default=[],
+        required=True,
+        help="module that must import from the staged revision",
+    )
     check = subparsers.add_parser("check", help="run the boundary evaluation")
     check.add_argument("--base", required=True, help="base Git ref")
     check.add_argument("--head", required=True, help="head Git ref")
@@ -1493,6 +1607,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "check-adapter":
         return _run_adapter_check(args)
+    if args.command == "compare":
+        return _run_compare(args)
     try:
         mode = _resolve_mode(args)
         # Validate reviewer-owned inputs before probing Docker. Invalid local

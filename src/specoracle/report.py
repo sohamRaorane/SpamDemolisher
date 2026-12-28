@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import html
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,6 +14,7 @@ from .requirements import RequirementEvidence
 from .verify.boundary_witness import BoundaryWitnessResult
 from .verify.mutation_runner import MutationReport
 from .verify.adapter_result import AdapterOutcome, render_adapter_outcome
+from .verify.compare import CompareResult
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,169 @@ def render_adapter_markdown(
         if image_id is not None:
             lines.append(f"- Docker image ID: `{_safe_inline(image_id)}`")
     return "\n".join(lines) + "\n"
+
+
+def render_compare_markdown(result: CompareResult) -> str:
+    """Render repeatable behavior evidence without claiming equivalence."""
+    if type(result) is not CompareResult:
+        raise TypeError("result must be a CompareResult")
+    lines = [
+        "# SpecOracle behavior comparison",
+        "",
+        f"**Status:** {result.status}",
+        f"**Base:** `{_safe_inline(result.base_revision)}`",
+        f"**Head:** `{_safe_inline(result.head_revision)}`",
+        f"**Image ID:** `{_safe_inline(result.image_digest or 'unavailable')}`",
+        f"**Harness SHA-256:** `{_safe_inline(result.harness_digest)}`",
+        f"**Seed:** {result.seed}",
+        "",
+        "## Execution",
+        "",
+    ]
+    for side, runs in (("Base", result.base_runs), ("Head", result.head_runs)):
+        lines.append(f"### {side}")
+        lines.append("")
+        if not runs:
+            lines.append("- No runs completed.")
+        for index, run in enumerate(runs, 1):
+            lines.append(
+                f"- Run {index}: `{run.status}`, {run.case_count} cases, "
+                f"output `{_safe_inline(run.output_digest or 'unavailable')}`"
+            )
+            for name, origin in run.import_origins:
+                lines.append(
+                    f"  - Import `{_safe_inline(name)}` from `{_safe_inline(origin)}`"
+                )
+        lines.append("")
+    if result.incomplete_reason:
+        lines.extend(
+            [
+                "## Incomplete reason",
+                "",
+                "<pre><code>" + html.escape(result.incomplete_reason) + "</code></pre>",
+                "",
+            ]
+        )
+    if result.limits is not None:
+        lines.extend(
+            [
+                "## Effective sandbox limits",
+                "",
+                f"- Timeout: {result.limits.timeout_seconds} seconds",
+                f"- CPUs: {result.limits.cpus}",
+                f"- Memory: `{_safe_inline(result.limits.memory)}`",
+                f"- PIDs: {result.limits.pids}",
+                f"- Temporary filesystem: `{_safe_inline(result.limits.tmpfs_size)}`",
+                "",
+            ]
+        )
+    if result.case_observations:
+        lines.extend(["## Case observations", ""])
+        for case_id, base_observation, head_observation in result.case_observations:
+            base_text = (
+                json.dumps(
+                    base_observation,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                if base_observation is not None
+                else "missing"
+            )
+            head_text = (
+                json.dumps(
+                    head_observation,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                if head_observation is not None
+                else "missing"
+            )
+            lines.append(
+                f"- `{_safe_inline(case_id)}`\n\n  <pre><code>base: {html.escape(base_text)}; head: {html.escape(head_text)}</code></pre>"
+            )
+        lines.append("")
+    if result.run_observations:
+        lines.extend(["## Observations retained from completed runs", ""])
+        for side, run_index, records in result.run_observations:
+            lines.append(f"### {side.title()} run {run_index}")
+            lines.append("")
+            for case_id, observation in sorted(records.items()):
+                encoded = json.dumps(
+                    observation,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                lines.append(
+                    f"- `{_safe_inline(case_id)}`\n\n  <pre><code>{html.escape(encoded)}</code></pre>"
+                )
+            lines.append("")
+    if result.differences:
+        lines.extend(["## Stable case differences", ""])
+        for item in result.differences:
+            base = (
+                json.dumps(
+                    item.base, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+                )
+                if item.base is not None
+                else "missing"
+            )
+            head = (
+                json.dumps(
+                    item.head, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+                )
+                if item.head is not None
+                else "missing"
+            )
+            lines.append(
+                f"- `{_safe_inline(item.case_id)}`\n\n  <pre><code>base: {html.escape(base)}; head: {html.escape(head)}</code></pre>"
+            )
+    elif result.status == "NO DIFFERENCE OBSERVED":
+        lines.extend(
+            ["## Observed result", "", "No difference observed for these inputs only."]
+        )
+    lines.extend(["", "## Changed head lines not exercised", ""])
+    if result.unexecuted_changed_head_lines:
+        lines.extend(
+            f"- `{_safe_inline(path)}:{line}`"
+            for path, line in result.unexecuted_changed_head_lines
+        )
+    else:
+        lines.append("- None recorded.")
+    lines.extend(
+        [
+            "",
+            "## Limitations",
+            "",
+            "- The harness and evaluated project code share a process. Hostile project code could forge observations.",
+            "- A matching result reports no difference for the recorded inputs only; it does not establish behavioral equivalence.",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
+def render_compare_error(*, base: str, head: str, reason: str) -> str:
+    """Render an incomplete report when request validation fails before runs."""
+    return "\n".join(
+        [
+            "# SpecOracle behavior comparison",
+            "",
+            "**Status:** INCOMPLETE",
+            f"**Base requested:** `{_safe_inline(base)}`",
+            f"**Head requested:** `{_safe_inline(head)}`",
+            "",
+            "## Incomplete reason",
+            "",
+            "<pre><code>" + html.escape(reason) + "</code></pre>",
+            "",
+            "## Limitations",
+            "",
+            "- No comparison evidence was produced.",
+            "",
+        ]
+    )
 
 
 def _safe_inline(value: str) -> str:

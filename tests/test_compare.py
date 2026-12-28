@@ -1,0 +1,392 @@
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from specoracle.verify import compare as module
+from specoracle.verify.sandbox import SandboxLimits
+
+
+def _commit(repo: Path, name: str, content: str) -> str:
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", name], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            name,
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+
+def _repo(tmp_path: Path) -> tuple[Path, str, str]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    base = _commit(repo, "pkg.py", "def value():\n    return 1\n")
+    head = _commit(repo, "pkg.py", "def value():\n    return 2\n")
+    return repo, base, head
+
+
+def _harness(tmp_path: Path) -> Path:
+    path = tmp_path / "reviewer_harness.py"
+    path.write_text("# trusted test harness\n", encoding="utf-8")
+    return path
+
+
+def _case(result: int) -> dict[str, object]:
+    return {
+        "case_id": "value/default",
+        "input": {},
+        "result": result,
+        "exception_type": None,
+        "visible_state": None,
+    }
+
+
+def test_parse_output_accepts_bounded_protocol_with_internal_evidence() -> None:
+    payload = {
+        "schema_version": 1,
+        "cases": [_case(1)],
+        "executed_changed_bits": "01",
+        "import_origins": [["pkg", "pkg.py"]],
+    }
+
+    records, lines, origins = module._parse_output(
+        json.dumps(payload), (("pkg.py", 2),)
+    )
+
+    assert records == {"value/default": _case(1)}
+    assert lines == (("pkg.py", 2),)
+    assert origins == (("pkg", "pkg.py"),)
+
+
+@pytest.mark.parametrize(
+    "cases",
+    [
+        [_case(1), _case(1)],
+        [{**_case(1), "unexpected": True}],
+    ],
+)
+def test_parse_output_rejects_duplicate_or_malformed_cases(
+    cases: list[dict[str, object]],
+) -> None:
+    with pytest.raises(module.CompareError):
+        module._parse_output(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "cases": cases,
+                    "executed_lines": [],
+                    "import_origins": [],
+                }
+            )
+        )
+
+
+def test_parse_output_rejects_duplicate_object_keys_and_deep_input() -> None:
+    with pytest.raises(module.CompareError, match="valid JSON"):
+        module._parse_output(
+            '{"schema_version":1,"schema_version":1,"cases":[],"executed_changed_bits":"","import_origins":[]}'
+        )
+    with pytest.raises(module.CompareError):
+        nested = "[" * 2000 + "]" * 2000
+        module._parse_output(
+            '{"schema_version":1,"cases":[{"case_id":"x","input":'
+            + nested
+            + ',"result":null,"exception_type":null,"visible_state":null}],"executed_changed_bits":"","import_origins":[]}'
+        )
+
+
+def test_runner_source_caps_raw_harness_output_before_json_parse() -> None:
+    source = module._runner_source("__specoracle__/harness.py", 1, ("pkg",), ())
+    assert "class BoundedText" in source
+    assert "self.size + size > 65536" in source
+    assert "object_pairs_hook=unique_object" in source
+    assert "threading.settrace(trace)" in source
+
+
+def test_compare_revisions_reports_stable_difference_and_unexecuted_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, head = _repo(tmp_path)
+    caller_subdirectory = repo / "caller"
+    caller_subdirectory.mkdir()
+    monkeypatch.setattr(module, "_resolve_image_id", lambda *_: "sha256:" + "a" * 64)
+    calls: dict[str, int] = {}
+
+    def execute(
+        _repo: Path, revision: str, *_args: object
+    ) -> tuple[module.CompareRun, dict[str, dict[str, object]]]:
+        calls[revision] = calls.get(revision, 0) + 1
+        value = 1 if revision == base else 2
+        run = module.CompareRun("PASS", 1, "sha256:" + "b" * 64, (("pkg.py", 1),), ())
+        return run, {"value/default": _case(value)}
+
+    monkeypatch.setattr(module, "_execute_side", execute)
+
+    result = module.compare_revisions(
+        caller_subdirectory,
+        base,
+        head,
+        _harness(tmp_path),
+        "trusted:image",
+        7,
+        SandboxLimits(),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "DIFFERENT"
+    assert [item.case_id for item in result.differences] == ["value/default"]
+    assert result.unexecuted_changed_head_lines == (("pkg.py", 2),)
+    assert result.limits == SandboxLimits()
+    assert calls == {base: 2, head: 2}
+
+
+def test_compare_revisions_returns_incomplete_for_nondeterminism(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setattr(module, "_resolve_image_id", lambda *_: "sha256:" + "a" * 64)
+    calls: dict[str, int] = {}
+
+    def execute(
+        _repo: Path, revision: str, *_args: object
+    ) -> tuple[module.CompareRun, dict[str, dict[str, object]]]:
+        calls[revision] = calls.get(revision, 0) + 1
+        value = calls[revision]
+        run = module.CompareRun("PASS", 1, "sha256:" + "b" * 64, (), ())
+        return run, {"value/default": _case(value)}
+
+    monkeypatch.setattr(module, "_execute_side", execute)
+
+    result = module.compare_revisions(
+        repo,
+        base,
+        head,
+        _harness(tmp_path),
+        "trusted:image",
+        7,
+        SandboxLimits(),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert result.incomplete_reason == "harness results were nondeterministic"
+    assert result.limits == SandboxLimits()
+    assert [item[:2] for item in result.run_observations] == [
+        ("base", 1),
+        ("base", 2),
+        ("head", 1),
+        ("head", 2),
+    ]
+
+
+def test_compare_revisions_returns_incomplete_when_image_cannot_be_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setattr(module, "_resolve_image_id", lambda *_: None)
+
+    result = module.compare_revisions(
+        repo,
+        base,
+        head,
+        _harness(tmp_path),
+        "missing:image",
+        7,
+        SandboxLimits(),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert "image identity" in (result.incomplete_reason or "")
+
+
+def test_compare_requires_expected_imports(tmp_path: Path) -> None:
+    repo, base, head = _repo(tmp_path)
+    with pytest.raises(module.CompareError, match="at least one staged module"):
+        module.compare_revisions(
+            repo, base, head, _harness(tmp_path), "trusted:image", 7, SandboxLimits()
+        )
+
+
+def test_compare_rejects_harness_inside_evaluated_checkout(tmp_path: Path) -> None:
+    repo, base, head = _repo(tmp_path)
+    harness = repo / "trusted-harness.py"
+    harness.write_text("# should not be trusted from checkout\n", encoding="utf-8")
+
+    with pytest.raises(module.CompareError, match="outside the evaluated checkout"):
+        module.compare_revisions(
+            repo,
+            base,
+            head,
+            harness,
+            "trusted:image",
+            7,
+            SandboxLimits(),
+            expected_imports=("pkg",),
+        )
+
+
+def test_compare_checks_git_worktree_root_when_repo_is_a_subdirectory(
+    tmp_path: Path,
+) -> None:
+    repo, base, head = _repo(tmp_path)
+    subdirectory = repo / "nested"
+    subdirectory.mkdir()
+    harness = repo / "trusted-harness.py"
+    harness.write_text("# inside worktree\n", encoding="utf-8")
+
+    with pytest.raises(module.CompareError, match="outside the evaluated checkout"):
+        module.compare_revisions(
+            subdirectory,
+            base,
+            head,
+            harness,
+            "trusted:image",
+            7,
+            SandboxLimits(),
+            expected_imports=("pkg",),
+        )
+
+
+def test_execute_side_rejects_reserved_namespace_collision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        module, "_tree", lambda *_: {"__SpecOracle__/runner.py": b"project code"}
+    )
+
+    run, records = module._execute_side(
+        tmp_path,
+        "head",
+        b"# reviewer harness",
+        7,
+        "sha256:" + "a" * 64,
+        ("pkg",),
+        (),
+        SandboxLimits(),
+        "docker",
+    )
+
+    assert run.status == "INCOMPLETE"
+    assert "reserved harness namespace" in (run.reason or "")
+    assert records is None
+
+
+def test_changed_lines_support_unicode_spaces_and_tabs_in_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = "caf\u00e9 name\t.py"
+    calls = 0
+
+    def fake_git(_repo: Path, *args: str) -> bytes:
+        nonlocal calls
+        calls += 1
+        if "--numstat" in args:
+            return b"1\t0\tcaf\xc3\xa9 name\t.py\0"
+        return b"diff --git a/file b/file\n@@ -0,0 +1 @@\n+value = 3\n"
+
+    monkeypatch.setattr(module, "_git", fake_git)
+    monkeypatch.setattr(module, "_tree", lambda *_: {path: b"value = 3\n"})
+    assert module._changed_lines(tmp_path, "base", "head") == ((path, 1),)
+
+
+def test_changed_lines_ignores_git_diff_opts_context_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=3")
+
+    assert module._changed_lines(repo, base, head) == (("pkg.py", 2),)
+
+
+def test_changed_lines_rejects_evidence_outside_head_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        module,
+        "_git",
+        lambda _repo, *args: b"1\t0\tmissing.py\0"
+        if "--numstat" in args
+        else b"@@ -0,0 +1 @@\n+value = 1\n",
+    )
+    monkeypatch.setattr(module, "_tree", lambda *_: {})
+
+    with pytest.raises(module.CompareError, match="does not match the head snapshot"):
+        module._changed_lines(tmp_path, "base", "head")
+
+
+def test_canonical_records_distinguish_boolean_from_integer() -> None:
+    boolean = {"case": {**_case(1), "result": True}}
+    integer = {"case": {**_case(1), "result": 1}}
+
+    assert module._canonical_records(boolean) != module._canonical_records(integer)
+
+
+def test_changed_lines_accepts_crlf_and_lf_and_rejects_bare_cr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        module,
+        "_git",
+        lambda _repo, *args: b"2\t0\tlines.py\0"
+        if "--numstat" in args
+        else b"@@ -0,0 +1,2 @@\n+a = 1\n+b = 2\n",
+    )
+    monkeypatch.setattr(module, "_tree", lambda *_: {"lines.py": b"a = 1\r\nb = 2\n"})
+    assert module._changed_lines(tmp_path, "base", "head") == (
+        ("lines.py", 1),
+        ("lines.py", 2),
+    )
+
+    monkeypatch.setattr(module, "_tree", lambda *_: {"lines.py": b"a = 1\rb = 2\n"})
+    with pytest.raises(module.CompareError, match="ambiguous.*bare CR"):
+        module._changed_lines(tmp_path, "base", "head")
+
+
+def test_compare_revisions_returns_incomplete_for_bare_cr_changed_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setattr(
+        module,
+        "_changed_lines",
+        lambda *_args: (_ for _ in ()).throw(
+            module.CompareError(
+                "changed-line mapping is ambiguous due to bare CR line endings"
+            )
+        ),
+    )
+
+    result = module.compare_revisions(
+        repo,
+        base,
+        head,
+        _harness(tmp_path),
+        "trusted:image",
+        7,
+        SandboxLimits(),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert "bare CR" in (result.incomplete_reason or "")

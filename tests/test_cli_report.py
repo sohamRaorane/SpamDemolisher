@@ -8,8 +8,48 @@ import pytest
 from src.specoracle import cli
 from src.specoracle.generate.cost import UsageMetrics
 from src.specoracle.report import CheckResult, render_markdown
+from src.specoracle.report import render_compare_error, render_compare_markdown
 from src.specoracle.verify.mutation_runner import MutationReport, MutantOutcome
 from src.specoracle.verify.sandbox import SandboxResult
+from src.specoracle.verify.compare import CompareResult
+from src.specoracle.verify.sandbox import SandboxLimits
+
+
+def test_compare_report_keeps_bounded_observations_limits_and_literal_errors() -> None:
+    report = render_compare_markdown(
+        CompareResult(
+            status="INCOMPLETE",
+            base_revision="base",
+            head_revision="head",
+            image_digest=None,
+            harness_digest="sha256:test",
+            seed=1,
+            base_runs=(),
+            head_runs=(),
+            differences=(),
+            unexecuted_changed_head_lines=(),
+            incomplete_reason="<script>alert('x')</script>",
+            case_observations=(
+                ("case/1", {"result": "old `value`"}, {"result": "new `value`"}),
+            ),
+            limits=SandboxLimits(timeout_seconds=12, cpus=1, memory="256m", pids=32),
+            run_observations=(("base", 1, {"case/1": {"result": "old `value`"}}),),
+        )
+    )
+
+    assert "&lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt;" in report
+    assert "## Case observations" in report
+    assert "case/1" in report and "old `value`" in report and "new `value`" in report
+    assert "Observations retained from completed runs" in report
+    assert "Timeout: 12 seconds" in report
+    assert "CPUs: 1" in report
+    assert "Memory: `256m`" in report
+    assert "PIDs: 32" in report
+
+    error = render_compare_error(
+        base="base", head="head", reason="<script>raw</script>"
+    )
+    assert "&lt;script&gt;raw&lt;/script&gt;" in error
 
 
 def test_report_shows_survivor_evidence_and_limitations() -> None:

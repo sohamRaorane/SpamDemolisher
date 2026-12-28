@@ -401,7 +401,7 @@ clearly recorded environment differences.
 ### Phase 3 — Compare base and head behavior
 
 Implement a deterministic command such as
-`specoracle compare --base <sha> --head <sha> --harness <reviewer-owned-file> --image <tag> --report <path>`.
+`specoracle compare --base <sha> --head <sha> --harness <reviewer-owned-file> --image <tag> --expected-import <module> --report <path>`.
 The harness is executable code, so it must be supplied and reviewed by a
 trusted reviewer. It must not come from the PR or be generated directly by a
 model. Record its digest, seed, and public inputs. Its output should contain

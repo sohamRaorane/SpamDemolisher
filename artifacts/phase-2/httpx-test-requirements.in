@@ -1,0 +1,23 @@
+﻿# Direct inputs derived from the exact HTTPX base commit requirements.txt.
+# Runtime, extras and test tooling are included; HTTPX itself is excluded.
+certifi
+httpcore==1.*
+anyio
+idna
+brotli; platform_python_implementation == 'CPython'
+click==8.*
+pygments==2.*
+rich>=10,<15
+h2>=3,<5
+socksio==1.*
+zstandard>=0.18.0
+chardet==5.2.0
+coverage[toml]==7.10.6
+cryptography==45.0.7
+mypy==1.17.1
+pytest==8.4.1
+ruff==0.12.11
+trio==0.31.0
+trio-typing==0.10.0
+trustme==1.2.1
+uvicorn==0.38.0

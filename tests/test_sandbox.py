@@ -541,6 +541,185 @@ def test_normal_tmpfs_size_has_no_extra_mount_options(tmp_path: Path) -> None:
     ]
 
 
+def test_staged_executable_file_keeps_executable_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    source = source_root / "test-script"
+    source.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stage_root = tmp_path / "stage"
+    stage_root.mkdir()
+    modes: list[int] = []
+    monkeypatch.setattr(
+        sandbox_module.os, "chmod", lambda _path, mode: modes.append(mode)
+    )
+
+    sandbox_module._stage_files(
+        stage_root,
+        {"scripts/test": source},
+        source_root,
+        {"scripts/test"},
+    )
+
+    assert modes[-1] == 0o755
+
+
+def test_staged_modes_are_restored_inside_the_execution_container(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    regular = source_root / "regular.py"
+    executable = source_root / "run"
+    regular.write_text("value = 1\n", encoding="utf-8")
+    executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    captured: dict[str, object] = {}
+
+    def build(**kwargs):
+        captured["command"] = kwargs["command"]
+        captured["stage_root"] = kwargs["stage_dir"]
+        return ("docker", "run")
+
+    def execute(*_args):
+        stage_root = captured["stage_root"]
+        captured["manifest"] = (
+            stage_root / "__specoracle__" / "mode-manifest.json"
+        ).read_text()
+        captured["launcher"] = captured["command"][4]
+        return SandboxResult(
+            exit_code=0,
+            timed_out=False,
+            stdout="ok",
+            stderr="",
+            duration_seconds=0.1,
+            container_name="test",
+        )
+
+    monkeypatch.setattr(
+        sandbox_module,
+        "build_docker_command",
+        build,
+    )
+    monkeypatch.setattr(
+        sandbox_module,
+        "_resolve_docker_executable",
+        lambda _value: "docker",
+    )
+    monkeypatch.setattr(sandbox_module, "_execute", execute)
+
+    result = run_sandbox(
+        ("python", "-m", "pytest", "-q"),
+        files={"regular.py": regular, "run": executable},
+        executable_files={"run"},
+        source_root=source_root,
+        image=DEFAULT_IMAGE,
+        limits=SandboxLimits(timeout_seconds=5),
+    )
+
+    assert result.exit_code == 0
+    assert json.loads(captured["manifest"]) == {
+        "regular.py": False,
+        "run": True,
+    }
+    assert "os.chmod" in captured["launcher"]
+    assert "os.execvpe" in captured["launcher"]
+
+
+def test_docker_mode_probe_preserves_or_fails_closed(
+    tmp_path: Path,
+) -> None:
+    try:
+        image = subprocess.run(
+            ["docker", "image", "inspect", DEFAULT_IMAGE],
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pytest.skip("Docker or the local test image is unavailable")
+    if image.returncode:
+        pytest.skip("the local default Docker image is unavailable")
+
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    regular = source_root / "regular.py"
+    executable = source_root / "run"
+    regular.write_text("value = 1\n", encoding="utf-8")
+    executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+
+    result = run_sandbox(
+        (
+            "python",
+            "-c",
+            "import os,pathlib; root=pathlib.Path.cwd(); "
+            "assert os.stat(root/'regular.py').st_mode & 0o111 == 0; "
+            "assert os.stat(root/'run').st_mode & 0o111 != 0; "
+            "assert not any(name in os.environ for name in "
+            "('HTTP_PROXY','HTTPS_PROXY','FTP_PROXY','NO_PROXY','ALL_PROXY',"
+            "'http_proxy','https_proxy','ftp_proxy','no_proxy','all_proxy'))",
+        ),
+        files={"regular.py": regular, "run": executable},
+        executable_files={"run"},
+        source_root=source_root,
+        image=DEFAULT_IMAGE,
+        limits=SandboxLimits(timeout_seconds=20),
+    )
+    assert result.exit_code == 0, result.stderr
+
+
+def test_validate_staging_request_rejects_file_count_limit(tmp_path: Path) -> None:
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    a = source_root / "a.py"
+    b = source_root / "b.py"
+    a.write_text("a = 1\n", encoding="utf-8")
+    b.write_text("b = 2\n", encoding="utf-8")
+
+    with pytest.raises(SandboxError, match="file count"):
+        sandbox_module._validate_staging_request(
+            {"a.py": a, "b.py": b},
+            source_root,
+            max_files=1,
+        )
+
+
+def test_validate_staging_request_rejects_aggregate_byte_limit(tmp_path: Path) -> None:
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    a = source_root / "a.py"
+    b = source_root / "b.py"
+    a.write_bytes(b"123456")
+    b.write_bytes(b"123456")
+
+    with pytest.raises(SandboxError, match="aggregate size"):
+        sandbox_module._validate_staging_request(
+            {"a.py": a, "b.py": b},
+            source_root,
+            max_total_bytes=10,
+        )
+
+
+def test_run_sandbox_rejects_oversized_mode_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    regular = source_root / "regular.py"
+    regular.write_text("value = 1\n", encoding="utf-8")
+    monkeypatch.setattr(sandbox_module, "MAX_MANIFEST_BYTES", 8)
+
+    with pytest.raises(SandboxError, match="mode manifest"):
+        run_sandbox(
+            ("python", "-m", "pytest", "-q"),
+            files={"regular.py": regular},
+            executable_files=frozenset(),
+            source_root=source_root,
+            image=DEFAULT_IMAGE,
+            limits=SandboxLimits(timeout_seconds=5),
+        )
+
+
 def test_timeout_force_removes_container_and_cleans_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

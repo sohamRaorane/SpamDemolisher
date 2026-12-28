@@ -18,6 +18,7 @@ excerpts so a noisy run cannot exhaust host memory.
 from __future__ import annotations
 
 import os
+import json
 import math
 import re
 import secrets
@@ -63,6 +64,9 @@ _CLEARED_PROXY_VARIABLES = (
 )
 _MIN_TMPFS_SIZE_BYTES = 1024 * 1024
 _MAX_TMPFS_SIZE_BYTES = 1024 * 1024 * 1024
+MAX_STAGED_FILES = 10_000
+MAX_STAGED_TOTAL_BYTES = 64 * 1024 * 1024
+MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 _STREAM_CHUNK_SIZE = 8192
 _CLEANUP_ATTEMPTS = 5
 _CLEANUP_RETRY_SECONDS = 0.1
@@ -237,6 +241,7 @@ def _stage_files(
     stage_root: Path,
     files: Mapping[str, Path],
     source_root: Path | None,
+    executable_files: set[str] | frozenset[str] = frozenset(),
 ) -> None:
     """Copy *files* into *stage_root* with container-readable permissions."""
     resolved_sources = _validate_staging_request(files, source_root)
@@ -257,15 +262,64 @@ def _stage_files(
     for target, source_path in resolved_sources:
         destination = stage_root / target
         shutil.copyfile(source_path, destination)
-        os.chmod(destination, 0o644)
+        os.chmod(destination, 0o755 if target.as_posix() in executable_files else 0o644)
+
+
+def _mode_restoring_launcher() -> str:
+    """Return trusted container bootstrap code that restores Git file modes.
+
+    The copied ``/tmp`` snapshot is owned by ``CONTAINER_USER`` (``65534:65534``)
+    and therefore remains mutable during command execution. Only the ``/work``
+    host bind mount is read-only.
+    """
+    return """import json, os, shutil, sys, tempfile
+from pathlib import Path, PurePosixPath
+
+source = Path('/work')
+manifest = json.loads((source / '__specoracle__' / 'mode-manifest.json').read_text(encoding='utf-8'))
+target = Path(tempfile.mkdtemp(prefix='specoracle-project-', dir='/tmp'))
+try:
+    for relative, executable in manifest.items():
+        path = PurePosixPath(relative)
+        if path.is_absolute() or any(part in {'', '.', '..'} for part in path.parts):
+            raise ValueError('invalid staged path')
+        source_path = source.joinpath(*path.parts)
+        target_path = target.joinpath(*path.parts)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source_path, target_path)
+        os.chmod(target_path, 0o755 if executable else 0o644)
+    different = [relative for relative, executable in manifest.items()
+                 if bool(target.joinpath(*PurePosixPath(relative).parts).stat().st_mode & 0o111) != executable]
+    if different:
+        raise OSError('restored file modes did not match the committed manifest')
+    os.chdir(target)
+    environment = os.environ.copy()
+    for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', 'NO_PROXY', 'ALL_PROXY',
+                 'http_proxy', 'https_proxy', 'ftp_proxy', 'no_proxy', 'all_proxy'):
+        environment.pop(name, None)
+    environment['PYTHONPATH'] = str(target)
+    os.execvpe(sys.argv[1], sys.argv[1:], environment)
+except SystemExit:
+    raise
+except Exception as exc:
+    print('sandbox snapshot preparation failed: ' + str(exc), file=sys.stderr)
+    shutil.rmtree(target, ignore_errors=True)
+    raise SystemExit(125)
+"""
 
 
 def _validate_staging_request(
-    files: Mapping[str, Path], source_root: Path | None
+    files: Mapping[str, Path],
+    source_root: Path | None,
+    *,
+    max_files: int = MAX_STAGED_FILES,
+    max_total_bytes: int = MAX_STAGED_TOTAL_BYTES,
 ) -> list[tuple[Path, Path]]:
-    """Validate all destinations and sources without creating host files."""
+    """Validate all destinations, sources, and bounds without creating host files."""
     if not files:
         return []
+    if len(files) > max_files:
+        raise SandboxError(f"staged file count exceeds limit ({max_files})")
     if source_root is None:
         raise SandboxError("a trusted source_root is required to stage files")
     try:
@@ -303,10 +357,22 @@ def _validate_staging_request(
                     f"staged paths use inconsistent directory spelling: {raw_target!r}"
                 )
 
-    return [
-        (target, _resolve_staged_source(Path(source), Path(source_root), trusted_root))
-        for target, source in zip(targets, files.values(), strict=True)
-    ]
+    resolved_sources: list[tuple[Path, Path]] = []
+    total_bytes = 0
+    for target, source in zip(targets, files.values(), strict=True):
+        resolved = _resolve_staged_source(Path(source), Path(source_root), trusted_root)
+        try:
+            total_bytes += resolved.stat().st_size
+        except OSError as exc:
+            raise SandboxError(
+                f"staged source is not a readable file: {source}"
+            ) from exc
+        if total_bytes > max_total_bytes:
+            raise SandboxError(
+                f"staged aggregate size exceeds limit ({max_total_bytes} bytes)"
+            )
+        resolved_sources.append((target, resolved))
+    return resolved_sources
 
 
 def build_docker_command(
@@ -797,6 +863,7 @@ def run_sandbox(
     command: Sequence[str],
     *,
     files: Mapping[str, Path] | None = None,
+    executable_files: set[str] | frozenset[str] | None = None,
     source_root: Path | None = None,
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
@@ -822,16 +889,45 @@ def run_sandbox(
 
     stage_root = Path(tempfile.mkdtemp(prefix="specoracle-stage-")).resolve()
     try:
-        _stage_files(stage_root, files or {}, source_root)
+        deadline = time.monotonic() + limits.timeout_seconds
+        expected_executable_files = executable_files or frozenset()
+        _stage_files(stage_root, files or {}, source_root, expected_executable_files)
+        run_command = tuple(command)
+        if executable_files is not None and files:
+            manifest_name = "__specoracle__/mode-manifest.json"
+            if any(path.casefold() == manifest_name.casefold() for path in files):
+                raise SandboxError("staged files collide with the mode manifest")
+            manifest_bytes = json.dumps(
+                {path: path in expected_executable_files for path in files},
+                separators=(",", ":"),
+            ).encode("utf-8")
+            if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+                raise SandboxError(
+                    f"mode manifest exceeds size limit ({MAX_MANIFEST_BYTES} bytes)"
+                )
+            manifest_path = stage_root / manifest_name
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_bytes(manifest_bytes)
+            run_command = (
+                "python",
+                "-I",
+                "-S",
+                "-c",
+                _mode_restoring_launcher(),
+                *command,
+            )
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SandboxError("sandbox timeout expired during staging")
         container_name = _new_container_name()
         argv = build_docker_command(
             image=image,
-            command=command,
+            command=run_command,
             stage_dir=stage_root,
             container_name=container_name,
             limits=limits,
             docker_executable=docker_executable,
         )
-        return _execute(argv, limits.timeout_seconds, container_name, docker_executable)
+        return _execute(argv, remaining, container_name, docker_executable)
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)

@@ -20,6 +20,7 @@ from .sandbox import (
     build_docker_command,
     run_sandbox,
 )
+from .project_runs import ProjectRun, ProjectRunError, run_project_tests
 
 __all__ = [
     "DEFAULT_IMAGE",
@@ -30,6 +31,9 @@ __all__ = [
     "SandboxError",
     "SandboxLimits",
     "SandboxResult",
+    "ProjectRun",
+    "ProjectRunError",
+    "run_project_tests",
     "SqlitePlan",
     "WsgiPlan",
     "build_docker_command",

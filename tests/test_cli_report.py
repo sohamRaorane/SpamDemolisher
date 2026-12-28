@@ -313,10 +313,12 @@ def test_windows_report_handle_identity_survives_parent_swap(tmp_path: Path) -> 
         if replacement_handle is not None:
             cli._close_windows_directory_chain((replacement_handle,))
         cli._close_windows_directory_chain(locks)
-        if parent.is_junction():
-            parent.rmdir()
-        if moved.exists():
-            moved.rename(parent)
+        try:
+            if cli._windows_path_is_reparse_point(parent):
+                parent.rmdir()
+        finally:
+            if moved.exists():
+                moved.rename(parent)
 
 
 def test_windows_report_writer_keeps_in_place_junction_swap_anchored(
@@ -348,12 +350,54 @@ def test_windows_report_writer_keeps_in_place_junction_swap_anchored(
         cli._write_report_windows_locked(parent, "report.md", "anchored", locks)
     finally:
         cli._close_windows_directory_chain(locks)
-        if parent.is_junction():
-            parent.rmdir()
-        if moved.exists():
-            moved.rename(parent)
-        if junction.exists():
-            junction.rmdir()
+        try:
+            if cli._windows_path_is_reparse_point(parent):
+                parent.rmdir()
+            if junction.exists() and cli._windows_path_is_reparse_point(junction):
+                junction.rmdir()
+        finally:
+            if moved.exists():
+                moved.rename(parent)
     assert swapped
     assert (parent / "report.md").read_text(encoding="utf-8") == "anchored"
     assert not (external / "report.md").exists()
+
+
+def test_windows_report_chain_rejects_junction_swapped_during_acquisition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows junction semantics")
+    import _winapi
+
+    root = tmp_path / "root"
+    root.mkdir()
+    parent = root / "parent"
+    parent.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    moved = root / "original-parent"
+    real_open = cli._open_windows_directory_relative
+    swapped = False
+
+    def swap_before_child_open(handle: int, component: str, access: int) -> int:
+        nonlocal swapped
+        if component == "parent" and not swapped:
+            parent.rename(moved)
+            _winapi.CreateJunction(str(external), str(parent))
+            swapped = True
+        return real_open(handle, component, access)
+
+    monkeypatch.setattr(cli, "_open_windows_directory_relative", swap_before_child_open)
+    try:
+        with pytest.raises(ValueError, match="reparse point"):
+            cli._lock_windows_directory_chain(parent)
+    finally:
+        try:
+            if cli._windows_path_is_reparse_point(parent):
+                parent.rmdir()
+        finally:
+            if moved.exists():
+                moved.rename(parent)
+
+    assert swapped

@@ -540,35 +540,143 @@ def _lock_windows_directory_chain(parent: Path) -> list[int]:
     handles: list[int] = []
     current = Path(parent.anchor)
     try:
-        for component in parent.parts[1:]:
-            current /= component
-            access = 0x80  # FILE_READ_ATTRIBUTES
-            if component == parent.parts[-1]:
-                access |= 0x01 | 0x02 | 0x40  # list, add and delete children
-            handle = kernel32.CreateFileW(
-                str(current),
-                access,
-                0x01 | 0x02 | 0x04,  # Keep the handle across path rename races.
-                None,
-                3,  # OPEN_EXISTING
-                0x02000000 | 0x00200000,  # BACKUP_SEMANTICS | OPEN_REPARSE_POINT
-                None,
-            )
-            if handle == wintypes.HANDLE(-1).value:
-                raise OSError(
-                    ctypes.get_last_error(), "could not lock report directory"
-                )
+        if not parent.parts[1:]:
+            # The anchor is also the destination directory for a root report.
+            handle = _open_windows_directory_handle(current, 0x80 | 0x01 | 0x02 | 0x40)
             handles.append(handle)
-            entry = current.lstat()
-            if (
-                getattr(entry, "st_file_attributes", 0)
-                & stat.FILE_ATTRIBUTE_REPARSE_POINT
-            ):
-                raise ValueError("report directory must not traverse a reparse point")
+            _validate_windows_directory_handle(handle)
+            return handles
+
+        root_handle = _open_windows_directory_handle(current, 0x80)
+        handles.append(root_handle)
+        _validate_windows_directory_handle(root_handle)
+        for index, component in enumerate(parent.parts[1:]):
+            access = 0x80  # FILE_READ_ATTRIBUTES
+            if index == len(parent.parts[1:]) - 1:
+                access |= 0x01 | 0x02 | 0x40  # list, add and delete children
+            handle = _open_windows_directory_relative(handles[-1], component, access)
+            handles.append(handle)
+            _validate_windows_directory_handle(handle)
+            current /= component
         return handles
     except (OSError, ValueError):
         _close_windows_directory_chain(handles)
         raise
+
+
+def _open_windows_directory_handle(path: Path, access: int) -> int:
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    handle = kernel32.CreateFileW(
+        str(path),
+        access,
+        0x01 | 0x02 | 0x04,
+        None,
+        3,
+        0x02000000 | 0x00200000,
+        None,
+    )
+    if handle == wintypes.HANDLE(-1).value:
+        raise OSError(ctypes.get_last_error(), "could not lock report directory")
+    return handle
+
+
+def _open_windows_directory_relative(
+    parent_handle: int, component: str, access: int
+) -> int:
+    """Open a child directory using its parent's held NT handle."""
+    from ctypes import wintypes
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class OBJECT_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    name_buffer = ctypes.create_unicode_buffer(component)
+    name = UNICODE_STRING(
+        len(component) * 2,
+        len(component) * 2,
+        ctypes.cast(name_buffer, wintypes.LPWSTR),
+    )
+    attributes = OBJECT_ATTRIBUTES(
+        ctypes.sizeof(OBJECT_ATTRIBUTES),
+        parent_handle,
+        ctypes.pointer(name),
+        0x40,
+        None,
+        None,
+    )
+    io_status = ctypes.create_string_buffer(16)
+    handle = wintypes.HANDLE()
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtOpenFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(OBJECT_ATTRIBUTES),
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    ntdll.NtOpenFile.restype = wintypes.LONG
+    status = ntdll.NtOpenFile(
+        ctypes.byref(handle),
+        access | 0x00100000,
+        ctypes.byref(attributes),
+        io_status,
+        0x01 | 0x02 | 0x04,
+        0x01 | 0x20 | 0x00200000,
+    )
+    if status < 0:
+        raise OSError(
+            f"NtOpenFile(report directory) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+        )
+    if handle.value is None:
+        raise OSError("NtOpenFile(report directory) returned no handle")
+    return int(handle.value)
+
+
+def _validate_windows_directory_handle(handle: int) -> None:
+    from ctypes import wintypes
+
+    class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+        _fields_ = [("dwFileAttributes", wintypes.DWORD), ("_rest", ctypes.c_byte * 48)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
+    ]
+    kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    info = BY_HANDLE_FILE_INFORMATION()
+    if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+        raise OSError(ctypes.get_last_error(), "could not inspect report directory")
+    if not info.dwFileAttributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+        raise ValueError("report path component is not a directory")
+    if info.dwFileAttributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("report directory must not traverse a reparse point")
 
 
 def _close_windows_directory_chain(handles: Sequence[int]) -> None:
@@ -577,6 +685,15 @@ def _close_windows_directory_chain(handles: Sequence[int]) -> None:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     for handle in reversed(handles):
         kernel32.CloseHandle(handle)
+
+
+def _windows_path_is_reparse_point(path: Path) -> bool:
+    """Return whether a path is a reparse point without Python 3.12 APIs."""
+    try:
+        attributes = path.lstat().st_file_attributes
+    except FileNotFoundError:
+        return False
+    return bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def _windows_directory_identity(handle: int) -> tuple[int, int]:

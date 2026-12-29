@@ -965,7 +965,9 @@ def _run_sandbox_impl(
     stage_root = Path(tempfile.mkdtemp(prefix="specoracle-stage-")).resolve()
     try:
         deadline = time.monotonic() + limits.timeout_seconds
-        expected_executable_files = executable_files if executable_files is not None else ()
+        expected_executable_files = (
+            executable_files if executable_files is not None else ()
+        )
         _stage_files(stage_root, files or {}, source_root, expected_executable_files)
         executable_set = set(expected_executable_files)
         run_command = tuple(command)

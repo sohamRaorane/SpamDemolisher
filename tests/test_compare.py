@@ -566,9 +566,11 @@ def test_changed_lines_does_not_read_added_source_as_a_file_header(
     monkeypatch.setattr(
         module,
         "_git",
-        lambda _repo, *args: b"pkg.py\0"
-        if "--name-only" in args
-        else b"+++ pkg.py\n@@ -1 +1 @@\n-old\n+++ source text\n",
+        lambda _repo, *args: (
+            b"pkg.py\0"
+            if "--name-only" in args
+            else b"+++ pkg.py\n@@ -1 +1 @@\n-old\n+++ source text\n"
+        ),
     )
     monkeypatch.setattr(module, "_tree", lambda *_: {"pkg.py": b"+++ source text\n"})
 
@@ -590,9 +592,11 @@ def test_changed_lines_rejects_evidence_outside_head_snapshot(
     monkeypatch.setattr(
         module,
         "_git",
-        lambda _repo, *args: b"missing.py\0"
-        if "--name-only" in args
-        else b"+++ missing.py\n@@ -0,0 +1 @@\n+value = 1\n",
+        lambda _repo, *args: (
+            b"missing.py\0"
+            if "--name-only" in args
+            else b"+++ missing.py\n@@ -0,0 +1 @@\n+value = 1\n"
+        ),
     )
     monkeypatch.setattr(module, "_tree", lambda *_: {})
 
@@ -613,9 +617,11 @@ def test_changed_lines_accepts_crlf_and_lf_and_rejects_bare_cr(
     monkeypatch.setattr(
         module,
         "_git",
-        lambda _repo, *args: b"lines.py\0"
-        if "--name-only" in args
-        else b"+++ lines.py\n@@ -0,0 +1,2 @@\n+a = 1\n+b = 2\n",
+        lambda _repo, *args: (
+            b"lines.py\0"
+            if "--name-only" in args
+            else b"+++ lines.py\n@@ -0,0 +1,2 @@\n+a = 1\n+b = 2\n"
+        ),
     )
     monkeypatch.setattr(module, "_tree", lambda *_: {"lines.py": b"a = 1\r\nb = 2\n"})
     assert module._changed_lines(tmp_path, "base", "head") == (

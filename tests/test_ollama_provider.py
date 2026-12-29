@@ -181,7 +181,9 @@ def test_sends_only_loopback_requests_without_proxies_or_redirects(monkeypatch):
 
     provider = OllamaProvider(timeout_seconds=15.0)
     times = iter((100.0, 100.25, 100.5, 100.75))
-    monkeypatch.setattr(ollama_module, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    monkeypatch.setattr(
+        ollama_module, "time", SimpleNamespace(monotonic=lambda: next(times))
+    )
     response = provider.complete_metered("system prompt", '{"ticket":"sample"}')
 
     assert isinstance(response, ProviderResponse)

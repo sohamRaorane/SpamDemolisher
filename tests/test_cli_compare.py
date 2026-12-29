@@ -308,7 +308,7 @@ def test_windows_report_root_handle_does_not_request_delete_child(
     monkeypatch.setattr(
         cli,
         "_open_windows_directory_handle",
-        lambda _path, access: (requested.append(access) or 123),
+        lambda _path, access: requested.append(access) or 123,
     )
     monkeypatch.setattr(cli, "_validate_windows_directory_handle", lambda _handle: None)
     monkeypatch.setattr(cli, "_close_windows_directory_chain", lambda _handles: None)

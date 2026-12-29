@@ -532,19 +532,8 @@ def _open_posix_directory_chain(parent: Path) -> int:
 
 
 def _lock_windows_directory_chain(parent: Path) -> list[int]:
-    from ctypes import wintypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateFileW.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.HANDLE,
-    ]
-    kernel32.CreateFileW.restype = wintypes.HANDLE
+    if sys.platform != "win32":
+        raise OSError("Windows directory locking is only available on Windows")
     handles: list[int] = []
     current = Path(parent.anchor)
     try:
@@ -588,6 +577,8 @@ def _lock_windows_directory_chain(parent: Path) -> list[int]:
 
 
 def _open_windows_directory_handle(path: Path, access: int) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     from ctypes import wintypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -618,6 +609,8 @@ def _open_windows_directory_handle(path: Path, access: int) -> int:
 def _open_windows_directory_relative(
     parent_handle: int, component: str, access: int, *, share_delete: bool = True
 ) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Open a child directory using its parent's held NT handle."""
     from ctypes import wintypes
 
@@ -686,6 +679,8 @@ def _open_windows_directory_relative(
 
 
 def _validate_windows_directory_handle(handle: int) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     from ctypes import wintypes
 
     class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
@@ -707,6 +702,8 @@ def _validate_windows_directory_handle(handle: int) -> None:
 
 
 def _close_windows_directory_chain(handles: Sequence[int]) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     if os.name != "nt":
         return
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -724,6 +721,8 @@ def _create_report_parent(parent: Path) -> None:
 
 
 def _create_windows_directory_relative(parent_handle: int, component: str) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Create a single child directory relative to an already-held parent."""
     from ctypes import wintypes
 
@@ -796,6 +795,8 @@ def _create_windows_directory_relative(parent_handle: int, component: str) -> No
 
 
 def _windows_path_is_reparse_point(path: Path) -> bool:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Return whether a path is a reparse point without Python 3.12 APIs."""
     try:
         attributes = path.lstat().st_file_attributes
@@ -805,6 +806,8 @@ def _windows_path_is_reparse_point(path: Path) -> bool:
 
 
 def _windows_directory_identity(handle: int) -> tuple[int, int]:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Return volume serial and file index for an open Windows directory."""
     from ctypes import wintypes
 
@@ -838,6 +841,8 @@ def _windows_directory_identity(handle: int) -> tuple[int, int]:
 def _write_report_windows_locked(
     parent: Path, filename: str, content: str, locks: Sequence[int]
 ) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Atomically write relative to the validated, held Windows directory handle."""
     root_handle = locks[-1]
     temporary_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
@@ -890,10 +895,14 @@ def _write_report_windows_locked(
 
 
 def _write_windows_report_chunk(file_fd: int, chunk: bytes) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     return os.write(file_fd, chunk)
 
 
 def _create_windows_file_relative(root_handle: int, name: str) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Create a new file using an NT relative open rooted at a held directory."""
     from ctypes import wintypes
 
@@ -967,6 +976,8 @@ def _create_windows_file_relative(root_handle: int, name: str) -> int:
 
 
 def _delete_windows_file_handle(handle: int) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Delete the temporary file represented by its original open handle."""
     from ctypes import wintypes
 
@@ -998,12 +1009,16 @@ def _delete_windows_file_handle(handle: int) -> None:
 
 
 def _open_windows_os_handle(handle: int) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     import msvcrt
 
     return msvcrt.open_osfhandle(handle, os.O_WRONLY)
 
 
 def _windows_os_handle(file_fd: int) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     import msvcrt
 
     return msvcrt.get_osfhandle(file_fd)
@@ -1012,6 +1027,8 @@ def _windows_os_handle(file_fd: int) -> int:
 def _rename_windows_file_relative(
     file_handle: int, root_handle: int, name: str
 ) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Replace a report name relative to the held directory, without path lookup."""
     from ctypes import wintypes
 
@@ -1069,6 +1086,8 @@ def _rename_windows_file_relative(
 
 
 def _open_windows_directory_for_identity(path: Path) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Open a directory handle for a one-shot identity comparison."""
     from ctypes import wintypes
 

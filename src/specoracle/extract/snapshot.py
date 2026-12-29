@@ -156,16 +156,27 @@ def _default_git_read_bounded(
     assert proc.stdout is not None and proc.stderr is not None
     stdout_stream = proc.stdout
     stderr_stream = proc.stderr
-    messages: queue.Queue[tuple[str, bytes | OSError]] = queue.Queue()
+    messages: queue.Queue[tuple[str, bytes | OSError]] = queue.Queue(maxsize=2)
     stderr_prefix = bytearray()
+    stop_reader = threading.Event()
+
+    def send_message(kind: str, value: bytes | OSError) -> bool:
+        while not stop_reader.is_set():
+            try:
+                messages.put((kind, value), timeout=0.05)
+                return True
+            except queue.Full:
+                continue
+        return False
 
     def read_stdout() -> None:
         try:
             while chunk := stdout_stream.read(65536):
-                messages.put(("chunk", chunk))
-            messages.put(("done", b""))
+                if not send_message("chunk", chunk):
+                    return
+            send_message("done", b"")
         except OSError as exc:
-            messages.put(("error", exc))
+            send_message("error", exc)
 
     def drain_stderr() -> None:
         while chunk := stderr_stream.read(65536):
@@ -223,6 +234,7 @@ def _default_git_read_bounded(
             proc.wait()
         raise
     finally:
+        stop_reader.set()
         if proc.poll() is None:
             proc.kill()
             proc.wait()

@@ -103,6 +103,31 @@ def test_git_reader_kills_process_when_stdout_read_would_block(
     assert time.monotonic() - started < 2
 
 
+def test_git_reader_stops_output_at_byte_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = _repo(tmp_path / "repo", {"file": b"x"})
+    real_popen = subprocess.Popen
+
+    def noisy_popen(*_args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+        return real_popen(
+            [
+                sys.executable,
+                "-c",
+                "import sys,time; sys.stdout.buffer.write(b'x'*65536); "
+                "sys.stdout.flush(); time.sleep(5)",
+            ],
+            **kwargs,  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(snapshot.subprocess, "Popen", noisy_popen)
+    monkeypatch.setattr(snapshot, "_GIT_TIMEOUT_SECONDS", 1)
+    started = time.monotonic()
+    with pytest.raises(SnapshotError, match="byte limit"):
+        snapshot._default_git_read_bounded(repo, "ls-tree", max_bytes=10)
+    assert time.monotonic() - started < 2
+
+
 def test_reports_symlink_as_unsupported_without_traceback(tmp_path: Path) -> None:
     repo, _ = _repo(tmp_path / "repo", {"target.py": b"x = 1\n"})
     blob = _git(repo, "hash-object", "-w", "--stdin")

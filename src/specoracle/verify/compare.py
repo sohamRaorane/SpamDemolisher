@@ -14,6 +14,13 @@ from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Any, Sequence
 
+from ..extract.snapshot import (
+    MAX_LS_TREE_BYTES,
+    MAX_SNAPSHOT_FILES,
+    MAX_SNAPSHOT_TOTAL_BYTES,
+    SnapshotError,
+    read_snapshot,
+)
 from .project_runs import ProjectRunError, _validate_snapshot_paths
 from .sandbox import SandboxError, SandboxLimits, _resolve_image_id, run_sandbox
 
@@ -139,25 +146,51 @@ def _revision(repo: Path, revision: str) -> str:
     )
 
 
-def _tree_entries(repo: Path, revision: str) -> dict[str, tuple[bytes, str]]:
-    from specoracle.extract.snapshot import SnapshotError, read_snapshot
-
+def _tree_entries(
+    repo: Path,
+    revision: str,
+    *,
+    max_files: int = MAX_SNAPSHOT_FILES,
+    max_total_bytes: int = MAX_SNAPSHOT_TOTAL_BYTES,
+    max_listing_bytes: int = MAX_LS_TREE_BYTES,
+) -> dict[str, tuple[bytes, str]]:
     try:
-        snapshot = read_snapshot(repo, revision)
+        snapshot = read_snapshot(
+            repo,
+            revision,
+            max_files=max_files,
+            max_total_bytes=max_total_bytes,
+            max_listing_bytes=max_listing_bytes,
+        )
     except SnapshotError as exc:
         raise CompareError(str(exc)) from exc
     if snapshot.unsupported:
         path, _mode, reason = snapshot.unsupported[0]
         raise CompareError(f"{reason} is unsupported in project snapshot: {path}")
-    return {path: (content, "100755" if path in snapshot.executable else "100644")
-            for path, content in snapshot.files.items()}
+    return {
+        path: (content, "100755" if path in snapshot.executable else "100644")
+        for path, content in snapshot.files.items()
+    }
 
 
-def _tree(repo: Path, revision: str) -> dict[str, bytes]:
+def _tree(
+    repo: Path,
+    revision: str,
+    *,
+    max_files: int = MAX_SNAPSHOT_FILES,
+    max_total_bytes: int = MAX_SNAPSHOT_TOTAL_BYTES,
+    max_listing_bytes: int = MAX_LS_TREE_BYTES,
+) -> dict[str, bytes]:
     """Return snapshot contents while preserving the established byte-map API."""
     return {
         path: content
-        for path, (content, _mode) in _tree_entries(repo, revision).items()
+        for path, (content, _mode) in _tree_entries(
+            repo,
+            revision,
+            max_files=max_files,
+            max_total_bytes=max_total_bytes,
+            max_listing_bytes=max_listing_bytes,
+        ).items()
     }
 
 

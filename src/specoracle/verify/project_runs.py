@@ -23,7 +23,6 @@ from typing import Any, Sequence
 from .sandbox import (
     DEFAULT_IMAGE,
     MAX_MANIFEST_BYTES,
-    MAX_STAGED_FILES,
     MAX_STAGED_TOTAL_BYTES,
     SandboxError,
     SandboxLimits,
@@ -31,15 +30,21 @@ from .sandbox import (
     _validate_staged_path,
     _run_sandbox_with_readonly_snapshot as run_sandbox,
 )
+from ..extract.snapshot import (
+    MAX_LS_TREE_BYTES,
+    MAX_SNAPSHOT_FILES,
+    MAX_SNAPSHOT_TOTAL_BYTES,
+    SnapshotError,
+    git_env as _git_environment,
+    read_snapshot,
+    validate_snapshot_paths,
+)
 
 
 class ProjectRunError(ValueError):
     """A committed project snapshot cannot be prepared safely."""
 
 
-MAX_SNAPSHOT_FILES = MAX_STAGED_FILES - 1
-MAX_SNAPSHOT_TOTAL_BYTES = MAX_STAGED_TOTAL_BYTES
-MAX_LS_TREE_BYTES = 16 * 1024 * 1024
 MAX_LOCKFILE_BYTES = 1 * 1024 * 1024
 MAX_DEPENDENCY_PARSE_BYTES = 1 * 1024 * 1024
 MAX_DEPENDENCY_LINES = 20_000
@@ -294,25 +299,6 @@ class ProjectRun:
 
 def _git(repo: Path, *args: str) -> bytes:
     return _git_read_bounded(repo, *args, max_bytes=64 * 1024)
-
-
-def _git_environment() -> dict[str, str]:
-    """Keep ambient Git repository redirects and replacement refs out of reads."""
-    import os
-
-    environment = os.environ.copy()
-    for name in (
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_GRAFT_FILE",
-    ):
-        environment.pop(name, None)
-    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
-    return environment
 
 
 def _revision(repo: Path, revision: str) -> str:
@@ -634,95 +620,6 @@ def _kill_process_tree(
         pass
 
 
-def _parse_ls_tree_entry(entry: bytes) -> tuple[str, str, str, int] | None:
-    try:
-        metadata, raw_path = entry.split(b"\t", 1)
-        fields = metadata.decode("ascii").split()
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise ProjectRunError("unexpected git ls-tree entry format") from exc
-    if len(fields) != 4:
-        raise ProjectRunError("unexpected git ls-tree entry format")
-    mode, kind, blob, raw_size = fields
-    path = raw_path.decode("utf-8", errors="surrogateescape")
-    if kind == "commit":
-        raise ProjectRunError("submodules are unsupported in project snapshots")
-    if kind != "blob":
-        return None
-    if mode == "120000":
-        raise ProjectRunError(f"symlink is unsupported in project snapshot: {path}")
-    if mode not in {"100644", "100755"}:
-        raise ProjectRunError(f"unsupported Git file mode for {path}")
-    if not raw_size.isdigit() or not raw_path:
-        raise ProjectRunError(f"invalid Git blob size for {path}")
-    return mode, blob, path, int(raw_size)
-
-
-def _list_tree_entries(
-    repo: Path,
-    revision: str,
-    *,
-    max_files: int,
-    max_total_bytes: int,
-    max_listing_bytes: int = MAX_LS_TREE_BYTES,
-) -> list[tuple[str, str, str]]:
-    pending: list[tuple[str, str, str]] = []
-    file_count = 0
-    declared_bytes = 0
-
-    def handle_entry(entry: bytes) -> None:
-        nonlocal file_count, declared_bytes
-        if not entry:
-            return
-        parsed = _parse_ls_tree_entry(entry)
-        if parsed is None:
-            return
-        mode, blob, path, blob_size = parsed
-        file_count += 1
-        if file_count > max_files:
-            raise ProjectRunError(f"project snapshot exceeds file limit ({max_files})")
-        declared_bytes += blob_size
-        if declared_bytes > max_total_bytes:
-            raise ProjectRunError(
-                f"project snapshot exceeds byte limit ({max_total_bytes})"
-            )
-        pending.append((mode, blob, path))
-
-    buffered = bytearray()
-
-    def consume(chunk: bytes) -> None:
-        buffered.extend(chunk)
-        while (separator := buffered.find(b"\0")) >= 0:
-            entry = bytes(buffered[:separator])
-            del buffered[: separator + 1]
-            handle_entry(entry)
-
-    consumed_stream = False
-
-    def consume_chunk(chunk: bytes) -> None:
-        nonlocal consumed_stream
-        consumed_stream = True
-        consume(chunk)
-
-    listing = _git_read_bounded(
-        repo,
-        "ls-tree",
-        "-rzl",
-        "--full-tree",
-        revision,
-        max_bytes=max_listing_bytes,
-        limit_message=(
-            f"project snapshot listing exceeds byte limit ({max_listing_bytes})"
-        ),
-        on_chunk=consume_chunk,
-    )
-    # Compatibility with controlled callers that replace the Git reader in tests.
-    if listing and not consumed_stream:
-        consume(listing)
-    if buffered:
-        raise ProjectRunError("git ls-tree returned an unterminated entry")
-    return pending
-
-
 def _tree(
     repo: Path,
     revision: str,
@@ -732,33 +629,16 @@ def _tree(
     max_total_bytes: int = MAX_SNAPSHOT_TOTAL_BYTES,
     max_listing_bytes: int = MAX_LS_TREE_BYTES,
 ) -> dict[str, bytes]:
-    # Keep the injectable bounded reader as the single listing seam for tests
-    # and callers that supply controlled Git output.
-    pending = _list_tree_entries(
-        repo, revision, max_files=max_files, max_total_bytes=max_total_bytes,
-        max_listing_bytes=max_listing_bytes,
-    )
-    from specoracle.extract.snapshot import SnapshotError, read_snapshot
-
     try:
-        snapshot = read_snapshot(repo, revision, max_files=max_files,
-                                 max_total_bytes=max_total_bytes,
-                                 max_listing_bytes=max_listing_bytes)
+        snapshot = read_snapshot(
+            repo,
+            revision,
+            max_files=max_files,
+            max_total_bytes=max_total_bytes,
+            max_listing_bytes=max_listing_bytes,
+            git_reader=_git_read_bounded,
+        )
     except SnapshotError as exc:
-        # A synthetic listing may be provided by a caller replacing the legacy
-        # reader. In that case consume it using the same shared batch reader.
-        if pending:
-            files = {}
-            actual = 0
-            for mode, oid, path in pending:
-                content = _git_read_bounded(repo, "cat-file", "blob", oid,
-                    max_bytes=max_total_bytes - actual,
-                    limit_message=f"project snapshot exceeds byte limit ({max_total_bytes})")
-                actual += len(content)
-                files[path] = content
-                if mode == "100755" and executable_paths is not None:
-                    executable_paths.add(path)
-            return files
         raise ProjectRunError(str(exc)) from exc
     if snapshot.unsupported:
         path, _mode, reason = snapshot.unsupported[0]
@@ -1097,34 +977,10 @@ def _is_expected_module_origin(
 
 
 def _validate_snapshot_paths(paths: Sequence[str]) -> None:
-    destinations: dict[tuple[str, ...], tuple[str, ...]] = {}
-    directory_spellings: dict[tuple[str, ...], tuple[str, ...]] = {}
-    for raw_path in paths:
-        try:
-            _validate_staged_path(raw_path)
-        except SandboxError as exc:
-            raise ProjectRunError(str(exc)) from exc
-        parts = tuple(raw_path.split("/"))
-        folded = tuple(part.casefold() for part in parts)
-        if folded in destinations:
-            raise ProjectRunError(f"snapshot paths alias on Windows: {raw_path}")
-        destinations[folded] = parts
-        for count in range(1, len(parts)):
-            folded_directory = folded[:count]
-            spelling = parts[:count]
-            previous = directory_spellings.get(folded_directory)
-            if previous is not None and previous != spelling:
-                raise ProjectRunError(
-                    f"snapshot directories have inconsistent case: {raw_path}"
-                )
-            directory_spellings[folded_directory] = spelling
-    folded_paths = tuple(destinations)
-    for path in folded_paths:
-        if any(
-            len(other) > len(path) and other[: len(path)] == path
-            for other in folded_paths
-        ):
-            raise ProjectRunError("snapshot file conflicts with a directory on Windows")
+    try:
+        validate_snapshot_paths(paths)
+    except SnapshotError as exc:
+        raise ProjectRunError(str(exc)) from exc
 
 
 def _is_ancestor(repo: Path, ancestor: str, revision: str) -> bool:
@@ -1364,7 +1220,27 @@ def run_project_tests(
             "trusted revision must be an ancestor of the project revision"
         )
     executable_paths: set[str] = set()
-    files = _tree(repo_path, commit, executable_paths)
+    try:
+        files = _tree(repo_path, commit, executable_paths)
+    except ProjectRunError as exc:
+        if "__specoracle__" not in str(exc):
+            raise
+        return ProjectRun(
+            commit,
+            trusted,
+            image,
+            None,
+            None,
+            python_version,
+            False,
+            tuple(command),
+            lockfile or (Path(external_lockfile).name if external_lockfile else ""),
+            (),
+            limits,
+            "INCOMPLETE",
+            "project snapshot uses the reserved __specoracle__ namespace",
+            None,
+        )
     if any(
         path.casefold() == "__specoracle__"
         or path.casefold().startswith("__specoracle__/")

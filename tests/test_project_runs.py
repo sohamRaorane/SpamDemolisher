@@ -830,11 +830,18 @@ def test_pytest_evidence_rejects_duplicate_keys_and_invalid_versions(
         _read_pytest_evidence(evidence, ("pkg",), {"pkg/__init__.py": b""})
 
 
-def test_snapshot_tree_parser_rejects_missing_nul_entry_separator() -> None:
-    from specoracle.verify.project_runs import _parse_ls_tree_entry
+def test_snapshot_reader_rejects_missing_nul_entry_separator(
+    tmp_path: Path,
+) -> None:
+    from specoracle.extract.snapshot import SnapshotError, read_snapshot
 
-    with pytest.raises(ProjectRunError, match="entry format"):
-        _parse_ls_tree_entry(b"bad")
+    revision = "a" * 40
+
+    def fake_read(_repo, *args, **_kwargs):
+        return revision.encode() if args[0] == "rev-parse" else b"bad"
+
+    with pytest.raises(SnapshotError, match="unterminated entry"):
+        read_snapshot(tmp_path, revision, git_reader=fake_read)
 
 
 def test_source_roots_rejects_a_bare_string() -> None:
@@ -1950,7 +1957,11 @@ def test_tree_rejects_file_count_over_limit_before_reading_blobs(
     )
     cat_file_calls: list[tuple[str, ...]] = []
 
+    revision = "a" * 40
+
     def fake_read(_repo, *args, **_kwargs):
+        if args[0] == "rev-parse":
+            return revision.encode()
         if args[0] == "ls-tree":
             return listing
         cat_file_calls.append(args)
@@ -1959,7 +1970,7 @@ def test_tree_rejects_file_count_over_limit_before_reading_blobs(
     monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
 
     with pytest.raises(ProjectRunError, match="file limit"):
-        project_runs._tree(tmp_path, "HEAD", max_files=1)
+        project_runs._tree(tmp_path, revision, max_files=1)
     assert cat_file_calls == []
 
 
@@ -1973,8 +1984,11 @@ def test_tree_rejects_declared_byte_limit_before_reading_blobs(
         b"100644 blob " + b"b" * 40 + b" 6\tb.py\0"
     )
     cat_file_calls: list[tuple[str, ...]] = []
+    revision = "a" * 40
 
     def fake_read(_repo, *args, **_kwargs):
+        if args[0] == "rev-parse":
+            return revision.encode()
         if args[0] == "ls-tree":
             return listing
         cat_file_calls.append(args)
@@ -1983,46 +1997,53 @@ def test_tree_rejects_declared_byte_limit_before_reading_blobs(
     monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
 
     with pytest.raises(ProjectRunError, match="byte limit"):
-        project_runs._tree(tmp_path, "HEAD", max_total_bytes=10)
+        project_runs._tree(tmp_path, revision, max_total_bytes=10)
     assert cat_file_calls == []
 
 
 def test_tree_aborts_ls_tree_when_listing_exceeds_byte_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from specoracle.extract.snapshot import SnapshotError
     from specoracle.verify import project_runs
 
-    fake_proc = _FakePopen(
-        [
-            b"100644 blob " + b"a" * 40 + b" 1\ta.py\0",
-            b"100644 blob " + b"b" * 40 + b" 1\tb.py\0",
-        ]
+    revision = "a" * 40
+    listing = (
+        b"100644 blob " + b"b" * 40 + b" 1\ta.py\0"
+        b"100644 blob " + b"c" * 40 + b" 1\tb.py\0"
     )
-    monkeypatch.setattr(
-        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: fake_proc
-    )
+
+    def fake_read(_repo, *args, **kwargs):
+        if args[0] == "rev-parse":
+            return revision.encode()
+        if len(listing) > kwargs["max_bytes"]:
+            raise SnapshotError(kwargs["limit_message"])
+        return listing
+
+    monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
 
     with pytest.raises(ProjectRunError, match="listing exceeds byte limit"):
-        project_runs._tree(tmp_path, "HEAD", max_listing_bytes=40)
-    assert fake_proc.killed is True
+        project_runs._tree(tmp_path, revision, max_listing_bytes=40)
 
 
-def test_tree_rejects_actual_byte_limit_when_blob_exceeds_declared_size(
+def test_tree_rejects_cat_file_blob_size_mismatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from specoracle.verify import project_runs
 
-    ls_proc = _FakePopen([b"100644 blob " + b"a" * 40 + b" 4\ta.py\0"])
-    cat_proc = _FakePopen([b"0123456789abcdef"])
-    procs = [ls_proc, cat_proc]
+    repo = tmp_path / "repo"
+    revision = _repo(repo, {"a.py": "0123456789abcdef"})
+    oid = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", f"{revision}:a.py"], text=True
+    ).strip()
+    listing = f"100644 blob {oid} 4\ta.py\0".encode()
 
-    monkeypatch.setattr(
-        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: procs.pop(0)
-    )
+    def fake_read(_repo, *args, **_kwargs):
+        return revision.encode() if args[0] == "rev-parse" else listing
 
-    with pytest.raises(ProjectRunError, match="byte limit"):
-        project_runs._tree(tmp_path, "HEAD", max_total_bytes=10)
-    assert cat_proc.killed is True
+    monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
+    with pytest.raises(ProjectRunError, match="batch header mismatch"):
+        project_runs._tree(repo, revision, max_total_bytes=10)
 
 
 def test_external_lockfile_over_size_limit_is_rejected(

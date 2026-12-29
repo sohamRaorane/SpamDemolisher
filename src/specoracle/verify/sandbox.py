@@ -29,13 +29,14 @@ import tempfile
 import threading
 import time
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dataclass_replace
 from pathlib import Path
 from typing import IO
 
 DEFAULT_IMAGE = "python:3.12-slim"
 CONTAINER_USER = "65534:65534"
 MAX_OUTPUT_BYTES = 64 * 1024
+MAX_OUTPUT_LIMIT_BYTES = 8 * 1024 * 1024
 
 _IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 _CONTAINER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -65,6 +66,9 @@ _CLEARED_PROXY_VARIABLES = (
 )
 _MIN_TMPFS_SIZE_BYTES = 1024 * 1024
 _MAX_TMPFS_SIZE_BYTES = 1024 * 1024 * 1024
+_MIB = 1024 * 1024
+_PAGE = 4096
+_PROJECT_RUNTIME_MEMORY_BYTES = 256 * _MIB
 MAX_STAGED_FILES = 10_000
 MAX_STAGED_TOTAL_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
@@ -93,6 +97,42 @@ def _validate_tmpfs_size(value: str) -> str:
     return value
 
 
+def _parse_memory_size(value: str) -> int:
+    match = re.fullmatch(r"([1-9][0-9]*)([kKmMgG])", value)
+    if match is None:
+        raise SandboxError("memory must be an integer followed by k, m, or g")
+    return int(match.group(1)) * 1024 ** ("kmg".index(match.group(2).lower()) + 1)
+
+
+def _validate_memory_limit(value: str) -> str:
+    _parse_memory_size(value)
+    return value
+
+
+def _snapshot_resource_sizes(file_sizes: Collection[int]) -> tuple[int, int]:
+    """Return charged snapshot bytes and the bounded /snapshot tmpfs size."""
+    if any(type(size) is not int or size < 0 for size in file_sizes):
+        raise SandboxError("staged file sizes must be non-negative integers")
+    rounded = sum(((size + _PAGE - 1) // _PAGE) * _PAGE for size in file_sizes)
+    required = max(64 * _MIB, math.ceil(5 * rounded / 4) + 16 * _MIB)
+    tmpfs = ((required + _MIB - 1) // _MIB) * _MIB
+    return rounded, tmpfs
+
+
+def project_limits(
+    limits: "SandboxLimits", file_sizes: Collection[int]
+) -> "SandboxLimits":
+    """Return limits sized for a staged snapshot, or reject unsafe resource needs."""
+    rounded_snapshot, tmpfs_bytes = _snapshot_resource_sizes(file_sizes)
+    if tmpfs_bytes > _MAX_TMPFS_SIZE_BYTES:
+        raise SandboxError("snapshot tmpfs requirement exceeds 1 GiB")
+    if _parse_memory_size(limits.memory) < tmpfs_bytes + _PROJECT_RUNTIME_MEMORY_BYTES:
+        raise SandboxError(
+            "memory limit cannot cover tmpfs and 256 MiB runtime allowance"
+        )
+    return dataclass_replace(limits, tmpfs_size=f"{tmpfs_bytes // _MIB}m")
+
+
 @dataclass(frozen=True)
 class SandboxLimits:
     """Host and container resource limits for one sandbox run."""
@@ -102,17 +142,24 @@ class SandboxLimits:
     memory: str = "256m"
     pids: int = 64
     tmpfs_size: str = "64m"
+    output_bytes: int = MAX_OUTPUT_BYTES
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
             raise SandboxError("timeout_seconds must be finite and positive")
         if self.cpus <= 0:
             raise SandboxError("cpus must be positive")
-        if not self.memory.strip():
-            raise SandboxError("memory limit must not be empty")
+        _validate_memory_limit(self.memory)
         _validate_tmpfs_size(self.tmpfs_size)
         if self.pids < 1:
             raise SandboxError("pids limit must be at least 1")
+        if (
+            type(self.output_bytes) is not int
+            or not 1 <= self.output_bytes <= MAX_OUTPUT_LIMIT_BYTES
+        ):
+            raise SandboxError(
+                "output_bytes must be a positive integer no greater than 8 MiB"
+            )
 
 
 @dataclass(frozen=True)
@@ -673,7 +720,11 @@ def _force_remove_without_output(
     return error
 
 
-def _force_remove(docker_executable: str, container_name: str) -> str | None:
+def _force_remove(
+    docker_executable: str,
+    container_name: str,
+    max_output_bytes: int = MAX_OUTPUT_BYTES,
+) -> str | None:
     """Force-remove a container, retrying delayed creation after CLI exit."""
     stdout_file: IO[bytes] | None = None
     stderr_file: IO[bytes] | None = None
@@ -721,12 +772,12 @@ def _force_remove(docker_executable: str, container_name: str) -> str | None:
                     return process_error or f"failed waiting for docker rm: {exc}"
                 else:
                     stdout_file.seek(0)
-                    stdout_bytes = stdout_file.read(MAX_OUTPUT_BYTES + 1)
+                    stdout_bytes = stdout_file.read(max_output_bytes + 1)
                     stderr_file.seek(0)
-                    stderr_bytes = stderr_file.read(MAX_OUTPUT_BYTES + 1)
+                    stderr_bytes = stderr_file.read(max_output_bytes + 1)
                     if (
-                        len(stdout_bytes) > MAX_OUTPUT_BYTES
-                        or len(stderr_bytes) > MAX_OUTPUT_BYTES
+                        len(stdout_bytes) > max_output_bytes
+                        or len(stderr_bytes) > max_output_bytes
                     ):
                         error = "docker rm output exceeded the capture limit"
                     else:
@@ -759,10 +810,11 @@ def _execute(
     container_name: str,
     docker_executable: str,
     strict_stdout: bool = False,
+    output_bytes: int = MAX_OUTPUT_BYTES,
 ) -> SandboxResult:
     started = time.monotonic()
-    stdout_capture = _BoundedCapture()
-    stderr_capture = _BoundedCapture()
+    stdout_capture = _BoundedCapture(output_bytes)
+    stderr_capture = _BoundedCapture(output_bytes)
     cancel_readers = threading.Event()
     streams: list[IO[bytes]] = []
     threads: list[threading.Thread] = []
@@ -809,7 +861,7 @@ def _execute(
             error
             for error in (
                 _stop_process(process),
-                _force_remove(docker_executable, container_name),
+                _force_remove(docker_executable, container_name, output_bytes),
             )
             if error
         ]
@@ -838,7 +890,7 @@ def _execute(
                 error
                 for error in (
                     _stop_process(process),
-                    _force_remove(docker_executable, container_name),
+                    _force_remove(docker_executable, container_name, output_bytes),
                 )
                 if error
             ]
@@ -862,7 +914,7 @@ def _execute(
         _close_streams(streams)
     except BaseException:
         _stop_process(process)
-        _force_remove(docker_executable, container_name)
+        _force_remove(docker_executable, container_name, output_bytes)
         cancel_readers.set()
         _finish_streams(threads, cancel_readers)
         _close_streams(streams)
@@ -1025,6 +1077,7 @@ def _run_sandbox_impl(
             container_name,
             docker_executable,
             strict_stdout,
+            limits.output_bytes,
         )
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)

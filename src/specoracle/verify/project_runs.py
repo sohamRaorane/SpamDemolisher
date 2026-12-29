@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import queue
@@ -9,12 +10,10 @@ import re
 import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
-import sys
-if sys.platform == "win32":
-    import ctypes
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -386,7 +385,7 @@ def _git_read_bounded(
             limit_message or f"git output exceeds byte limit ({max_bytes})"
         )
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             proc = subprocess.Popen(
                 ["git", "-C", str(repo), *args],
                 stdout=subprocess.PIPE,
@@ -413,7 +412,7 @@ def _git_read_bounded(
     except OSError as exc:
         _kill_process_tree(proc)
         raise ProjectRunError("could not establish Git process-tree cleanup") from exc
-    if os.name == "nt" and windows_job is not None:
+    if sys.platform == "win32" and windows_job is not None:
         ntdll = ctypes.WinDLL("ntdll")
         ntdll.NtResumeProcess.argtypes = [ctypes.c_void_p]
         ntdll.NtResumeProcess.restype = ctypes.c_long

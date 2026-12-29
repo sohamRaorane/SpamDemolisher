@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import time
+import sys
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-if os.name == "nt":
+if sys.platform == "win32":
     import msvcrt
 else:
     _fcntl: Any = importlib.import_module("fcntl")
@@ -66,7 +67,7 @@ def _locked_file(path: Path, timeout_seconds: float) -> Iterator[None]:
                     stream.write(b"0")
                     stream.flush()
                 stream.seek(0)
-                if os.name == "nt":
+                if sys.platform == "win32":
                     msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
                 else:
                     _fcntl.flock(stream.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
@@ -79,7 +80,7 @@ def _locked_file(path: Path, timeout_seconds: float) -> Iterator[None]:
             yield
         finally:
             stream.seek(0)
-            if os.name == "nt":
+            if sys.platform == "win32":
                 msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 _fcntl.flock(stream.fileno(), _fcntl.LOCK_UN)

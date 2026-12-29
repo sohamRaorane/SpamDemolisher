@@ -24,6 +24,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -516,7 +517,7 @@ class _BoundedCapture:
 def _stream_readable(stream: IO[bytes]) -> bool:
     """Check for pipe data without blocking on an inherited writer."""
     descriptor = stream.fileno()
-    if os.name == "nt":
+    if sys.platform == "win32":
         import ctypes
         import msvcrt
 

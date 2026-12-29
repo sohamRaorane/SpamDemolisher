@@ -12,7 +12,9 @@ import subprocess
 import tempfile
 import threading
 import time
-import ctypes
+import sys
+if sys.platform == "win32":
+    import ctypes
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -533,7 +535,7 @@ class _WindowsKillJob:
 
 def _windows_kill_job(proc: subprocess.Popen[bytes]) -> _WindowsKillJob | None:
     """Assign Git to a kill-on-close Job Object so exited parents leave no children."""
-    if os.name != "nt":
+    if sys.platform != "win32":
         return None
     process_handle = getattr(proc, "_handle", None)
     if process_handle is None:
@@ -611,7 +613,7 @@ def _kill_process_tree(
 ) -> None:
     """Stop Git and descendants that may keep its output pipes open."""
     pid = getattr(proc, "pid", None)
-    if os.name == "nt":
+    if sys.platform == "win32":
         _close_windows_kill_job(windows_job)
     elif pid is not None:
         kill_group = getattr(os, "killpg", None)

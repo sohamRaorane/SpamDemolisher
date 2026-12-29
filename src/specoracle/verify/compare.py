@@ -140,31 +140,17 @@ def _revision(repo: Path, revision: str) -> str:
 
 
 def _tree_entries(repo: Path, revision: str) -> dict[str, tuple[bytes, str]]:
-    entries = _git(repo, "ls-tree", "-rz", "--full-tree", revision).split(b"\0")
-    files: dict[str, tuple[bytes, str]] = {}
-    for entry in entries:
-        if not entry:
-            continue
-        try:
-            metadata, raw_path = entry.split(b"\t", 1)
-            mode, kind, blob = metadata.decode("ascii").split()
-            path = raw_path.decode("utf-8", errors="surrogateescape")
-        except (UnicodeError, ValueError) as exc:
-            raise CompareError("Git tree output is malformed") from exc
-        if kind == "commit":
-            raise CompareError("submodules are unsupported in project snapshots")
-        if kind != "blob":
-            continue
-        if mode == "120000":
-            raise CompareError(f"symlink is unsupported in project snapshot: {path}")
-        if mode not in {"100644", "100755"}:
-            raise CompareError(f"unsupported Git file mode for {path}")
-        files[path] = (_git(repo, "cat-file", "blob", blob), mode)
+    from specoracle.extract.snapshot import SnapshotError, read_snapshot
+
     try:
-        _validate_snapshot_paths(tuple(files))
-    except ProjectRunError as exc:
+        snapshot = read_snapshot(repo, revision)
+    except SnapshotError as exc:
         raise CompareError(str(exc)) from exc
-    return files
+    if snapshot.unsupported:
+        path, _mode, reason = snapshot.unsupported[0]
+        raise CompareError(f"{reason} is unsupported in project snapshot: {path}")
+    return {path: (content, "100755" if path in snapshot.executable else "100644")
+            for path, content in snapshot.files.items()}
 
 
 def _tree(repo: Path, revision: str) -> dict[str, bytes]:

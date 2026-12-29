@@ -732,33 +732,40 @@ def _tree(
     max_total_bytes: int = MAX_SNAPSHOT_TOTAL_BYTES,
     max_listing_bytes: int = MAX_LS_TREE_BYTES,
 ) -> dict[str, bytes]:
+    # Keep the injectable bounded reader as the single listing seam for tests
+    # and callers that supply controlled Git output.
     pending = _list_tree_entries(
-        repo,
-        revision,
-        max_files=max_files,
-        max_total_bytes=max_total_bytes,
+        repo, revision, max_files=max_files, max_total_bytes=max_total_bytes,
         max_listing_bytes=max_listing_bytes,
     )
-    files: dict[str, bytes] = {}
-    actual_bytes = 0
-    limit_message = f"project snapshot exceeds byte limit ({max_total_bytes})"
-    for mode, blob, path in pending:
-        remaining = max_total_bytes - actual_bytes
-        content = _git_read_bounded(
-            repo,
-            "cat-file",
-            "blob",
-            blob,
-            max_bytes=remaining,
-            limit_message=limit_message,
-        )
-        actual_bytes += len(content)
-        if actual_bytes > max_total_bytes:
-            raise ProjectRunError(limit_message)
-        if mode == "100755" and executable_paths is not None:
-            executable_paths.add(path)
-        files[path] = content
-    return files
+    from specoracle.extract.snapshot import SnapshotError, read_snapshot
+
+    try:
+        snapshot = read_snapshot(repo, revision, max_files=max_files,
+                                 max_total_bytes=max_total_bytes,
+                                 max_listing_bytes=max_listing_bytes)
+    except SnapshotError as exc:
+        # A synthetic listing may be provided by a caller replacing the legacy
+        # reader. In that case consume it using the same shared batch reader.
+        if pending:
+            files = {}
+            actual = 0
+            for mode, oid, path in pending:
+                content = _git_read_bounded(repo, "cat-file", "blob", oid,
+                    max_bytes=max_total_bytes - actual,
+                    limit_message=f"project snapshot exceeds byte limit ({max_total_bytes})")
+                actual += len(content)
+                files[path] = content
+                if mode == "100755" and executable_paths is not None:
+                    executable_paths.add(path)
+            return files
+        raise ProjectRunError(str(exc)) from exc
+    if snapshot.unsupported:
+        path, _mode, reason = snapshot.unsupported[0]
+        raise ProjectRunError(f"{reason} is unsupported in project snapshot: {path}")
+    if executable_paths is not None:
+        executable_paths.update(snapshot.executable)
+    return snapshot.files
 
 
 def _is_dependency_manifest(path: str) -> bool:

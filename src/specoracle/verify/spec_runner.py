@@ -7,9 +7,29 @@ import json
 _SPEC_RESULT_PREFIX = "SPECORACLE_SPEC_RESULT:"
 
 _PYTEST_PLUGIN_SOURCE = """import json
+from pathlib import Path
 import sys
 
 _reports = {}
+_call_failures = {}
+
+
+def pytest_runtest_makereport(item, call):
+    if call.when != "call" or call.excinfo is None:
+        return
+    if item.nodeid in _call_failures:
+        _call_failures[item.nodeid] = "duplicate"
+        return
+    if call.excinfo.type is AssertionError:
+        traceback = call.excinfo.traceback
+        last_frame = traceback[-1] if len(traceback) > 0 else None
+        frame_name = Path(str(last_frame.path)).name if last_frame is not None else ""
+        expected_module = Path(item.nodeid.split("::", 1)[0]).name
+        _call_failures[item.nodeid] = (
+            "assertion" if frame_name == expected_module else "internal_assertion"
+        )
+        return
+    _call_failures[item.nodeid] = "exception"
 
 
 def pytest_runtest_logreport(report):
@@ -26,6 +46,8 @@ def pytest_runtest_logreport(report):
     else:
         outcome = "skipped"
     phases[report.when] = outcome
+    if report.when == "call" and outcome == "failed":
+        phases["call_failure"] = _call_failures.get(report.nodeid, "unknown")
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -78,11 +100,11 @@ def _classify_spec_result(
         return False, None
     call_outcomes: list[str] = []
     for phases in reports.values():
-        if type(phases) is not dict or set(phases) != {"setup", "call", "teardown"}:
+        if type(phases) is not dict:
             return False, None
-        setup_outcome = phases["setup"]
-        call_outcome = phases["call"]
-        teardown_outcome = phases["teardown"]
+        setup_outcome = phases.get("setup")
+        call_outcome = phases.get("call")
+        teardown_outcome = phases.get("teardown")
         if (
             type(setup_outcome) is not str
             or type(call_outcome) is not str
@@ -91,7 +113,15 @@ def _classify_spec_result(
             return False, None
         if setup_outcome != "passed" or teardown_outcome != "passed":
             return False, None
-        if call_outcome not in {"passed", "failed"}:
+        if call_outcome == "passed":
+            if set(phases) != {"setup", "call", "teardown"}:
+                return False, None
+        elif call_outcome == "failed":
+            if set(phases) != {"setup", "call", "teardown", "call_failure"}:
+                return False, None
+            if phases.get("call_failure") != "assertion":
+                return False, None
+        else:
             return False, None
         call_outcomes.append(call_outcome)
     passed = all(outcome == "passed" for outcome in call_outcomes)

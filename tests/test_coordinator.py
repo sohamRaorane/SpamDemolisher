@@ -8,7 +8,7 @@ import pytest
 from src.specoracle.extract import PublicFunction
 from src.specoracle.generate.compiler import compile_plan_tests
 from src.specoracle.generate.plan import IntegerRange, StructuredTestPlan, TrueAtOrAbove
-from src.specoracle.harness.coordinator import run_verification
+from src.specoracle.harness.coordinator import _mutation_check, run_verification
 from src.specoracle.harness.limits import ReviewBudget
 from src.specoracle.verify.boundary_witness import (
     BoundaryObservation,
@@ -18,13 +18,20 @@ from src.specoracle.verify.boundary_witness import (
     ReplayStatus,
     run_boundary_witness,
 )
-from src.specoracle.verify.mutation_runner import MutationReport, evaluate_mutants
+from src.specoracle.verify.mutation_runner import (
+    MutantOutcome,
+    MutationReport,
+    evaluate_mutants,
+)
 from src.specoracle.verify.sandbox import (
     SandboxError,
+    SandboxLimits,
     SandboxResult,
     run_sandbox,
 )
 from src.specoracle.verify.spec_runner import _SPEC_RESULT_PREFIX
+
+_KILLED_OUTCOMES = (MutantOutcome("L1C11:>=-to->", 1, ">=", "killed", 0.0),)
 
 _PLAN = StructuredTestPlan(
     target="qualifies",
@@ -66,7 +73,7 @@ def test_coordinator_preserves_other_stages(failure, local, complete):
     )
     success = SandboxResult(0, False, "", marker, 0.0, "test")
     mutation = MutationReport(
-        success, "" if failure == "baseline_error" else None, (), 0, 0.0
+        success, "" if failure == "baseline_error" else None, _KILLED_OUTCOMES, 0, 1.0
     )
     observation = BoundaryObservation("total", 50, True, ObservationStatus.MATCH, True)
     witness = BoundaryWitnessResult(
@@ -82,7 +89,7 @@ def test_coordinator_preserves_other_stages(failure, local, complete):
 
     def mutation_runner(_implementation, tests, _changed_lines, **_kwargs):
         calls.append("mutation")
-        assert tests.read_text(encoding="utf-8") == "generated marker\n\ntest marker"
+        assert tests.read_text(encoding="utf-8") == "test marker"
         if failure == "mutation":
             raise OSError("mutation stopped")
         return mutation
@@ -162,7 +169,7 @@ def test_completed_reproduced_mismatch_fails_without_repeating_witness():
         timeout=5,
         run_sandbox=lambda *_args, **_kwargs: success,
         evaluate_mutants=lambda *_args, **_kwargs: MutationReport(
-            success, None, (), 0, 0.0
+            success, None, _KILLED_OUTCOMES, 0, 1.0
         ),
         run_boundary_witness=observe,
         accepted_local_interface=_INTERFACE,
@@ -310,7 +317,7 @@ def test_invalid_expected_test_identities_fail_before_execution(expected):
     assert "compiler-declared test identities are invalid" in result.limitations
 
 
-def test_generated_specification_tests_are_included_in_mutation_baseline():
+def test_generated_specification_tests_are_excluded_from_mutation_baseline():
     generated = "generated specification tests"
     submitted = "submitted PR tests"
     captured: dict[str, str] = {}
@@ -320,7 +327,7 @@ def test_generated_specification_tests_are_included_in_mutation_baseline():
         return MutationReport(
             baseline=SandboxResult(0, False, "", "", 0.0, "test"),
             baseline_error=None,
-            outcomes=(),
+            outcomes=(MutantOutcome("L2C11:>=-to->", 2, ">=", "killed", 0.0),),
             unrun=0,
             score=1.0,
         )
@@ -362,4 +369,232 @@ def test_generated_specification_tests_are_included_in_mutation_baseline():
     )
 
     assert result.mutation.complete is True
-    assert captured["tests"] == f"{generated}\n\n{submitted}"
+    assert captured["tests"] == submitted
+    assert generated not in captured["tests"]
+
+
+def test_generated_specification_tests_cannot_kill_mutants():
+    generated = "def test_spec_assertion():\n    assert False\n"
+    submitted = "def test_pr_assertion():\n    assert True\n"
+    staged_tests: list[str] = []
+    marker = "SPECORACLE_RESULT:" + json.dumps(
+        {
+            "passed": 1,
+            "assertion_failures": 0,
+            "call_errors": 0,
+            "setup_errors": 0,
+            "teardown_errors": 0,
+            "skipped": 0,
+            "collected": 1,
+        }
+    )
+
+    def mutant_sandbox(_command, *, files, **_kwargs):
+        staged_tests.append(files["pr_tests.py"].read_text(encoding="utf-8"))
+        return SandboxResult(0, False, "", marker, 0.0, "test")
+
+    def property_runner(*_args, **_kwargs):
+        return SandboxResult(
+            0,
+            False,
+            "",
+            _SPEC_RESULT_PREFIX
+            + json.dumps(
+                {
+                    f"test_spec.py::{name}": dict.fromkeys(
+                        ("setup", "call", "teardown"), "passed"
+                    )
+                    for name in (
+                        "test_qualifies_true_from_boundary",
+                        "test_qualifies_false_below_boundary",
+                    )
+                }
+            ),
+            0.0,
+            "test",
+        )
+
+    result = run_verification(
+        source="def qualifies(total):\n    return total >= 50\n",
+        test_source=submitted,
+        generated=generated,
+        plan=_PLAN,
+        changed_lines={2},
+        image="synthetic",
+        timeout=5,
+        run_sandbox=property_runner,
+        evaluate_mutants=lambda implementation,
+        tests,
+        changed_lines,
+        **kwargs: evaluate_mutants(
+            implementation,
+            tests,
+            changed_lines,
+            sandbox_runner=mutant_sandbox,
+            **kwargs,
+        ),
+        run_boundary_witness=lambda **_kwargs: BoundaryWitnessResult(
+            "qualifies", "total", 50, 49, 51, ()
+        ),
+    )
+
+    assert staged_tests and all(content == submitted for content in staged_tests)
+    assert generated not in "".join(staged_tests)
+    assert result.mutation.complete is True
+    assert result.mutation.evidence is not None
+    assert result.mutation.evidence.survived == 1
+    assert result.mutation.evidence.killed == 0
+
+
+def test_zero_mutants_are_completed_without_a_score():
+    property_report = _SPEC_RESULT_PREFIX + json.dumps(
+        {
+            f"test_spec.py::test_qualifies_{name}": dict.fromkeys(
+                ("setup", "call", "teardown"), "passed"
+            )
+            for name in ("true_from_boundary", "false_below_boundary")
+        }
+    )
+    success = SandboxResult(0, False, "", property_report, 0.0, "test")
+
+    observation = BoundaryObservation("total", 50, True, ObservationStatus.MATCH, True)
+    witness = BoundaryWitnessResult(
+        "qualifies", "total", 50, 49, 51, (BoundaryWitnessCase(observation),)
+    )
+    result = run_verification(
+        source="def qualifies(total):\n    return total == 50\n",
+        test_source="test marker",
+        generated="generated marker",
+        plan=_PLAN,
+        changed_lines={1},
+        image="synthetic",
+        timeout=5,
+        run_sandbox=lambda *_args, **_kwargs: success,
+        evaluate_mutants=lambda *_args, **_kwargs: MutationReport(
+            success, None, (), 0, None
+        ),
+        run_boundary_witness=lambda **_kwargs: witness,
+        accepted_local_interface=_INTERFACE,
+    )
+
+    assert result.mutation.complete is True
+    assert (
+        result.mutation.evidence is not None and result.mutation.evidence.score is None
+    )
+    assert any("zero mutants" in detail for detail in result.mutation.limitations)
+    assert result.checks_complete is True
+    assert result.exit_code == 0
+
+
+def test_score_without_outcomes_is_incomplete_mutation_evidence():
+    baseline = SandboxResult(0, False, "", "", 0.0, "test")
+    result = _mutation_check(
+        source="def qualifies(total):\n    return total == 50\n",
+        test_source="test marker",
+        changed_lines={1},
+        image="synthetic",
+        limits=SandboxLimits(),
+        evaluate=lambda *_args, **_kwargs: MutationReport(baseline, None, (), 0, 1.0),
+    )
+
+    assert result.complete is False
+    assert not any("zero mutants" in detail for detail in result.limitations)
+    assert any("without mutant outcomes" in detail for detail in result.limitations)
+
+
+def test_malformed_outcome_status_is_incomplete_mutation_evidence():
+    baseline = SandboxResult(0, False, "", "", 0.0, "test")
+    malformed = MutantOutcome("L2:>=-to->", 2, ">=", ">", 1.0, "killed")
+    result = _mutation_check(
+        source="def qualifies(total):\n    return total == 50\n",
+        test_source="test marker",
+        changed_lines={2},
+        image="synthetic",
+        limits=SandboxLimits(),
+        evaluate=lambda *_args, **_kwargs: MutationReport(
+            baseline, None, (malformed,), 0, 1.0
+        ),
+    )
+
+    assert result.complete is False
+    assert any("unrecognized status" in detail for detail in result.limitations)
+
+
+def test_inconsistent_mutation_score_never_passes():
+    property_report = _SPEC_RESULT_PREFIX + json.dumps(
+        {
+            f"test_spec.py::test_qualifies_{name}": dict.fromkeys(
+                ("setup", "call", "teardown"), "passed"
+            )
+            for name in ("true_from_boundary", "false_below_boundary")
+        }
+    )
+    success = SandboxResult(0, False, "", property_report, 0.0, "test")
+    observation = BoundaryObservation("total", 50, True, ObservationStatus.MATCH, True)
+    witness = BoundaryWitnessResult(
+        "qualifies", "total", 50, 49, 51, (BoundaryWitnessCase(observation),)
+    )
+    result = run_verification(
+        source="def qualifies(total):\n    return total == 50\n",
+        test_source="test marker",
+        generated="generated marker",
+        plan=_PLAN,
+        changed_lines={1},
+        image="synthetic",
+        timeout=5,
+        run_sandbox=lambda *_args, **_kwargs: success,
+        evaluate_mutants=lambda *_args, **_kwargs: MutationReport(
+            success, None, (), 0, 1.0
+        ),
+        run_boundary_witness=lambda **_kwargs: witness,
+        accepted_local_interface=_INTERFACE,
+    )
+
+    assert result.checks_complete is False
+    assert result.exit_code == 1
+    assert result.mutation.complete is False
+    assert ("mutation", "incomplete") in result.stage_states
+
+
+def test_confirmed_mismatch_with_incomplete_mutation_returns_nonzero():
+    property_report = _SPEC_RESULT_PREFIX + json.dumps(
+        {
+            f"test_spec.py::test_qualifies_{name}": dict.fromkeys(
+                ("setup", "call", "teardown"), "passed"
+            )
+            for name in ("true_from_boundary", "false_below_boundary")
+        }
+    )
+    success = SandboxResult(0, False, "", property_report, 0.0, "test")
+    observation = BoundaryObservation(
+        "total", 50, True, ObservationStatus.MISMATCH, False
+    )
+    witness = BoundaryWitnessResult(
+        "qualifies",
+        "total",
+        50,
+        49,
+        51,
+        (BoundaryWitnessCase(observation, ReplayStatus.CONFIRMED, observation),),
+    )
+
+    result = run_verification(
+        source="source marker",
+        test_source="test marker",
+        generated="generated marker",
+        plan=_PLAN,
+        changed_lines={1},
+        image="synthetic",
+        timeout=5,
+        run_sandbox=lambda *_args, **_kwargs: success,
+        evaluate_mutants=lambda *_args, **_kwargs: MutationReport(
+            None, "mutation stopped", (), 1, None
+        ),
+        run_boundary_witness=lambda **_kwargs: witness,
+        accepted_local_interface=_INTERFACE,
+    )
+
+    assert result.checks_complete is False
+    assert result.exit_code == 1
+    assert result.witness is not None and result.witness.evidence is witness
+    assert any("mutation" in detail.lower() for detail in result.mutation.limitations)

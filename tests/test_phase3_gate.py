@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -16,8 +17,9 @@ from src.specoracle.verify.boundary_witness import (
     BoundaryWitnessCase,
     BoundaryWitnessResult,
     ObservationStatus,
+    ReplayStatus,
 )
-from src.specoracle.verify.mutation_runner import MutationReport
+from src.specoracle.verify.mutation_runner import MutantOutcome, MutationReport
 from src.specoracle.verify.sandbox import SandboxResult
 from src.specoracle.verify.spec_runner import _SPEC_RESULT_PREFIX
 from src.specoracle.verify.staging import (
@@ -146,7 +148,11 @@ def _mock_execution(
     def fake_mutants(*args, **kwargs):
         calls.append("mutation")
         return MutationReport(
-            SandboxResult(0, False, "1 passed", "", 0.1, "baseline"), None, (), 0, 1.0
+            SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+            None,
+            (MutantOutcome("L2C11:>=-to->", 2, ">=", "killed", 0.1),),
+            0,
+            1.0,
         )
 
     def fake_witness(**kwargs):
@@ -232,6 +238,96 @@ def _stage_repo(
         encoding="utf-8",
     )
     return repo, base_sha, head_sha, ticket, plan, req_map
+
+
+@pytest.mark.parametrize("mismatch", ["property", "boundary", None])
+def test_linked_mutation_timeout_preserves_confirmed_mismatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mismatch: str | None,
+) -> None:
+    repo, base, head, ticket, plan, req_map = _stage_repo(tmp_path, b_impl=_B_BUGGY)
+    _mock_execution(monkeypatch, by_target={"pkg_b": mismatch != "property"})
+    original_mutants = cli.evaluate_mutants
+    original_witness = cli.run_boundary_witness
+    mutation_calls = 0
+
+    def mutants(*args, **kwargs):
+        nonlocal mutation_calls
+        mutation_calls += 1
+        if mutation_calls == 1:
+            return original_mutants(*args, **kwargs)
+        return MutationReport(
+            SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+            None,
+            (MutantOutcome("m", 2, ">=", "timeout", 1.0),),
+            0,
+            None,
+        )
+
+    def witness(**kwargs):
+        result = original_witness(**kwargs)
+        if mismatch != "boundary" or mutation_calls != 2:
+            return result
+        point = BoundaryObservation(
+            argument="total",
+            value=50,
+            expected_bool=True,
+            observed_bool=False,
+            status=ObservationStatus.MISMATCH,
+            exit_code=0,
+        )
+        return replace(
+            result,
+            cases=(
+                result.cases[0],
+                BoundaryWitnessCase(
+                    initial=point, replay_status=ReplayStatus.CONFIRMED, replay=point
+                ),
+                result.cases[2],
+            ),
+        )
+
+    monkeypatch.setattr(cli, "evaluate_mutants", mutants)
+    monkeypatch.setattr(cli, "run_boundary_witness", witness)
+    monkeypatch.chdir(repo)
+    report = tmp_path / "timeout.md"
+    code = cli.main(
+        [
+            "check",
+            "--base",
+            base,
+            "--head",
+            head,
+            "--case-dir",
+            str(repo),
+            "--implementation",
+            "pkg/a/rules.py",
+            "--tests",
+            "pr_tests.py",
+            "--target",
+            "qualifies",
+            "--local-ticket",
+            str(ticket),
+            "--approved-plan",
+            str(plan),
+            "--requirement-map",
+            str(req_map),
+            "--replay-approved-plan",
+            "--report",
+            str(report),
+        ]
+    )
+    assert code == 1
+    md = report.read_text(encoding="utf-8")
+    assert "- Timeouts: 1" in md
+    assert "Checks complete: **no**" in md
+    assert ("**Status:** FAIL" if mismatch else "**Status:** INCOMPLETE") in md
+    assert ("### R1: failed" if mismatch else "### R1: incomplete") in md
+    assert capsys.readouterr().err.startswith(
+        "CHECK FAILED:" if mismatch else "INCOMPLETE:"
+    )
 
 
 def test_phase3_gate_multi_target_same_name_spanning_absent_and_contradiction(
@@ -337,11 +433,12 @@ def test_multi_target_runtime_error_keeps_prior_target_evidence(
         return MutationReport(
             SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
             None,
-            (),
+            (MutantOutcome("L2C11:>=-to->", 2, ">=", "killed", 0.1),),
             0,
             1.0,
         )
 
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
     monkeypatch.setattr(cli, "run_sandbox", sandbox)
     monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
     monkeypatch.setattr(cli, "evaluate_mutants", mutants)
@@ -381,6 +478,78 @@ def test_multi_target_runtime_error_keeps_prior_target_evidence(
     assert "pkg/a/rules.py::qualifies" in markdown
     assert "pkg/b/rules.py::qualifies" in markdown
     assert "requirement R1 has incomplete execution evidence" in markdown
+
+
+def test_multi_target_zero_mutant_claim_requires_every_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.specoracle.verify.sandbox import SandboxError
+
+    repo, base, head, ticket, plan, req_map = _stage_repo(tmp_path)
+    mutation_calls = 0
+
+    def sandbox(*args, **kwargs):
+        return SandboxResult(0, False, "", _spec_stderr(), 0.1, "specoracle-test")
+
+    def mutants(*args, **kwargs):
+        nonlocal mutation_calls
+        mutation_calls += 1
+        if mutation_calls == 1:
+            return MutationReport(
+                SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+                None,
+                (),
+                0,
+                None,
+            )
+        raise SandboxError("synthetic second target mutation failure")
+
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:" + "a" * 64)
+    monkeypatch.setattr(cli, "run_sandbox", sandbox)
+    monkeypatch.setattr(cli, "evaluate_mutants", mutants)
+    monkeypatch.setattr(cli, "run_boundary_witness", lambda **kwargs: _agreed_witness())
+    monkeypatch.chdir(repo)
+    report = tmp_path / "multi-target-zero-mutant.md"
+
+    code = cli.main(
+        [
+            "check",
+            "--base",
+            base,
+            "--head",
+            head,
+            "--case-dir",
+            str(repo),
+            "--implementation",
+            "pkg/a/rules.py",
+            "--tests",
+            "pr_tests.py",
+            "--target",
+            "qualifies",
+            "--local-ticket",
+            str(ticket),
+            "--approved-plan",
+            str(plan),
+            "--requirement-map",
+            str(req_map),
+            "--replay-approved-plan",
+            "--report",
+            str(report),
+        ]
+    )
+
+    markdown = report.read_text(encoding="utf-8")
+    assert code == 1
+    assert "**Status:** INCOMPLETE" in markdown
+    assert "Zero mutants were generated for these changed lines" not in markdown
+    assert (
+        "zero mutants generated for these changed lines; no mutation score" in markdown
+    )
+    assert (
+        "mutation evaluation failed: synthetic second target mutation failure"
+        in markdown
+    )
+    assert "- Score: not available" in markdown
 
 
 def test_mapped_multi_target_check_replays_in_docker(
@@ -497,7 +666,11 @@ def test_skipped_expected_test_marks_review_incomplete(
     def fake_mutants(*args, **kwargs):
         calls.append("mutation")
         return MutationReport(
-            SandboxResult(0, False, "1 passed", "", 0.1, "baseline"), None, (), 0, 1.0
+            SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+            None,
+            (MutantOutcome("L2C11:>=-to->", 2, ">=", "killed", 0.1),),
+            0,
+            1.0,
         )
 
     def fake_witness(**kwargs):
@@ -544,3 +717,81 @@ def test_skipped_expected_test_marks_review_incomplete(
     assert "**Status:** INCOMPLETE" in md
     assert "Checks complete: **no**" in md
     assert "skipped, missing, or did not complete cleanly" in md
+
+
+@pytest.mark.parametrize(
+    "b_impl,expected,excluded",
+    [
+        (
+            "from pkg.common import THRESHOLD\n\n"
+            "def qualifies(total: int) -> bool:\n"
+            "    return total >= THRESHOLD\n\n"
+            "def qualifies(total: int) -> bool:\n"
+            "    return total > THRESHOLD\n",
+            (
+                "linked callable pkg/b/rules.py::qualifies is ambiguous in the head snapshot",
+                "2 top-level definitions at lines",
+            ),
+            (" is absent", " unsupported signature"),
+        ),
+        (
+            "from pkg.common import THRESHOLD\n\n"
+            "def qualifies(total: int, strict: bool) -> bool:\n"
+            "    return total >= THRESHOLD and strict\n",
+            (
+                "linked callable pkg/b/rules.py::qualifies has an unsupported signature for the approved plan",
+                "approved interface requires unsupported additional arguments",
+            ),
+            (" is absent", " is ambiguous"),
+        ),
+    ],
+)
+def test_linked_target_rejection_reason_is_specific_and_never_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    b_impl: str,
+    expected: tuple[str, ...],
+    excluded: tuple[str, ...],
+) -> None:
+    repo, base, head, ticket, plan, req_map = _stage_repo(tmp_path, b_impl=b_impl)
+    calls = _mock_execution(monkeypatch)
+    monkeypatch.chdir(repo)
+    report = tmp_path / "linked-rejection.md"
+
+    code = cli.main(
+        [
+            "check",
+            "--base",
+            base,
+            "--head",
+            head,
+            "--case-dir",
+            str(repo),
+            "--implementation",
+            "pkg/a/rules.py",
+            "--tests",
+            "pr_tests.py",
+            "--target",
+            "qualifies",
+            "--local-ticket",
+            str(ticket),
+            "--approved-plan",
+            str(plan),
+            "--requirement-map",
+            str(req_map),
+            "--replay-approved-plan",
+            "--report",
+            str(report),
+        ]
+    )
+
+    stderr = capsys.readouterr().err
+    assert code == 2
+    assert calls == []
+    assert not report.exists()
+    for fragment in expected:
+        assert fragment in stderr
+    assert "absent or ambiguous" not in stderr
+    for fragment in excluded:
+        assert fragment not in stderr

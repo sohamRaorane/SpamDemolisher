@@ -12,7 +12,7 @@ import pytest
 from src.specoracle import cli
 from src.specoracle.generate.compiler import compile_hypothesis_tests
 from src.specoracle.generate.plan import StructuredTestPlan
-from src.specoracle.verify.mutation_runner import MutationReport
+from src.specoracle.verify.mutation_runner import MutantOutcome, MutationReport
 from src.specoracle.verify.sandbox import (
     SandboxError,
     SandboxLimits,
@@ -75,26 +75,41 @@ _EXPECTED_TESTS = (
 
 
 def _report_data(
-    *, second_call: str = "passed", second_teardown: str = "passed"
+    *,
+    second_call: str = "passed",
+    second_teardown: str = "passed",
+    second_call_failure: str | None = "assertion",
 ) -> dict[str, dict[str, str]]:
+    second_entry: dict[str, str] = {
+        "setup": "passed",
+        "call": second_call,
+        "teardown": second_teardown,
+    }
+    if second_call == "failed" and second_call_failure is not None:
+        second_entry["call_failure"] = second_call_failure
     results = {
         f"test_spec.py::{_EXPECTED_TESTS[0]}": {
             "setup": "passed",
             "call": "passed",
             "teardown": "passed",
         },
-        f"test_spec.py::{_EXPECTED_TESTS[1]}": {
-            "setup": "passed",
-            "call": second_call,
-            "teardown": second_teardown,
-        },
+        f"test_spec.py::{_EXPECTED_TESTS[1]}": second_entry,
     }
     return results
 
 
-def _reports(*, second_call: str = "passed", second_teardown: str = "passed") -> str:
+def _reports(
+    *,
+    second_call: str = "passed",
+    second_teardown: str = "passed",
+    second_call_failure: str | None = "assertion",
+) -> str:
     return _SPEC_RESULT_PREFIX + json.dumps(
-        _report_data(second_call=second_call, second_teardown=second_teardown),
+        _report_data(
+            second_call=second_call,
+            second_teardown=second_teardown,
+            second_call_failure=second_call_failure,
+        ),
         sort_keys=True,
     )
 
@@ -111,6 +126,30 @@ def _reports(*, second_call: str = "passed", second_teardown: str = "passed") ->
     [
         (0, "", _reports(), False, False, (True, True)),
         (1, "", _reports(second_call="failed"), False, False, (True, False)),
+        (
+            1,
+            "",
+            _reports(second_call="failed", second_call_failure="internal_assertion"),
+            False,
+            False,
+            (False, None),
+        ),
+        (
+            1,
+            "",
+            _reports(second_call="failed", second_call_failure="exception"),
+            False,
+            False,
+            (False, None),
+        ),
+        (
+            1,
+            "",
+            _reports(second_call="failed", second_call_failure=None),
+            False,
+            False,
+            (False, None),
+        ),
         (0, "", _reports(second_call="skipped"), False, False, (False, None)),
         (0, "", _reports(second_call="xfailed"), False, False, (False, None)),
         (0, "", _reports(second_teardown="failed"), False, False, (False, None)),
@@ -365,7 +404,7 @@ def test_check_reads_head_blobs_when_case_files_are_deleted(
         lambda *args, **kwargs: MutationReport(
             baseline=sandbox_ok,
             baseline_error=None,
-            outcomes=(),
+            outcomes=(MutantOutcome("L2C11:>=-to->", 2, ">=", "killed", 0.1),),
             unrun=0,
             score=1.0,
         ),
@@ -391,3 +430,115 @@ def test_check_reads_head_blobs_when_case_files_are_deleted(
     assert result.checks_complete is True
     assert result.generation_mode == "replay"
     assert result.elapsed_seconds is not None and result.elapsed_seconds >= 0
+
+
+def _run_spec_plugin_in_pytest(
+    tmp_path: Path, impl_source: str, test_source: str
+) -> SandboxResult:
+    import sys
+
+    (tmp_path / "impl.py").write_text(impl_source, encoding="utf-8")
+    (tmp_path / "test_spec.py").write_text(test_source, encoding="utf-8")
+    (tmp_path / "specoracle_pytest_plugin.py").write_text(
+        _PYTEST_PLUGIN_SOURCE, encoding="utf-8"
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-rA",
+            "-p",
+            "specoracle_pytest_plugin",
+            "test_spec.py",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    return SandboxResult(
+        exit_code=completed.returncode,
+        timed_out=False,
+        stdout=completed.stdout,
+        stderr=completed.stderr,
+        duration_seconds=0.1,
+        container_name="local-pytest",
+    )
+
+
+def test_spec_plugin_confirms_assertion_even_with_import_error_message(
+    tmp_path: Path,
+) -> None:
+    result = _run_spec_plugin_in_pytest(
+        tmp_path,
+        "def f(x: int) -> int:\n    return x\n",
+        (
+            "import impl\n\n"
+            "def test_is_eligible_true_from_boundary():\n"
+            "    assert impl.f(1) == 1\n\n"
+            "def test_is_eligible_false_below_boundary():\n"
+            "    assert impl.f(1) == 2, 'ImportError: simulated message'\n"
+        ),
+    )
+
+    assert _classify_spec_result(result, _EXPECTED_TESTS) == (True, False)
+
+
+@pytest.mark.parametrize(
+    ("impl_source", "test_source"),
+    [
+        (
+            "def f(x: int) -> int:\n    assert x < 0\n    return x\n",
+            (
+                "import impl\n\n"
+                "def test_is_eligible_true_from_boundary():\n"
+                "    assert impl.f(-1) == -1\n\n"
+                "def test_is_eligible_false_below_boundary():\n"
+                "    assert impl.f(1) == 1\n"
+            ),
+        ),
+        (
+            "def f(x: int) -> int:\n    raise ValueError('bad input')\n",
+            (
+                "import impl\n\n"
+                "def test_is_eligible_true_from_boundary():\n"
+                "    assert True\n\n"
+                "def test_is_eligible_false_below_boundary():\n"
+                "    assert impl.f(1) == 1\n"
+            ),
+        ),
+        (
+            "import nonexistent_module_for_spec_runner_test\n",
+            (
+                "import impl\n\n"
+                "def test_is_eligible_true_from_boundary():\n"
+                "    assert True\n\n"
+                "def test_is_eligible_false_below_boundary():\n"
+                "    assert True\n"
+            ),
+        ),
+        (
+            "def f(x: int) -> int:\n    return x\n",
+            (
+                "import pytest\n\n"
+                "@pytest.fixture\n"
+                "def broken_teardown():\n"
+                "    yield\n"
+                "    assert False\n\n"
+                "def test_is_eligible_true_from_boundary():\n"
+                "    assert True\n\n"
+                "def test_is_eligible_false_below_boundary(broken_teardown):\n"
+                "    assert True\n"
+            ),
+        ),
+    ],
+)
+def test_spec_plugin_treats_non_generated_failures_as_incomplete(
+    tmp_path: Path, impl_source: str, test_source: str
+) -> None:
+    result = _run_spec_plugin_in_pytest(tmp_path, impl_source, test_source)
+
+    assert _classify_spec_result(result, _EXPECTED_TESTS) == (False, None)

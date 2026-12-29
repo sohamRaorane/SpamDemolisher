@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,6 +98,21 @@ class MutationReport:
     @property
     def timeouts(self) -> int:
         return sum(outcome.status == "timeout" for outcome in self.outcomes)
+
+
+def _valid_scored_evidence(report: MutationReport) -> bool:
+    return (
+        bool(report.outcomes)
+        and all(item.status in {"killed", "survived"} for item in report.outcomes)
+        and report.score is not None
+    )
+
+
+def _unrecognized_outcomes(outcomes: Sequence[MutantOutcome]) -> bool:
+    return any(
+        item.status not in {"killed", "survived", "error", "timeout"}
+        for item in outcomes
+    )
 
 
 def evaluate_mutants(

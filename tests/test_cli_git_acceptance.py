@@ -142,5 +142,6 @@ def test_check_uses_committed_snapshot_and_fails_closed(tmp_path: Path) -> None:
         assert "Baseline exit code: 1" in output, output
     else:
         assert "**Status:** FAIL" in output
-        assert "0.0%" in output
+        assert "50.0%" in output
+        assert "Killed: 1" in output
         assert "Survived: 1" in output

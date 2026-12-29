@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import shutil
@@ -19,6 +20,7 @@ from src.specoracle.verify.boundary_witness import (
     ObservationStatus,
     ReplayStatus,
 )
+from src.specoracle.verify.mutation import generate_mutants
 from src.specoracle.verify.mutation_runner import MutantOutcome, MutationReport
 from src.specoracle.verify.sandbox import SandboxError, SandboxLimits, SandboxResult
 from src.specoracle.verify.spec_runner import _SPEC_RESULT_PREFIX
@@ -191,17 +193,29 @@ def _mock_execution(
     def fake_mutants(*args, **kwargs) -> MutationReport:
         calls.append("mutation")
         baseline = SandboxResult(0, False, "1 passed", "", 0.1, "baseline")
-        outcomes = tuple(
-            MutantOutcome(
-                mutation_id=f"m{i}",
-                line=4,
-                description="flip comparison",
-                status="survived",
-                duration_seconds=0.1,
+        if mutation_survived:
+            outcomes = tuple(
+                MutantOutcome(
+                    mutation_id=f"m{i}",
+                    line=4,
+                    description="flip comparison",
+                    status="survived",
+                    duration_seconds=0.1,
+                )
+                for i in range(mutation_survived)
             )
-            for i in range(mutation_survived)
-        )
-        score = 0.0 if mutation_survived else 1.0
+            score = 0.0
+        else:
+            outcomes = (
+                MutantOutcome(
+                    mutation_id="m0",
+                    line=4,
+                    description="flip comparison",
+                    status="killed",
+                    duration_seconds=0.1,
+                ),
+            )
+            score = 1.0
         return MutationReport(
             baseline=baseline,
             baseline_error=None,
@@ -1399,6 +1413,95 @@ def test_unresolved_image_identity_marks_run_incomplete(
     assert exec_calls == []
 
 
+def test_local_preflight_preserves_crlf_ticket_line_endings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(tmp_path)
+    ticket = ("Ticket context.\n" + _TICKET).replace("\n", "\r\n").encode("utf-8")
+    ticket_path.write_bytes(ticket)
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: None)
+    monkeypatch.chdir(repo)
+    report_path = tmp_path / "crlf-ticket-report.md"
+
+    exit_code = cli.main(
+        [
+            "check",
+            "--base",
+            base_sha,
+            "--head",
+            head_sha,
+            "--case-dir",
+            str(repo / "case"),
+            "--implementation",
+            "shipping.py",
+            "--tests",
+            "pr_tests.py",
+            "--target",
+            "qualifies",
+            "--local-ticket",
+            str(ticket_path),
+            "--approved-plan",
+            str(plan_path),
+            "--replay-approved-plan",
+            "--report",
+            str(report_path),
+        ]
+    )
+
+    assert exit_code == 1
+    report_bytes = report_path.read_bytes()
+    assert b"Ticket context.\r\r\n" not in report_bytes
+    assert b"Ticket context.\r\nFor nonnegative" in report_bytes
+    assert b"\r\r\n" not in report_bytes
+
+
+def test_legacy_preflight_uses_selected_ticket_from_head_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base_sha, _head_sha, _ticket_path, _plan_path = _stage_repo(tmp_path)
+    case = repo / "case"
+    selected_ticket = case / "selected-ticket.md"
+    committed_ticket = "Selected committed ticket text.\n"
+    selected_ticket.write_text(committed_ticket, encoding="utf-8")
+    _git(repo, "add", "case/selected-ticket.md")
+    _git(repo, "commit", "-m", "add selected ticket")
+    head_sha = _git(repo, "rev-parse", "HEAD")
+    selected_ticket.write_text("Uncommitted stale ticket text.\n", encoding="utf-8")
+    (case / "ticket.md").unlink()
+
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: None)
+    monkeypatch.chdir(repo)
+    report_path = tmp_path / "legacy-preflight-report.md"
+
+    exit_code = cli.main(
+        [
+            "check",
+            "--base",
+            base_sha,
+            "--head",
+            head_sha,
+            "--case-dir",
+            str(case),
+            "--ticket",
+            "selected-ticket.md",
+            "--implementation",
+            "shipping.py",
+            "--tests",
+            "pr_tests.py",
+            "--target",
+            "qualifies",
+            "--report",
+            str(report_path),
+        ]
+    )
+
+    assert exit_code == 1
+    report = report_path.read_text(encoding="utf-8")
+    assert committed_ticket in report
+    assert "Uncommitted stale ticket text." not in report
+    assert "Docker image identity could not be resolved" in report
+
+
 def test_local_live_confirmed_mismatch_uses_accepted_plan_and_keeps_header(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1886,6 +1989,23 @@ def test_local_live_cache_hit_skips_inference_and_still_executes(
     assert "- Generated test digest: `sha256:" in second_text
 
 
+def test_pr_tests_fixture_does_not_cover_boundary_mutant() -> None:
+    calls = [
+        node.args[0].value
+        for node in ast.walk(ast.parse(_PR_TESTS))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "qualifies"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+    ]
+    mutants = generate_mutants(_CORRECTED_IMPL, {3})
+
+    assert calls == [40, 80]
+    assert len(mutants) == 1
+    assert (mutants[0].original, mutants[0].replacement) == (">=", ">")
+
+
 def test_local_live_cache_hit_replays_with_real_docker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1937,9 +2057,12 @@ def test_local_live_cache_hit_replays_with_real_docker(
     assert state["calls"] == 1
     first = reports[0].read_text(encoding="utf-8")
     second = reports[1].read_text(encoding="utf-8")
+    for text in (first, second):
+        assert "**Status:** WARN" in text
+        assert "- Survived: 1" in text
+        assert "- Killed: 0" in text
     assert "Cache: miss" in first
     assert "Cache: hit" in second
-    assert "**Status:** PASS" in second
     assert "- Docker image ID: `sha256:" in second
     assert "`property`: `complete`" in second
     assert "`mutation`: `complete`" in second
@@ -2134,6 +2257,7 @@ def _replay_command(
     ticket_path: Path,
     plan_path: Path,
     report_path: Path,
+    target: str = "qualifies",
     extra: tuple[str, ...] = (),
 ) -> list[str]:
     return [
@@ -2149,7 +2273,7 @@ def _replay_command(
         "--tests",
         "pr_tests.py",
         "--target",
-        "qualifies",
+        target,
         "--local-ticket",
         str(ticket_path),
         "--approved-plan",
@@ -2379,3 +2503,412 @@ def test_requirement_map_without_local_ticket_and_plan_is_rejected(
         ]
     )
     assert exit_code == 2
+
+
+_AMBIGUOUS_IMPL = (
+    "def qualifies(total: int) -> bool:\n"
+    "    return total >= 50\n"
+    "\n"
+    "def qualifies(total: int) -> bool:\n"
+    "    return total > 50\n"
+)
+_PRIVATE_IMPL = (
+    "def _qualifies(total: int) -> bool:\n"
+    "    return total >= 50\n"
+    "\n"
+    "def qualifies(total: int) -> bool:\n"
+    "    return total >= 50\n"
+)
+_METHOD_IMPL = (
+    "class Shipping:\n"
+    "    def qualifies(self, total: int) -> bool:\n"
+    "        return total >= 50\n"
+)
+_NESTED_METHOD_IMPL = (
+    "class Shipping:\n"
+    "    class Inner:\n"
+    "        def qualifies(self, total: int) -> bool:\n"
+    "            return total >= 50\n"
+)
+_ASYNC_IMPL = "async def qualifies(total: int) -> bool:\n    return total >= 50\n"
+_UNSUPPORTED_SIGNATURE_IMPL = (
+    "def qualifies(total: int, strict: bool) -> bool:\n"
+    "    return total >= 50 and strict\n"
+)
+
+
+@pytest.mark.parametrize("mode", ["local_replay", "legacy"])
+@pytest.mark.parametrize(
+    "case_id,head_impl,target,expected,excluded",
+    [
+        (
+            "deletion_only",
+            "",
+            "qualifies",
+            ("'qualifies' is absent from the head snapshot",),
+            ("no changed implementation lines",),
+        ),
+        (
+            "absent",
+            _CORRECTED_IMPL,
+            "missing_target",
+            ("'missing_target' is absent from the head snapshot",),
+            (
+                " is ambiguous",
+                " is private",
+                " is a method",
+                " is an async function",
+                " unsupported signature",
+            ),
+        ),
+        (
+            "ambiguous",
+            _AMBIGUOUS_IMPL,
+            "qualifies",
+            (
+                "'qualifies' is ambiguous in the head snapshot",
+                "2 top-level definitions at lines",
+            ),
+            (
+                " is absent",
+                " is private",
+                " is a method",
+                " is an async function",
+                " unsupported signature",
+            ),
+        ),
+        (
+            "absent_private_name",
+            _CORRECTED_IMPL,
+            "_missing",
+            ("'_missing' is absent from the head snapshot",),
+            (
+                " is ambiguous",
+                " is private",
+                " is a method",
+                " is an async function",
+                " unsupported signature",
+            ),
+        ),
+        (
+            "qualified_method",
+            _METHOD_IMPL,
+            "Shipping.qualifies",
+            ("'Shipping.qualifies' is a method on class Shipping and unsupported",),
+            (
+                " is absent",
+                " is ambiguous",
+                " is private",
+                " is an async function",
+                " unsupported signature",
+            ),
+        ),
+        (
+            "private",
+            _PRIVATE_IMPL,
+            "_qualifies",
+            ("'_qualifies' is private (leading '_') and unsupported",),
+            (
+                " is absent",
+                " is ambiguous",
+                " is a method",
+                " is an async function",
+                " unsupported signature",
+            ),
+        ),
+        (
+            "method",
+            _METHOD_IMPL,
+            "qualifies",
+            ("'qualifies' is a method on class Shipping and unsupported",),
+            (
+                " is absent",
+                " is ambiguous",
+                " is private",
+                " is an async function",
+                " unsupported signature",
+            ),
+        ),
+        (
+            "async",
+            _ASYNC_IMPL,
+            "qualifies",
+            ("'qualifies' is an async function and unsupported",),
+            (
+                " is absent",
+                " is ambiguous",
+                " is private",
+                " is a method",
+                " unsupported signature",
+            ),
+        ),
+        (
+            "unsupported_signature",
+            _UNSUPPORTED_SIGNATURE_IMPL,
+            "qualifies",
+            (
+                "'qualifies' has an unsupported signature for the approved plan",
+                "approved interface requires unsupported additional arguments",
+            ),
+            (
+                " is absent",
+                " is ambiguous",
+                " is private",
+                " is a method",
+                " is an async function",
+            ),
+        ),
+    ],
+)
+def test_target_rejection_reason_is_specific_and_never_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    case_id: str,
+    head_impl: str,
+    target: str,
+    expected: tuple[str, ...],
+    excluded: tuple[str, ...],
+) -> None:
+    repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path,
+        head_impl=head_impl,
+        conflict_ticket=(
+            _TICKET.encode("utf-8")
+            if mode == "legacy"
+            else b"HEAD_TICKET_CONFLICT: shipping is free at 51 or more.\n"
+        ),
+        conflict_plan=(
+            json.dumps(_APPROVED_PLAN_DICT).encode("utf-8")
+            if mode == "legacy"
+            else b"{INVALID JSON HEAD PLAN_CONFLICT"
+        ),
+    )
+    exec_calls = _mock_execution(monkeypatch, spec_passed=True)
+    monkeypatch.chdir(repo)
+    report_path = tmp_path / f"rejection-{mode}-{case_id}.md"
+    if mode == "local_replay":
+        command = _replay_command(
+            repo=repo,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            ticket_path=ticket_path,
+            plan_path=plan_path,
+            report_path=report_path,
+            target=target,
+        )
+    else:
+        command = [
+            "check",
+            "--base",
+            base_sha,
+            "--head",
+            head_sha,
+            "--case-dir",
+            str(repo / "case"),
+            "--ticket",
+            "ticket.md",
+            "--plan",
+            "spec_plan.json",
+            "--implementation",
+            "shipping.py",
+            "--tests",
+            "pr_tests.py",
+            "--target",
+            target,
+            "--report",
+            str(report_path),
+        ]
+
+    exit_code = cli.main(command)
+
+    stderr = capsys.readouterr().err
+    assert exit_code == 2
+    assert exec_calls == []
+    assert not report_path.exists()
+    for fragment in expected:
+        assert fragment in stderr
+    assert "absent or ambiguous" not in stderr
+    for fragment in excluded:
+        assert fragment not in stderr
+
+
+@pytest.mark.parametrize("mode", ["local_replay", "legacy"])
+@pytest.mark.parametrize("deleted_file", [False, True])
+def test_deletion_only_target_reports_absence_before_changed_line_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    deleted_file: bool,
+) -> None:
+    repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path,
+        head_impl="",
+        conflict_ticket=(
+            _TICKET.encode("utf-8")
+            if mode == "legacy"
+            else b"HEAD_TICKET_CONFLICT: shipping is free at 51 or more.\n"
+        ),
+        conflict_plan=(
+            json.dumps(_APPROVED_PLAN_DICT).encode("utf-8")
+            if mode == "legacy"
+            else b"{INVALID JSON HEAD PLAN_CONFLICT"
+        ),
+    )
+    if deleted_file:
+        _git(repo, "rm", "case/shipping.py")
+        _git(repo, "commit", "-m", "delete implementation")
+        head_sha = _git(repo, "rev-parse", "HEAD")
+    calls = _mock_execution(monkeypatch, spec_passed=True)
+    monkeypatch.chdir(repo)
+    report_path = tmp_path / f"deletion-only-{mode}.md"
+    command = (
+        _replay_command(
+            repo=repo,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            ticket_path=ticket_path,
+            plan_path=plan_path,
+            report_path=report_path,
+            target="qualifies",
+        )
+        if mode == "local_replay"
+        else [
+            "check",
+            "--base",
+            base_sha,
+            "--head",
+            head_sha,
+            "--case-dir",
+            str(repo / "case"),
+            "--ticket",
+            "ticket.md",
+            "--plan",
+            "spec_plan.json",
+            "--implementation",
+            "shipping.py",
+            "--tests",
+            "pr_tests.py",
+            "--target",
+            "qualifies",
+            "--report",
+            str(report_path),
+        ]
+    )
+
+    exit_code = cli.main(command)
+
+    stderr = capsys.readouterr().err
+    assert exit_code == 2
+    assert "'qualifies' is absent from the head snapshot" in stderr
+    assert "no changed implementation lines" not in stderr
+    assert calls == []
+    assert not report_path.exists()
+
+
+def test_qualified_method_lookup_ignores_nested_classes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, base_sha, head_sha, ticket_path, plan_path = _stage_repo(
+        tmp_path, head_impl=_NESTED_METHOD_IMPL
+    )
+    exec_calls = _mock_execution(monkeypatch, spec_passed=True)
+    monkeypatch.chdir(repo)
+    report_path = tmp_path / "nested-method-rejection.md"
+    command = _replay_command(
+        repo=repo,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        ticket_path=ticket_path,
+        plan_path=plan_path,
+        report_path=report_path,
+        target="Shipping.qualifies",
+    )
+
+    exit_code = cli.main(command)
+
+    stderr = capsys.readouterr().err
+    assert exit_code == 2
+    assert exec_calls == []
+    assert not report_path.exists()
+    assert "'Shipping.qualifies' is absent from the head snapshot" in stderr
+    assert "is a method" not in stderr
+
+
+def test_target_rejection_codes_cover_syntax_nested_mixed_and_valid() -> None:
+    plan = StructuredTestPlan.from_mapping(_APPROVED_PLAN_DICT)
+
+    def check(source: str, target: str = "qualifies") -> str | None:
+        return cli._target_rejection_reason(
+            source=source,
+            relative_path="impl.py",
+            target=target,
+            label=f"'{target}'",
+            plan=plan,
+        )
+
+    assert "[SYNTAX_ERROR(2)]" in (
+        check("def qualifies(total: int) -> bool:\n    return (\n") or ""
+    )
+    assert "[ABSENT]" in (
+        check("def other(total: int) -> bool:\n    return True\n") or ""
+    )
+    assert "[METHOD]" in (check(_METHOD_IMPL) or "")
+    assert "[NESTED]" in (
+        check(
+            "def outer():\n    def qualifies(total: int) -> bool:\n        return total >= 50\n"
+        )
+        or ""
+    )
+    assert "[NESTED]" in (
+        check(
+            "def outer():\n    def qualifies(total: int) -> bool:\n        return True\n\n"
+            "class Shipping:\n    def qualifies(self, total: int) -> bool:\n        return True\n"
+        )
+        or ""
+    )
+    assert "[METHOD]" in (
+        check(
+            "class Shipping:\n    def qualifies(self, total: int) -> bool:\n        return True\n\n"
+            "def outer():\n    def qualifies(total: int) -> bool:\n        return True\n"
+        )
+        or ""
+    )
+    assert "[PRIVATE]" in (check(_PRIVATE_IMPL, target="_qualifies") or "")
+    assert "[ASYNC]" in (check(_ASYNC_IMPL) or "")
+    assert "[AMBIGUOUS]" in (check(_AMBIGUOUS_IMPL) or "")
+    assert "[AMBIGUOUS]" in (
+        check(
+            "async def _qualifies(total: int) -> bool:\n    return True\n\n"
+            "async def _qualifies(total: int) -> bool:\n    return False\n",
+            target="_qualifies",
+        )
+        or ""
+    )
+    assert "[PRIVATE]" in (
+        check(
+            "async def _qualifies(total: int) -> bool:\n    return True\n",
+            target="_qualifies",
+        )
+        or ""
+    )
+    assert "[UNSUPPORTED_SIGNATURE(strict)]" in (
+        check(_UNSUPPORTED_SIGNATURE_IMPL) or ""
+    )
+    assert "[ABSENT]" in (
+        check(
+            "if True:\n    def qualifies(total: int) -> bool:\n        return total >= 50\n"
+        )
+        or ""
+    )
+    assert (
+        check(
+            "@decorator\ndef qualifies(total: int) -> bool:\n    return total >= 50\n"
+        )
+        is None
+    )
+    assert check("def qualifies(total: int) -> bool:\n    return total >= 50\n") is None

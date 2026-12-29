@@ -11,7 +11,11 @@ from decimal import Decimal
 from .generate.cost import UsageMetrics
 from .requirements import RequirementEvidence
 from .verify.boundary_witness import BoundaryWitnessResult
-from .verify.mutation_runner import MutationReport
+from .verify.mutation_runner import (
+    MutationReport,
+    _unrecognized_outcomes,
+    _valid_scored_evidence,
+)
 from .verify.adapter_result import AdapterOutcome, render_adapter_outcome
 from .verify.compare import CompareResult, _dumps_json
 
@@ -47,6 +51,19 @@ class CheckResult:
     plan_digest: str | None = None
     generated_digest: str | None = None
     requirement_evidence: RequirementEvidence | None = None
+
+    @property
+    def has_confirmed_mismatch(self) -> bool:
+        return (
+            self.spec_passed is False
+            or (
+                self.boundary_witness is not None
+                and self.boundary_witness.has_confirmed_mismatch
+            )
+            or any(
+                item.has_confirmed_mismatch for item in self.extra_boundary_witnesses
+            )
+        )
 
 
 def render_adapter_markdown(
@@ -410,21 +427,39 @@ def render_markdown(result: CheckResult) -> str:
         and mutation.baseline.cleanup_error is None
         and mutation.baseline_error is None
     )
+    zero_mutants = (
+        mutation is not None
+        and baseline_ok
+        and mutation.unrun == 0
+        and mutation.errors == 0
+        and mutation.timeouts == 0
+        and mutation.incomplete_reason is None
+        and not mutation.outcomes
+        and mutation.score is None
+    )
+    inconsistent_score = (
+        mutation is not None
+        and baseline_ok
+        and not mutation.outcomes
+        and mutation.score is not None
+    )
+    malformed_outcomes = mutation is not None and _unrecognized_outcomes(
+        mutation.outcomes
+    )
     unresolved = (
         mutation is None
         or not baseline_ok
         or mutation.unrun > 0
         or mutation.errors > 0
         or mutation.timeouts > 0
-        or mutation.score is None
+        or mutation.incomplete_reason is not None
+        or malformed_outcomes
+        or (not zero_mutants and not _valid_scored_evidence(mutation))
     )
     all_witnesses = (
         (boundary_witness,) if boundary_witness is not None else ()
     ) + extra_witnesses
     witness_complete = all(item.complete for item in all_witnesses)
-    witness_confirmed_mismatch = any(
-        item.has_confirmed_mismatch for item in all_witnesses
-    )
     complete = (
         checks_complete
         and not unresolved
@@ -432,11 +467,12 @@ def render_markdown(result: CheckResult) -> str:
         and witness_complete
         and (requirement_evidence is None or requirement_evidence.complete)
     )
-    if not complete:
-        verdict = "INCOMPLETE"
-    elif spec_passed is False or witness_confirmed_mismatch:
+    has_mutant_evidence = mutation is not None and bool(mutation.outcomes)
+    if result.has_confirmed_mismatch:
         verdict = "FAIL"
-    elif mutation is not None and mutation.survived:
+    elif not complete or not (zero_mutants or has_mutant_evidence):
+        verdict = "INCOMPLETE"
+    elif zero_mutants or (mutation is not None and mutation.survived):
         verdict = "WARN"
     else:
         verdict = "PASS"
@@ -589,7 +625,13 @@ def render_markdown(result: CheckResult) -> str:
         ]
     )
     if mutation is not None:
-        score = "not available" if mutation.score is None else f"{mutation.score:.1%}"
+        score = (
+            "not available (zero mutants)"
+            if zero_mutants
+            else "not available"
+            if mutation.score is None or inconsistent_score or malformed_outcomes
+            else f"{mutation.score:.1%}"
+        )
         lines.extend(
             [
                 f"- Baseline: {'passed' if baseline_ok else 'not passed'}",
@@ -602,6 +644,21 @@ def render_markdown(result: CheckResult) -> str:
                 "",
             ]
         )
+        if inconsistent_score:
+            lines.append(
+                "A mutation score was reported without mutant outcomes; "
+                "actual mutant evidence is missing."
+            )
+        if malformed_outcomes:
+            lines.append(
+                "Mutation outcomes include an unrecognized status; "
+                "mutation evidence is incomplete."
+            )
+        if zero_mutants:
+            lines.append(
+                "Zero mutants were generated for these changed lines; "
+                "no mutation score is available, so this is not a pass."
+            )
         survivors = [item for item in mutation.outcomes if item.status == "survived"]
         lines.extend(["### Surviving edits", ""])
         if not survivors:

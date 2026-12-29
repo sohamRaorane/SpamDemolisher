@@ -208,8 +208,10 @@ class CliReviewEvaluator:
             if not report_path.is_file():
                 return self._incomplete(identity, "evaluation produced no report")
             report = report_path.read_text(encoding="utf-8")
-            status = _STATUS_RE.search(report)
-            revision = _REVISION_RE.search(report)
+            header_end = report.find("\n**Ticket:** ")
+            generated_header = report if header_end < 0 else report[:header_end]
+            status = _STATUS_RE.search(generated_header)
+            revision = _REVISION_RE.search(generated_header)
             if (
                 status is None
                 or revision is None
@@ -227,22 +229,92 @@ class CliReviewEvaluator:
                 return self._incomplete(
                     identity, "evaluation exit status disagrees with report"
                 )
+            ticket_text = (
+                ticket.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").strip()
+            )
+            ticket_marker = "**Ticket:** "
+            ticket_start = report.find(ticket_marker)
+            if ticket_start < 0:
+                return self._incomplete(identity, "evaluation report ticket is missing")
+            verified_ticket = ticket_marker + ticket_text + "\n\n"
+            generated_start = ticket_start + len(verified_ticket)
+            if not report.startswith(verified_ticket, ticket_start):
+                return self._incomplete(
+                    identity, "evaluation report ticket does not match evaluator input"
+                )
+            if not report.startswith("## Completion\n", generated_start):
+                return self._incomplete(
+                    identity, "evaluation report generated sections are missing"
+                )
+            generated_report = report[generated_start:]
+
+            def section(name: str) -> str | None:
+                headings = list(
+                    re.finditer(
+                        rf"^## {re.escape(name)}[ \t]*$",
+                        generated_report,
+                        flags=re.MULTILINE,
+                    )
+                )
+                if len(headings) != 1:
+                    return None
+                section_start = headings[0].end()
+                end_match = re.search(
+                    r"^## ", generated_report[section_start:], flags=re.MULTILINE
+                )
+                section_end = (
+                    section_start + end_match.start()
+                    if end_match is not None
+                    else len(generated_report)
+                )
+                return generated_report[section_start:section_end].strip()
+
+            completion_section = section("Completion")
+            mutation_section = section("Mutation results")
+            if completion_section is None or mutation_section is None:
+                return self._incomplete(
+                    identity, "evaluation report required generated section is missing"
+                )
+            requirement_section = section("Requirement coverage")
+            boundary_sections = "\n".join(
+                match.group(1).strip()
+                for match in re.finditer(
+                    r"^## Boundary observations(?: \(additional \d+\))?[ \t]*$\n"
+                    r"(.*?)(?=^## |\Z)",
+                    generated_report,
+                    flags=re.MULTILINE | re.DOTALL,
+                )
+            )
+            rows = re.findall(
+                r"^- (?:Killed|Survived|Errors|Timeouts|Unrun):.*$",
+                mutation_section,
+                re.MULTILINE,
+            )
+            unavailable_marker = "Mutation results are unavailable." in mutation_section
             mutation_counts = {
-                name.lower(): int(count) for name, count in _MUTATION_RE.findall(report)
+                name.lower(): int(count)
+                for name, count in _MUTATION_RE.findall(mutation_section)
             }
             required_counts = {"killed", "survived", "errors", "timeouts", "unrun"}
-            if required_counts <= set(mutation_counts):
+            if unavailable_marker and rows:
+                return self._incomplete(identity, "mutation evidence is malformed")
+            if required_counts == set(mutation_counts) and len(rows) == len(
+                required_counts
+            ):
                 mutation_counts_text = "; ".join(
                     f"{name}={mutation_counts[name]}"
                     for name in ("killed", "survived", "errors", "timeouts", "unrun")
                 )
-            elif status_value == "INCOMPLETE" and not mutation_counts:
+            elif (
+                status_value in {"INCOMPLETE", "FAIL"}
+                and mutation_section == "Mutation results are unavailable."
+            ):
                 mutation_counts_text = "unavailable"
-            elif status_value == "INCOMPLETE":
+            elif status_value in {"INCOMPLETE", "FAIL"}:
                 return self._incomplete(identity, "mutation evidence is malformed")
             else:
                 return self._incomplete(identity, "mutation evidence is missing")
-            spec_match = _SPEC_TEST_RE.search(report)
+            spec_match = _SPEC_TEST_RE.search(completion_section)
             if spec_match is not None and spec_match.group(1) == "passed":
                 spec_test_result = "Specification tests passed."
             elif spec_match is not None and spec_match.group(1) == "failed":
@@ -256,6 +328,15 @@ class CliReviewEvaluator:
                 )
                 limitations_text = (
                     "Evidence is incomplete; no successful check is claimed. "
+                    "See local replay report for detailed evidence."
+                )
+            elif status_value == "FAIL" and mutation_counts_text == "unavailable":
+                summary_text = (
+                    "FAIL review for the approved boundary eligibility ticket; "
+                    "mutation evidence unavailable."
+                )
+                limitations_text = (
+                    "Mutation evidence unavailable; confirmed mismatch preserved. "
                     "See local replay report for detailed evidence."
                 )
             elif status_value == "INCOMPLETE":
@@ -276,9 +357,11 @@ class CliReviewEvaluator:
                 "checked_revision": identity.head_sha,
                 "scope": "Boundary eligibility: is_eligible(age: int) -> bool.",
                 "summary": summary_text,
-                "unresolved_requirements": self._requirement_summary(report),
+                "unresolved_requirements": self._requirement_summary(
+                    requirement_section or ""
+                ),
                 "strongest_example": self._strongest_example(
-                    report, status_value, spec_test_result
+                    boundary_sections, status_value, spec_test_result
                 ),
                 "mutation_counts": mutation_counts_text,
                 "replay": format_replay_command(identity),

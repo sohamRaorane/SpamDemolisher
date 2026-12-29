@@ -299,25 +299,25 @@ def assess_requirement_coverage(
             and item.clause.requirement_id not in evidenced_requirement_ids
         ):
             state = "linked_not_executed" if linked_ids else "unmatched"
-        elif item.missing:
-            state = "partial"
         elif not linked_ids:
-            state = "unmatched"
+            state = "partial" if item.missing else "unmatched"
         else:
             executed_for_clause = [
                 identifier for identifier in linked_ids if identifier in executions
             ]
-            if not executed_for_clause:
-                state = "linked_not_executed"
-            elif any(
+            if any(
                 executions[identifier] == "failed" for identifier in executed_for_clause
             ):
                 state = "failed"
+            elif item.missing:
+                state = "partial"
             elif any(
                 executions[identifier] == "incomplete"
                 for identifier in executed_for_clause
             ):
                 state = "incomplete"
+            elif not executed_for_clause:
+                state = "linked_not_executed"
             elif len(executed_for_clause) < len(linked_ids):
                 state = "partial"
             else:
@@ -334,17 +334,17 @@ def assess_requirement_coverage(
                 missing=item.missing,
             )
         )
-        if state == "partial" and item.missing:
+        if item.missing:
             limitations.append(
                 f"requirement {item.clause.requirement_id} has missing links: "
                 f"{', '.join(item.missing)}"
             )
-        elif state == "partial":
+        if state == "partial" and not item.missing:
             limitations.append(
                 f"requirement {item.clause.requirement_id} has linked callables "
                 "that were not executed by this run"
             )
-        elif state == "unmatched":
+        if state == "unmatched":
             limitations.append(
                 f"requirement {item.clause.requirement_id} has no linked changed callable"
             )

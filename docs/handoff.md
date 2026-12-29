@@ -14,6 +14,8 @@ The focused Windows WP1 suite passed 200 tests with one skip at `0b106ff0`.
 The initial full Linux run found three failures in mocked evidence and image
 setup. The follow-up updates those fixtures to match the current evidence contract.
 
+The Linux gate on commit bcbf1be1 exited 0. Pytest reported 1048 passed and 32 skipped for platform or Docker prerequisites. Ruff lint and format, both mypy targets, compileall, and diff whitespace checks exited 0.
+
 ## Phase 5 status
 
 Phase 5 scope was approved by the user on 2026-12-24 for the existing [demo PR #8](https://github.com/sohamRaorane/SpamDemolisher/pull/8), with live refs read at run time and minimal GitHub write capability limited to the trusted publisher. The approved spec is [p5-github-review-delivery.md](specs/p5-github-review-delivery.md); tasks are [P5-01](tasks/p5-01-job-lifecycle.md), [P5-02](tasks/p5-02-trusted-github-boundary.md), and [P5-03](tasks/p5-03-demo-gate.md).

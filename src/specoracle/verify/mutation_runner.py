@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import tempfile
 from collections.abc import Callable, Sequence
@@ -101,11 +102,20 @@ class MutationReport:
 
 
 def _valid_scored_evidence(report: MutationReport) -> bool:
-    return (
-        bool(report.outcomes)
-        and all(item.status in {"killed", "survived"} for item in report.outcomes)
-        and report.score is not None
-    )
+    if not report.outcomes or report.score is None:
+        return False
+    resolved = [
+        item for item in report.outcomes if item.status in {"killed", "survived"}
+    ]
+    if len(resolved) != len(report.outcomes):
+        return False
+    identifiers = [item.mutation_id for item in report.outcomes]
+    if any(not identifier for identifier in identifiers) or len(
+        set(identifiers)
+    ) != len(identifiers):
+        return False
+    expected_score = sum(item.status == "killed" for item in resolved) / len(resolved)
+    return math.isfinite(report.score) and report.score == expected_score
 
 
 def _unrecognized_outcomes(outcomes: Sequence[MutantOutcome]) -> bool:

@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from src.specoracle.verify.mutation_runner import evaluate_mutants
+from src.specoracle.verify.mutation_runner import (
+    MutationReport,
+    MutantOutcome,
+    _valid_scored_evidence,
+    evaluate_mutants,
+)
 from src.specoracle.verify.sandbox import SandboxError, SandboxResult
 
 
@@ -152,3 +157,46 @@ def test_no_mutants_has_no_score(tmp_path, monkeypatch) -> None:
 
     assert report.outcomes == ()
     assert report.score is None
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        MutationReport(
+            None, None, (MutantOutcome("a", 1, "x", "killed", 0.1),), 0, 0.0
+        ),
+        MutationReport(
+            None, None, (MutantOutcome("a", 1, "x", "survived", 0.1),), 0, 1.0
+        ),
+        MutationReport(
+            None, None, (MutantOutcome("a", 1, "x", "killed", 0.1),), 0, float("nan")
+        ),
+        MutationReport(
+            None,
+            None,
+            (
+                MutantOutcome("a", 1, "x", "killed", 0.1),
+                MutantOutcome("a", 2, "y", "survived", 0.1),
+            ),
+            0,
+            0.5,
+        ),
+        MutationReport(None, None, (MutantOutcome("", 1, "x", "killed", 0.1),), 0, 1.0),
+    ],
+)
+def test_rejects_inconsistent_or_ambiguous_scored_evidence(report) -> None:
+    assert not _valid_scored_evidence(report)
+
+
+def test_accepts_score_matching_unique_resolved_mutants() -> None:
+    report = MutationReport(
+        None,
+        None,
+        (
+            MutantOutcome("a", 1, "x", "killed", 0.1),
+            MutantOutcome("b", 2, "y", "survived", 0.1),
+        ),
+        0,
+        0.5,
+    )
+    assert _valid_scored_evidence(report)

@@ -532,8 +532,6 @@ def _open_posix_directory_chain(parent: Path) -> int:
 
 
 def _lock_windows_directory_chain(parent: Path) -> list[int]:
-    if sys.platform != "win32":
-        raise OSError("Windows directory locking is only available on Windows")
     handles: list[int] = []
     current = Path(parent.anchor)
     try:
@@ -895,8 +893,6 @@ def _write_report_windows_locked(
 
 
 def _write_windows_report_chunk(file_fd: int, chunk: bytes) -> int:
-    if sys.platform != "win32":
-        raise OSError("Windows native operation is only available on Windows")
     return os.write(file_fd, chunk)
 
 

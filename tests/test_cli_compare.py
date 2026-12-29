@@ -292,7 +292,6 @@ def test_windows_report_parent_creation_and_publication_use_relative_handles(
     monkeypatch.setattr(cli, "_open_windows_directory_handle", lambda *_args: 1)
     monkeypatch.setattr(cli, "_validate_windows_directory_handle", lambda _handle: None)
     monkeypatch.setattr(cli, "_close_windows_directory_chain", lambda _handles: None)
-    monkeypatch.setattr(cli.os, "name", "nt")
     handles = cli._lock_windows_directory_chain(parent)
     assert handles
     assert all(name for _, name, _ in created)
@@ -304,7 +303,6 @@ def test_windows_report_root_handle_does_not_request_delete_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requested: list[int] = []
-    monkeypatch.setattr(cli.os, "name", "nt")
     monkeypatch.setattr(
         cli,
         "_open_windows_directory_handle",

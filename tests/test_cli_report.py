@@ -262,6 +262,7 @@ def test_cli_writes_incomplete_report_and_returns_failure(
         limitations=("Docker unavailable",),
         checks_complete=False,
     )
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:synthetic")
     monkeypatch.setattr(cli, "_run_check", lambda _args: (result, 1))
     report_path = tmp_path / "report.md"
 

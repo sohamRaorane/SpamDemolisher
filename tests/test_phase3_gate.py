@@ -93,6 +93,10 @@ def _spec_stderr(passed: bool = True) -> str:
             "teardown": "passed",
         },
     }
+    if not passed:
+        reports["test_spec.py::test_qualifies_true_from_boundary"]["call_failure"] = (
+            "assertion"
+        )
     return _SPEC_RESULT_PREFIX + json.dumps(reports, sort_keys=True)
 
 

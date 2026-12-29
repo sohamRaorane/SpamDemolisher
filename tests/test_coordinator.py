@@ -423,15 +423,14 @@ def test_generated_specification_tests_cannot_kill_mutants():
         image="synthetic",
         timeout=5,
         run_sandbox=property_runner,
-        evaluate_mutants=lambda implementation,
-        tests,
-        changed_lines,
-        **kwargs: evaluate_mutants(
-            implementation,
-            tests,
-            changed_lines,
-            sandbox_runner=mutant_sandbox,
-            **kwargs,
+        evaluate_mutants=lambda implementation, tests, changed_lines, **kwargs: (
+            evaluate_mutants(
+                implementation,
+                tests,
+                changed_lines,
+                sandbox_runner=mutant_sandbox,
+                **kwargs,
+            )
         ),
         run_boundary_witness=lambda **_kwargs: BoundaryWitnessResult(
             "qualifies", "total", 50, 49, 51, ()

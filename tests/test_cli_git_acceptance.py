@@ -27,20 +27,22 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def test_check_uses_committed_snapshot_and_fails_closed(tmp_path: Path) -> None:
-    docker = shutil.which("docker")
-    if docker is None:
-        pytest.skip("Docker CLI is unavailable")
-    engine = subprocess.run(
-        [docker, "info"], capture_output=True, timeout=10, check=False
-    )
+    try:
+        engine = subprocess.run(
+            ["docker", "info"], capture_output=True, text=True, timeout=10
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        pytest.skip(f"Docker engine prerequisite unavailable: {exc}")
+    if engine.returncode != 0:
+        pytest.skip("Docker engine prerequisite unavailable")
     image = subprocess.run(
-        [docker, "image", "inspect", "specoracle-boundary-eligibility:latest"],
+        ["docker", "image", "inspect", "specoracle-boundary-eligibility:latest"],
         capture_output=True,
+        text=True,
         timeout=10,
-        check=False,
     )
-    if engine.returncode or image.returncode:
-        pytest.skip("Docker engine or acceptance image is unavailable")
+    if image.returncode != 0:
+        pytest.skip("acceptance image prerequisite unavailable")
 
     repo = tmp_path / "demo"
     case = repo / "evals" / "cases" / "boundary_eligibility"
@@ -130,6 +132,9 @@ def test_check_uses_committed_snapshot_and_fails_closed(tmp_path: Path) -> None:
     if "INCOMPLETE" in output:
         assert "**Status:** INCOMPLETE" in output, output
         assert "Checks complete: **no**" in output, output
+        if "Docker image identity could not be resolved" in output:
+            assert "Specification tests: **unknown**" in output, output
+            return
         assert "Specification tests: **failed**" in output, output
     else:
         assert "**Status:** FAIL" in output

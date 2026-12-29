@@ -133,6 +133,8 @@ def test_build_docker_command_uses_only_restricted_options(
         "/tmp:rw,noexec,nosuid,nodev,size=16m",
         "--tmpfs",
         "/var/tmp:rw,noexec,nosuid,nodev,size=16m",
+        "--tmpfs",
+        "/snapshot:rw,exec,nosuid,nodev,size=16m",
         "--mount",
         f"type=bind,source={stage_dir},target=/work,readonly",
         "--workdir",
@@ -538,10 +540,13 @@ def test_normal_tmpfs_size_has_no_extra_mount_options(tmp_path: Path) -> None:
     assert tmpfs_args == [
         "/tmp:rw,noexec,nosuid,nodev,size=64m",
         "/var/tmp:rw,noexec,nosuid,nodev,size=64m",
+        "/snapshot:rw,exec,nosuid,nodev,size=64m",
     ]
 
 
-def test_executable_snapshot_uses_exec_tmpfs(tmp_path: Path) -> None:
+def test_snapshot_execution_mount_is_separate_from_noexec_scratch(
+    tmp_path: Path,
+) -> None:
     argv = sandbox_module.build_docker_command(
         image=DEFAULT_IMAGE,
         command=("python", "-m", "pytest"),
@@ -555,8 +560,9 @@ def test_executable_snapshot_uses_exec_tmpfs(tmp_path: Path) -> None:
         argv[index + 1] for index, value in enumerate(argv) if value == "--tmpfs"
     ]
     assert tmpfs_args == [
-        "/tmp:rw,exec,nosuid,nodev,size=64m",
-        "/var/tmp:rw,exec,nosuid,nodev,size=64m",
+        "/tmp:rw,noexec,nosuid,nodev,size=64m",
+        "/var/tmp:rw,noexec,nosuid,nodev,size=64m",
+        "/snapshot:rw,exec,nosuid,nodev,size=64m",
     ]
 
 
@@ -599,6 +605,7 @@ def test_staged_modes_are_restored_inside_the_execution_container(
         captured["command"] = kwargs["command"]
         captured["stage_root"] = kwargs["stage_dir"]
         captured["allow_executable_tmpfs"] = kwargs["allow_executable_tmpfs"]
+        captured["readonly_snapshot"] = kwargs["readonly_snapshot"]
         return ("docker", "run")
 
     def execute(*_args):
@@ -635,6 +642,7 @@ def test_staged_modes_are_restored_inside_the_execution_container(
         source_root=source_root,
         image=DEFAULT_IMAGE,
         limits=SandboxLimits(timeout_seconds=5),
+        readonly_snapshot=True,
     )
 
     assert result.exit_code == 0
@@ -645,6 +653,9 @@ def test_staged_modes_are_restored_inside_the_execution_container(
     assert "os.chmod" in captured["launcher"]
     assert "os.execvpe" in captured["launcher"]
     assert captured["allow_executable_tmpfs"] is True
+    assert captured["readonly_snapshot"] is True
+    assert "os.setuid(65534)" in captured["launcher"]
+    assert "os.chown(path, 0, 0)" in captured["launcher"]
 
 
 def test_docker_mode_probe_preserves_or_fails_closed(

@@ -12,11 +12,12 @@ import subprocess
 import tempfile
 import threading
 import time
+import ctypes
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from pathlib import PurePosixPath
-from typing import Sequence
+from typing import Any, Sequence
 
 from .sandbox import (
     DEFAULT_IMAGE,
@@ -39,6 +40,8 @@ MAX_SNAPSHOT_FILES = MAX_STAGED_FILES - 1
 MAX_SNAPSHOT_TOTAL_BYTES = MAX_STAGED_TOTAL_BYTES
 MAX_LS_TREE_BYTES = 16 * 1024 * 1024
 MAX_LOCKFILE_BYTES = 1 * 1024 * 1024
+MAX_DEPENDENCY_PARSE_BYTES = 1 * 1024 * 1024
+MAX_DEPENDENCY_LINES = 20_000
 _MAJOR_MINOR_RE = re.compile(r"^\d+\.\d+$")
 _RUNTIME_VERSION_RE = re.compile(
     r"^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?(?:\+[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$"
@@ -54,6 +57,7 @@ _EXACT_DEPENDENCY_MANIFESTS = frozenset(
         "uv.lock",
         "pdm.lock",
         "requirements.txt",
+        "requirements.lock",
         "requirements.in",
         "manifest.in",
     }
@@ -62,6 +66,163 @@ _MANIFEST_NAME_RE = re.compile(
     r"^(?:requirements.*\.(?:txt|in)|constraints.*\.(?:txt|in)|conda(?:[._-].*)?\.ya?ml|environment(?:[._-].*)?\.ya?ml)$",
     re.IGNORECASE,
 )
+_PIP_COMMENT_RE = re.compile(r"(^|\s+)#.*$")
+_PIP_ENV_VAR_RE = re.compile(r"\$\{[A-Z0-9_]+\}")
+_PIP_ENCODING_RE = re.compile(rb"coding[:=]\s*([-\w.]+)")
+_PIP_LONG_OPTIONS = {
+    "--index-url": True,
+    "--pypi-url": True,
+    "--extra-index-url": True,
+    "--no-index": False,
+    "--editable": True,
+    "--find-links": True,
+    "--no-binary": True,
+    "--only-binary": True,
+    "--prefer-binary": False,
+    "--require-hashes": False,
+    "--no-require-hashes": False,
+    "--all-releases": True,
+    "--only-final": True,
+    "--pre": False,
+    "--trusted-host": True,
+    "--use-feature": True,
+    "--global-option": True,
+    "--hash": True,
+    "--config-settings": True,
+}
+_PIP_SHORT_VALUE_OPTIONS = ("-i", "-e", "-f", "-C")
+
+
+def _selected_lock_format(content: bytes) -> str | None:
+    """Identify a selected lock format from logical dependency directives."""
+    try:
+        meaningful = _pip_logical_lines(content)
+    except (LookupError, UnicodeDecodeError, ProjectRunError):
+        return None
+    if not meaningful:
+        return None
+    if all(_is_pip_logical_line(line) for line in meaningful):
+        return "pip"
+    if any(
+        line.startswith(("{", "[", "version:", "- name:", "package:", "dependencies:"))
+        for line in meaningful
+    ):
+        return "other"
+    return None
+
+
+def _pip_logical_lines(content: bytes) -> list[str]:
+    """Return uncommented, nonempty logical lines using pip continuation rules."""
+    if len(content) > MAX_DEPENDENCY_PARSE_BYTES:
+        raise ProjectRunError("dependency manifest exceeds parser byte limit")
+    physical_lines = _decode_pip_requirement_file(content).splitlines()
+    if len(physical_lines) > MAX_DEPENDENCY_LINES:
+        raise ProjectRunError("dependency manifest exceeds parser line limit")
+    logical_lines: list[str] = []
+    continued = ""
+    for physical_line in physical_lines:
+        if physical_line.lstrip().startswith("#"):
+            logical_lines.append(continued + (" " if continued else "") + physical_line)
+            continued = ""
+            continue
+        if physical_line.endswith("\\"):
+            continued += physical_line.strip("\\")
+            continue
+        logical_lines.append(continued + physical_line)
+        continued = ""
+    if continued:
+        logical_lines.append(continued)
+    return [
+        cleaned
+        for raw_line in logical_lines
+        if (cleaned := _PIP_COMMENT_RE.sub("", raw_line).strip())
+    ]
+
+
+def _is_pip_logical_line(line: str) -> bool:
+    """Recognize the requirement and option forms accepted by traversal."""
+    if line.startswith(("'", '"')):
+        try:
+            tokens = shlex.split(line, comments=False, posix=True)
+        except ValueError:
+            return False
+        if len(tokens) != 1:
+            return False
+        line = tokens[0]
+    if not line.startswith(("-", "$")):
+        return bool(
+            re.match(
+                r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]+\])?\s*(?:===|==|~=|!=|<=|>=|<|>|@|;)",
+                line,
+            )
+        ) or bool(re.match(r"^https?://\S+$", line))
+    try:
+        tokens = shlex.split(line, comments=False, posix=True)
+    except ValueError:
+        return False
+    if not tokens:
+        return False
+    first = tokens[0]
+    name, equals, _ = first.partition("=")
+    if name in {"-r", "-c", "--requirement", "--constraint"}:
+        return bool(equals) or len(tokens) > 1
+    if name.startswith("--requirem") and "--requirement".startswith(name):
+        return bool(equals) or len(tokens) > 1
+    if name.startswith("--cons") and "--constraint".startswith(name):
+        return bool(equals) or len(tokens) > 1
+    if name.startswith("--"):
+        candidates = [known for known in _PIP_LONG_OPTIONS if known.startswith(name)]
+        if name.startswith("--requirement") or name.startswith("--constraint"):
+            return (
+                bool(candidates)
+                or name.startswith("--requirem")
+                or name.startswith("--cons")
+            )
+        return len(candidates) == 1 and (
+            bool(equals) or not _PIP_LONG_OPTIONS[candidates[0]] or len(tokens) > 1
+        )
+    if first.startswith(("-r", "-c")):
+        return len(first) > 2 or len(tokens) > 1
+    if first == "-e":
+        return len(tokens) > 1
+    return any(
+        first == option or first.startswith(option)
+        for option in _PIP_SHORT_VALUE_OPTIONS
+    )
+
+
+def _is_local_pip_include(line: str) -> bool:
+    """Whether a requirements directive adds another local lock input."""
+    try:
+        tokens = shlex.split(line, comments=False, posix=True)
+    except ValueError:
+        return True
+    if not tokens:
+        return False
+    return tokens[0].partition("=")[0] in {
+        "-r",
+        "-c",
+        "--requirement",
+        "--constraint",
+    } or tokens[0].startswith(("-r", "-c", "--requirement=", "--constraint="))
+
+
+def _decode_pip_requirement_file(content: bytes) -> str:
+    """Decode a local requirements file using pip's encoding declarations."""
+    if content.startswith(b"\xef\xbb\xbf"):
+        return content.decode("utf-8-sig")
+    if content.startswith((b"\x00\x00\xfe\xff", b"\xff\xfe\x00\x00")):
+        return content.decode("utf-32")
+    if content.startswith((b"\xfe\xff", b"\xff\xfe")):
+        return content.decode("utf-16")
+    encoding = "utf-8-sig"
+    for line in content.split(b"\n", 2)[:2]:
+        if line.startswith(b"#"):
+            match = _PIP_ENCODING_RE.search(line)
+            if match is not None:
+                encoding = match.group(1).decode("ascii")
+                break
+    return content.decode(encoding)
 
 
 @dataclass(frozen=True)
@@ -91,21 +252,7 @@ class ProjectRun:
 
 
 def _git(repo: Path, *args: str) -> bytes:
-    try:
-        completed = subprocess.run(
-            ["git", "-C", str(repo), *args],
-            capture_output=True,
-            check=False,
-            timeout=60,
-            env=_git_environment(),
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ProjectRunError(f"git command failed: {args[0]}") from exc
-    if completed.returncode:
-        raise ProjectRunError(
-            f"git {args[0]} failed: {completed.stderr.decode(errors='replace').strip()}"
-        )
-    return completed.stdout
+    return _git_read_bounded(repo, *args, max_bytes=64 * 1024)
 
 
 def _git_environment() -> dict[str, str]:
@@ -147,19 +294,23 @@ def _python_version_matches(expected: str, actual: str) -> bool:
     return actual == expected
 
 
-def _abort_process(proc: subprocess.Popen[bytes]) -> None:
-    _kill_process_tree(proc)
+def _abort_process(
+    proc: subprocess.Popen[bytes], windows_job: _WindowsKillJob | None
+) -> None:
+    _kill_process_tree(proc, windows_job)
 
 
 def _start_git_guards(
-    proc: subprocess.Popen[bytes], timeout_seconds: float = 60
+    proc: subprocess.Popen[bytes],
+    timeout_seconds: float = 60,
+    windows_job: _WindowsKillJob | None = None,
 ) -> tuple[threading.Timer, threading.Event, bytearray, threading.Thread | None]:
     timed_out = threading.Event()
     stderr_bytes = bytearray()
 
     def kill_at_deadline() -> None:
         timed_out.set()
-        _kill_process_tree(proc)
+        _kill_process_tree(proc, windows_job)
 
     def drain_stderr() -> None:
         stream = getattr(proc, "stderr", None)
@@ -185,6 +336,8 @@ def _git_read_bounded(
     *args: str,
     max_bytes: int,
     limit_message: str | None = None,
+    returncode_out: list[int] | None = None,
+    on_chunk: Any | None = None,
 ) -> bytes:
     if max_bytes < 0:
         raise ProjectRunError(
@@ -198,7 +351,7 @@ def _git_read_bounded(
                 stderr=subprocess.PIPE,
                 stdin=subprocess.DEVNULL,
                 env=_git_environment(),
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000004,
             )
         else:
             proc = subprocess.Popen(
@@ -213,16 +366,40 @@ def _git_read_bounded(
         raise ProjectRunError(f"git command failed: {args[0]}") from exc
     assert proc.stdout is not None
     stdout = proc.stdout
-    timer, timed_out, stderr_bytes, stderr_thread = _start_git_guards(proc)
+    try:
+        windows_job = _windows_kill_job(proc)
+    except OSError as exc:
+        _kill_process_tree(proc)
+        raise ProjectRunError("could not establish Git process-tree cleanup") from exc
+    if os.name == "nt" and windows_job is not None:
+        ntdll = ctypes.WinDLL("ntdll")
+        ntdll.NtResumeProcess.argtypes = [ctypes.c_void_p]
+        ntdll.NtResumeProcess.restype = ctypes.c_long
+        status = ntdll.NtResumeProcess(getattr(proc, "_handle"))
+        if status < 0:
+            _kill_process_tree(proc, windows_job)
+            raise ProjectRunError("could not start isolated Git process")
+    timer, timed_out, stderr_bytes, stderr_thread = _start_git_guards(
+        proc, windows_job=windows_job
+    )
     messages: queue.Queue[tuple[str, object]] = queue.Queue(maxsize=1)
+    stop_reader = threading.Event()
+
+    def send_message(kind: str, value: object) -> None:
+        while not stop_reader.is_set():
+            try:
+                messages.put((kind, value), timeout=0.1)
+                return
+            except queue.Full:
+                continue
 
     def drain_stdout() -> None:
         try:
             while chunk := stdout.read(65536):
-                messages.put(("chunk", chunk))
-            messages.put(("done", b""))
+                send_message("chunk", chunk)
+            send_message("done", b"")
         except OSError as exc:
-            messages.put(("error", exc))
+            send_message("error", exc)
 
     stdout_thread = threading.Thread(target=drain_stdout, daemon=True)
     stdout_thread.start()
@@ -233,21 +410,21 @@ def _git_read_bounded(
         while True:
             remaining_time = deadline - time.monotonic()
             if remaining_time <= 0:
-                _kill_process_tree(proc)
+                _kill_process_tree(proc, windows_job)
                 raise ProjectRunError(
                     f"git command failed: {args[0]} (deadline exceeded)"
                 )
             try:
                 kind, value = messages.get(timeout=remaining_time)
             except queue.Empty as exc:
-                _kill_process_tree(proc)
+                _kill_process_tree(proc, windows_job)
                 raise ProjectRunError(
                     f"git command failed: {args[0]} (deadline exceeded)"
                 ) from exc
             if kind == "done":
                 break
             if kind == "error":
-                _kill_process_tree(proc)
+                _kill_process_tree(proc, windows_job)
                 if isinstance(value, BaseException):
                     raise ProjectRunError(f"git command failed: {args[0]}") from value
                 raise ProjectRunError(f"git command failed: {args[0]}")
@@ -255,46 +432,147 @@ def _git_read_bounded(
             assert isinstance(chunk, bytes)
             total += len(chunk)
             if total > max_bytes:
-                _abort_process(proc)
+                _abort_process(proc, windows_job)
                 raise ProjectRunError(
                     limit_message or f"git output exceeds byte limit ({max_bytes})"
                 )
+            if on_chunk is not None:
+                try:
+                    on_chunk(chunk)
+                except ProjectRunError:
+                    _abort_process(proc, windows_job)
+                    raise
             chunks.append(chunk)
         returncode = proc.wait(timeout=max(0.1, deadline - time.monotonic()))
     except (OSError, subprocess.TimeoutExpired) as exc:
-        _kill_process_tree(proc)
+        _kill_process_tree(proc, windows_job)
         raise ProjectRunError(f"git command failed: {args[0]}") from exc
     finally:
         timer.cancel()
+        stop_reader.set()
+        stdout_thread.join(timeout=1)
         if not stdout_thread.is_alive():
             stdout.close()
         if stderr_thread is not None:
             stderr_thread.join(timeout=1)
+            if stderr_thread.is_alive():
+                _kill_process_tree(proc, windows_job)
+                stderr_thread.join(timeout=1)
         stderr_stream = getattr(proc, "stderr", None)
-        if stderr_stream is not None:
+        if stderr_stream is not None and (
+            stderr_thread is None or not stderr_thread.is_alive()
+        ):
             stderr_stream.close()
+        if os.name != "nt" and proc.poll() is not None:
+            _kill_process_tree(proc, windows_job)
+        _close_windows_kill_job(windows_job)
     if timed_out.is_set():
         raise ProjectRunError(f"git command failed: {args[0]} (deadline exceeded)")
-    if returncode:
+    if returncode_out is not None:
+        returncode_out.append(returncode)
+    if returncode and returncode_out is None:
         detail = stderr_bytes.decode(errors="replace").strip()
         raise ProjectRunError(f"git {args[0]} failed: {detail}")
     return b"".join(chunks)
 
 
-def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
+class _WindowsKillJob:
+    def __init__(self, kernel32: Any, handle: object) -> None:
+        self.kernel32 = kernel32
+        self.handle: object | None = handle
+        self.lock = threading.Lock()
+
+    def close(self) -> None:
+        with self.lock:
+            if self.handle is None:
+                return
+            handle = self.handle
+            self.handle = None
+        self.kernel32.CloseHandle(handle)
+
+
+def _windows_kill_job(proc: subprocess.Popen[bytes]) -> _WindowsKillJob | None:
+    """Assign Git to a kill-on-close Job Object so exited parents leave no children."""
+    if os.name != "nt":
+        return None
+    process_handle = getattr(proc, "_handle", None)
+    if process_handle is None:
+        return None
+    from ctypes import wintypes
+
+    class BasicLimit(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_longlong),
+            ("PerJobUserTimeLimit", ctypes.c_longlong),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [
+            ("ReadOperationCount", ctypes.c_ulonglong),
+            ("WriteOperationCount", ctypes.c_ulonglong),
+            ("OtherOperationCount", ctypes.c_ulonglong),
+            ("ReadTransferCount", ctypes.c_ulonglong),
+            ("WriteTransferCount", ctypes.c_ulonglong),
+            ("OtherTransferCount", ctypes.c_ulonglong),
+        ]
+
+    class ExtendedLimit(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", BasicLimit),
+            ("IoInfo", IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        wintypes.INT,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    ]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        raise OSError(ctypes.get_last_error(), "could not create Git job object")
+    limits = ExtendedLimit()
+    limits.BasicLimitInformation.LimitFlags = (
+        0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    )
+    if not kernel32.SetInformationJobObject(
+        job, 9, ctypes.byref(limits), ctypes.sizeof(limits)
+    ) or not kernel32.AssignProcessToJobObject(job, process_handle):
+        error = ctypes.get_last_error()
+        kernel32.CloseHandle(job)
+        raise OSError(error, "could not isolate Git process tree")
+    return _WindowsKillJob(kernel32, job)
+
+
+def _close_windows_kill_job(job: _WindowsKillJob | None) -> None:
+    if job is None:
+        return
+    job.close()
+
+
+def _kill_process_tree(
+    proc: subprocess.Popen[bytes], windows_job: _WindowsKillJob | None = None
+) -> None:
     """Stop Git and descendants that may keep its output pipes open."""
     pid = getattr(proc, "pid", None)
     if os.name == "nt":
-        if pid is not None and proc.poll() is None:
-            try:
-                subprocess.run(
-                    ["taskkill", "/PID", str(pid), "/T", "/F"],
-                    capture_output=True,
-                    check=False,
-                    timeout=5,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+        _close_windows_kill_job(windows_job)
     elif pid is not None:
         kill_group = getattr(os, "killpg", None)
         kill_signal = getattr(signal, "SIGKILL", signal.SIGTERM)
@@ -349,8 +627,6 @@ def _list_tree_entries(
     pending: list[tuple[str, str, str]] = []
     file_count = 0
     declared_bytes = 0
-    listing_bytes = 0
-    buffer = bytearray()
 
     def handle_entry(entry: bytes) -> None:
         nonlocal file_count, declared_bytes
@@ -370,73 +646,39 @@ def _list_tree_entries(
             )
         pending.append((mode, blob, path))
 
-    try:
-        command = ["git", "-C", str(repo), "ls-tree", "-rzl", "--full-tree", revision]
-        if os.name == "nt":
-            proc = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                stdin=subprocess.DEVNULL,
-                env=_git_environment(),
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
-            )
-        else:
-            proc = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                stdin=subprocess.DEVNULL,
-                env=_git_environment(),
-                start_new_session=True,
-            )
-    except OSError as exc:
-        raise ProjectRunError("git command failed: ls-tree") from exc
-    assert proc.stdout is not None
-    timer, timed_out, stderr_bytes, stderr_thread = _start_git_guards(proc)
-    try:
-        while True:
-            chunk = proc.stdout.read(65536)
-            if not chunk:
-                break
-            listing_bytes += len(chunk)
-            if listing_bytes > max_listing_bytes:
-                _abort_process(proc)
-                raise ProjectRunError(
-                    f"project snapshot listing exceeds byte limit ({max_listing_bytes})"
-                )
-            buffer.extend(chunk)
-            while True:
-                sep = buffer.find(b"\0")
-                if sep == -1:
-                    break
-                entry = bytes(buffer[:sep])
-                del buffer[: sep + 1]
-                try:
-                    handle_entry(entry)
-                except ProjectRunError:
-                    _abort_process(proc)
-                    raise
-        if buffer:
-            _abort_process(proc)
-            raise ProjectRunError("git ls-tree returned an unterminated entry")
-        returncode = proc.wait(timeout=5)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        _abort_process(proc)
-        raise ProjectRunError("git command failed: ls-tree") from exc
-    finally:
-        timer.cancel()
-        proc.stdout.close()
-        if stderr_thread is not None:
-            stderr_thread.join(timeout=1)
-        stderr_stream = getattr(proc, "stderr", None)
-        if stderr_stream is not None:
-            stderr_stream.close()
-    if timed_out.is_set():
-        raise ProjectRunError("git command failed: ls-tree (deadline exceeded)")
-    if returncode:
-        detail = stderr_bytes.decode(errors="replace").strip()
-        raise ProjectRunError(f"git ls-tree failed: {detail}")
+    buffered = bytearray()
+
+    def consume(chunk: bytes) -> None:
+        buffered.extend(chunk)
+        while (separator := buffered.find(b"\0")) >= 0:
+            entry = bytes(buffered[:separator])
+            del buffered[: separator + 1]
+            handle_entry(entry)
+
+    consumed_stream = False
+
+    def consume_chunk(chunk: bytes) -> None:
+        nonlocal consumed_stream
+        consumed_stream = True
+        consume(chunk)
+
+    listing = _git_read_bounded(
+        repo,
+        "ls-tree",
+        "-rzl",
+        "--full-tree",
+        revision,
+        max_bytes=max_listing_bytes,
+        limit_message=(
+            f"project snapshot listing exceeds byte limit ({max_listing_bytes})"
+        ),
+        on_chunk=consume_chunk,
+    )
+    # Compatibility with controlled callers that replace the Git reader in tests.
+    if listing and not consumed_stream:
+        consume(listing)
+    if buffered:
+        raise ProjectRunError("git ls-tree returned an unterminated entry")
     return pending
 
 
@@ -495,81 +737,261 @@ def _is_dependency_manifest(path: str) -> bool:
     )
 
 
-def _dependency_inputs(files: dict[str, bytes]) -> set[str]:
+def _dependency_inputs(
+    files: dict[str, bytes], extra_pip_inputs: Sequence[str] = ()
+) -> set[str]:
     """Include direct requirement/constraint files referenced by known inputs."""
     found = {path for path in files if _is_dependency_manifest(path)}
-    pending = list(found)
+    selected = set(extra_pip_inputs) & files.keys()
+    found.update(selected)
+    pending = [path for path in found if _is_pip_input(path) or path in selected]
+    queued = set(pending)
     while pending:
         current = pending.pop()
         if current not in files:
             continue
-        for raw_line in files[current].decode("utf-8", errors="strict").splitlines():
-            line = raw_line.strip()
-            if not line:
+        try:
+            logical_lines = _pip_logical_lines(files[current])
+        except (LookupError, UnicodeDecodeError, ProjectRunError) as exc:
+            raise ProjectRunError(
+                f"dependency manifest cannot be parsed: {current}"
+            ) from exc
+        for raw_line in logical_lines:
+            line = raw_line
+            # Requirement specifiers and direct references are not option lines.
+            # In particular, a URL apostrophe must not be parsed as shell quoting.
+            if not line.startswith(("-", "$")):
                 continue
+            # Editable VCS requirements commonly use environment placeholders
+            # in their URL. They are not local include paths to resolve.
+            if line.startswith(("-e ", "-e\t", "--editable ", "--editable\t")):
+                continue
+            if line.startswith("--editable=") or (
+                line.startswith("-e") and len(line) > 2 and not line[2].isspace()
+            ):
+                editable_value = (
+                    line.split("=", 1)[1]
+                    if line.startswith("--editable=")
+                    else line[2:].removeprefix("=")
+                )
+                if editable_value.startswith(("git+", "hg+", "svn+", "bzr+")):
+                    continue
+            if line.startswith(("'", '"')):
+                try:
+                    quoted_tokens = shlex.split(line, comments=False, posix=True)
+                except ValueError as exc:
+                    raise ProjectRunError(
+                        f"dependency manifest cannot be parsed: {current}"
+                    ) from exc
+                if len(quoted_tokens) == 1:
+                    quoted_option = quoted_tokens[0]
+                    option_name, separator, editable_value = quoted_option.partition(
+                        "="
+                    )
+                    if (
+                        option_name.startswith("--")
+                        and "--editable".startswith(option_name)
+                        and separator
+                        and editable_value.startswith(("git+", "hg+", "svn+", "bzr+"))
+                    ):
+                        continue
             try:
-                tokens = shlex.split(line, comments=True, posix=True)
+                tokens = shlex.split(line, comments=False, posix=True)
             except ValueError as exc:
                 raise ProjectRunError(
                     f"dependency manifest cannot be parsed: {current}"
                 ) from exc
             if not tokens:
                 continue
-            option = tokens[0]
-            reference: str | None = None
-            if option in {"-r", "--requirement", "-c", "--constraint"}:
-                if len(tokens) != 2:
-                    raise ProjectRunError(
-                        f"dependency include cannot be verified: {current}"
-                    )
-                reference = tokens[1]
-            elif option.startswith(("-r=", "--requirement=", "-c=", "--constraint=")):
-                reference = option.split("=", 1)[1]
-                if len(tokens) != 1:
-                    raise ProjectRunError(
-                        f"dependency include cannot be verified: {current}"
-                    )
-            elif option.startswith(("-r", "-c")) and len(option) > 2:
-                reference = option[2:]
-            if reference is None:
-                continue
+            if tokens[0].startswith("$") and _PIP_ENV_VAR_RE.search(tokens[0]):
+                raise ProjectRunError(
+                    f"dependency include cannot be verified: {current}"
+                )
+            first_option = tokens[0].partition("=")[0]
             if (
-                not reference
-                or "\\" in reference
-                or "\x00" in reference
-                or "://" in reference
-                or reference.startswith(("/", "~"))
+                not tokens[0].startswith("-")
+                or tokens[0].startswith("-e")
+                or first_option.startswith("--")
+                and len(first_option) > 3
+                and "--editable".startswith(first_option)
             ):
-                raise ProjectRunError(
-                    f"dependency include cannot be verified: {current}"
-                )
-            parts = list(PurePosixPath(current).parent.parts)
-            for component in reference.split("/"):
-                if component in {"", "."}:
-                    continue
-                if component == "..":
-                    if not parts:
-                        raise ProjectRunError(
-                            f"dependency include escapes snapshot: {current}"
-                        )
-                    parts.pop()
+                continue
+            requirement_references: list[str] = []
+            constraint_references: list[str] = []
+            editable_requirement = False
+            missing_include_value = False
+            index = 0
+            while index < len(tokens):
+                option = tokens[index]
+                if option in {"-r", "--requirement", "-c", "--constraint"}:
+                    index += 1
+                    if index >= len(tokens):
+                        missing_include_value = True
+                        break
+                    target = (
+                        requirement_references
+                        if option in {"-r", "--requirement"}
+                        else constraint_references
+                    )
+                    target.append(tokens[index])
+                elif option.startswith(("--requirement=", "--constraint=")):
+                    target = (
+                        requirement_references
+                        if option.startswith("--requirement=")
+                        else constraint_references
+                    )
+                    target.append(option.split("=", 1)[1])
+                elif option.startswith("--requirem") and "--requirement".startswith(
+                    option.split("=", 1)[0]
+                ):
+                    if "=" not in option:
+                        index += 1
+                        if index >= len(tokens):
+                            missing_include_value = True
+                            break
+                        requirement_references.append(tokens[index])
+                    else:
+                        requirement_references.append(option.split("=", 1)[1])
+                elif option.startswith("--cons") and "--constraint".startswith(
+                    option.split("=", 1)[0]
+                ):
+                    if "=" not in option:
+                        index += 1
+                        if index >= len(tokens):
+                            missing_include_value = True
+                            break
+                        constraint_references.append(tokens[index])
+                    else:
+                        constraint_references.append(option.split("=", 1)[1])
+                elif option.startswith("--require") and not option.startswith(
+                    "--require-"
+                ):
+                    raise ProjectRunError(
+                        f"dependency include cannot be verified: {current}"
+                    )
+                elif option.startswith("--cons"):
+                    raise ProjectRunError(
+                        f"dependency include cannot be verified: {current}"
+                    )
+                elif option.startswith(("-r", "-c")) and len(option) > 2:
+                    target = (
+                        requirement_references
+                        if option.startswith("-r")
+                        else constraint_references
+                    )
+                    target.append(option[2:])
                 else:
-                    parts.append(component)
-            candidate = "/".join(parts)
-            try:
-                normalized = _validate_staged_path(candidate).as_posix()
-            except SandboxError as exc:
+                    option_name, equals, _ = option.partition("=")
+                    if option_name.startswith("--"):
+                        candidates = (
+                            [option_name]
+                            if option_name in _PIP_LONG_OPTIONS
+                            else [
+                                known
+                                for known in _PIP_LONG_OPTIONS
+                                if known.startswith(option_name)
+                            ]
+                        )
+                        if len(candidates) != 1:
+                            raise ProjectRunError(
+                                f"dependency include cannot be verified: {current}"
+                            )
+                        if candidates[0] == "--editable":
+                            editable_requirement = True
+                        if not _PIP_LONG_OPTIONS[candidates[0]] and equals:
+                            raise ProjectRunError(
+                                f"dependency include cannot be verified: {current}"
+                            )
+                        if _PIP_LONG_OPTIONS[candidates[0]] and not equals:
+                            index += 1
+                            if index >= len(tokens):
+                                raise ProjectRunError(
+                                    f"dependency include cannot be verified: {current}"
+                                )
+                    elif option in _PIP_SHORT_VALUE_OPTIONS:
+                        if option == "-e":
+                            editable_requirement = True
+                        index += 1
+                        if index >= len(tokens):
+                            raise ProjectRunError(
+                                f"dependency include cannot be verified: {current}"
+                            )
+                    elif option.startswith(_PIP_SHORT_VALUE_OPTIONS):
+                        if option.startswith("-e"):
+                            editable_requirement = True
+                    elif option.startswith("-"):
+                        raise ProjectRunError(
+                            f"dependency include cannot be verified: {current}"
+                        )
+                index += 1
+            if missing_include_value and not editable_requirement:
                 raise ProjectRunError(
                     f"dependency include cannot be verified: {current}"
-                ) from exc
-            if normalized not in files:
-                raise ProjectRunError(
-                    f"dependency include is missing from snapshot: {normalized}"
                 )
-            if normalized not in found:
+            references = (
+                []
+                if editable_requirement
+                else requirement_references[:1] or constraint_references[:1]
+            )
+            for reference in references:
+                if not reference:
+                    raise ProjectRunError(
+                        f"dependency include cannot be verified: {current}"
+                    )
+            for reference in references:
+                if (
+                    "\\" in reference
+                    or "\x00" in reference
+                    or "://" in reference
+                    or reference.startswith(("/", "~"))
+                    or "$" in reference
+                    or "%" in reference
+                ):
+                    raise ProjectRunError(
+                        f"dependency include cannot be verified: {current}"
+                    )
+                parts = list(PurePosixPath(current).parent.parts)
+                for component in reference.split("/"):
+                    if component in {"", "."}:
+                        continue
+                    if component == "..":
+                        if not parts:
+                            raise ProjectRunError(
+                                f"dependency include escapes snapshot: {current}"
+                            )
+                        parts.pop()
+                    else:
+                        parts.append(component)
+                candidate = "/".join(parts)
+                try:
+                    normalized = _validate_staged_path(candidate).as_posix()
+                except SandboxError as exc:
+                    raise ProjectRunError(
+                        f"dependency include cannot be verified: {current}"
+                    ) from exc
+                if normalized not in files:
+                    raise ProjectRunError(
+                        f"dependency include is missing from snapshot: {normalized}"
+                    )
                 found.add(normalized)
-                pending.append(normalized)
+                if normalized not in queued:
+                    pending.append(normalized)
+                    queued.add(normalized)
     return found
+
+
+def _is_pip_input(path: str) -> bool:
+    parts = path.split("/")
+    name = parts[-1].casefold()
+    return (
+        name == "requirements.lock"
+        or name.startswith(("requirements", "constraints"))
+        and name.endswith((".txt", ".in"))
+    ) or (
+        len(parts) >= 2
+        and parts[-2].casefold() in {"requirements", "constraints"}
+        and name.endswith((".txt", ".in"))
+    )
 
 
 def _normalize_source_roots(source_roots: Sequence[str]) -> tuple[str, ...]:
@@ -640,20 +1062,21 @@ def _validate_snapshot_paths(paths: Sequence[str]) -> None:
 
 
 def _is_ancestor(repo: Path, ancestor: str, revision: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, revision],
-        capture_output=True,
-        check=False,
-        timeout=60,
-        env=_git_environment(),
+    returncode: list[int] = []
+    _git_read_bounded(
+        repo,
+        "merge-base",
+        "--is-ancestor",
+        ancestor,
+        revision,
+        max_bytes=0,
+        returncode_out=returncode,
     )
-    if completed.returncode == 0:
+    if returncode == [0]:
         return True
-    if completed.returncode == 1:
+    if returncode == [1]:
         return False
-    raise ProjectRunError(
-        f"git merge-base failed: {completed.stderr.decode(errors='replace').strip()}"
-    )
+    raise ProjectRunError("git merge-base failed")
 
 
 def _run_digest(image: str, docker_executable: str) -> str | None:
@@ -959,12 +1382,49 @@ def run_project_tests(
             return incomplete("trusted dependency lock is missing")
         if files[lockfile] != trusted_files[lockfile]:
             return incomplete("dependency lock changed; reviewer approval required")
+    selected_lock_bytes = (
+        external_bytes
+        if external_bytes is not None
+        else trusted_files.get(lockfile)
+        if lockfile is not None
+        else None
+    )
+    selected_format = (
+        _selected_lock_format(selected_lock_bytes)
+        if selected_lock_bytes is not None
+        else None
+    )
+    if selected_format is None:
+        return incomplete("selected dependency lock format is ambiguous")
     try:
+        selected_pip_lock = (
+            (lockfile,)
+            if external_bytes is None
+            and lockfile is not None
+            and selected_format == "pip"
+            else ()
+        )
         manifests = sorted(
-            _dependency_inputs(trusted_files) | _dependency_inputs(files)
+            _dependency_inputs(trusted_files, selected_pip_lock)
+            | _dependency_inputs(files, selected_pip_lock)
         )
     except (ProjectRunError, UnicodeError) as exc:
         return incomplete(f"dependency inputs could not be verified: {exc}")
+    if selected_format != "pip":
+        return incomplete(
+            f"selected dependency lock format {selected_format!r} has no verified transitive traversal"
+        )
+    if external_bytes is not None:
+        try:
+            external_lines = _pip_logical_lines(external_bytes)
+        except (LookupError, UnicodeDecodeError, ProjectRunError) as exc:
+            return incomplete(f"reviewer dependency lock could not be parsed: {exc}")
+        if any(_is_local_pip_include(line) for line in external_lines):
+            return incomplete(
+                "reviewer dependency lock has local includes outside its attested bytes"
+            )
+    elif lockfile is None:
+        return incomplete("committed dependency lock path is required")
     for manifest in manifests:
         in_trusted = manifest in trusted_files
         in_head = manifest in files
@@ -972,6 +1432,14 @@ def run_project_tests(
             return incomplete(f"dependency manifest presence changed: {manifest}")
         if in_trusted and trusted_files[manifest] != files[manifest]:
             return incomplete(f"dependency manifest changed: {manifest}")
+    if (
+        external_bytes is None
+        and lockfile is not None
+        and _dependency_inputs(trusted_files, (lockfile,)) != {lockfile}
+    ):
+        return incomplete(
+            "image attestation covers the root lock only; transitive dependency closure is not attested"
+        )
     try:
         digest = _run_digest(image, docker_executable)
     except SandboxError as exc:
@@ -1037,6 +1505,7 @@ def run_project_tests(
                 limits=limits,
                 docker_executable=docker_executable,
                 executable_files=executable_paths,
+                readonly_snapshot=True,
             )
     except (OSError, SandboxError, ProjectRunError) as exc:
         if isinstance(exc, SandboxError):
@@ -1073,10 +1542,11 @@ def run_project_tests(
             digest,
             result,
         )
-    if result.exit_code == 0:
-        status, reason = "PASS", None
-    else:
-        status, reason = "FAIL", "project test command failed"
+    status = "INCOMPLETE"
+    reason = (
+        "pytest runtime marker is process-reported by project-controlled code; "
+        "independent provenance is unavailable"
+    )
     return ProjectRun(
         commit,
         trusted,
@@ -1084,7 +1554,7 @@ def run_project_tests(
         digest,
         lock_digest,
         actual_python_version,
-        True,
+        False,
         tuple(command),
         selected_lockfile,
         import_origins,

@@ -265,19 +265,18 @@ def _stage_files(
         os.chmod(destination, 0o755 if target.as_posix() in executable_files else 0o644)
 
 
-def _mode_restoring_launcher() -> str:
+def _mode_restoring_launcher(*, readonly_snapshot: bool = False) -> str:
     """Return trusted container bootstrap code that restores Git file modes.
 
-    The copied ``/tmp`` snapshot is owned by ``CONTAINER_USER`` (``65534:65534``)
-    and therefore remains mutable during command execution. Only the ``/work``
-    host bind mount is read-only.
+    In readonly mode this trusted bootstrap creates a root-owned read-only
+    snapshot and writable scratch, then drops privileges before project code.
     """
-    return """import json, os, shutil, sys, tempfile
+    code = """import json, os, shutil, sys, tempfile
 from pathlib import Path, PurePosixPath
 
 source = Path('/work')
 manifest = json.loads((source / '__specoracle__' / 'mode-manifest.json').read_text(encoding='utf-8'))
-target = Path(tempfile.mkdtemp(prefix='specoracle-project-', dir='/tmp'))
+target = Path(tempfile.mkdtemp(prefix='specoracle-project-', dir='/snapshot'))
 try:
     for relative, executable in manifest.items():
         path = PurePosixPath(relative)
@@ -292,12 +291,26 @@ try:
                  if bool(target.joinpath(*PurePosixPath(relative).parts).stat().st_mode & 0o111) != executable]
     if different:
         raise OSError('restored file modes did not match the committed manifest')
+    if READONLY_SNAPSHOT:
+        for path in sorted(target.rglob('*'), key=lambda item: len(item.parts), reverse=True):
+            os.chmod(path, 0o555 if path.is_dir() else (0o555 if path.stat().st_mode & 0o111 else 0o444))
+            os.chown(path, 0, 0)
+        os.chmod(target, 0o555)
+        os.chown(target, 0, 0)
+        scratch = Path('/tmp/specoracle-scratch')
+        scratch.mkdir(mode=0o700)
+        os.chown(scratch, 65534, 65534)
+        os.setgroups([])
+        os.setgid(65534)
+        os.setuid(65534)
     os.chdir(target)
     environment = os.environ.copy()
     for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', 'NO_PROXY', 'ALL_PROXY',
                  'http_proxy', 'https_proxy', 'ftp_proxy', 'no_proxy', 'all_proxy'):
         environment.pop(name, None)
     environment['PYTHONPATH'] = str(target)
+    if READONLY_SNAPSHOT:
+        environment['TMPDIR'] = '/tmp/specoracle-scratch'
     os.execvpe(sys.argv[1], sys.argv[1:], environment)
 except SystemExit:
     raise
@@ -306,6 +319,7 @@ except Exception as exc:
     shutil.rmtree(target, ignore_errors=True)
     raise SystemExit(125)
 """
+    return code.replace("READONLY_SNAPSHOT", repr(readonly_snapshot))
 
 
 def _validate_staging_request(
@@ -384,6 +398,7 @@ def build_docker_command(
     limits: SandboxLimits,
     docker_executable: str = "docker",
     allow_executable_tmpfs: bool = False,
+    readonly_snapshot: bool = False,
 ) -> tuple[str, ...]:
     """Build the exact ``docker run`` argument vector.
 
@@ -406,8 +421,12 @@ def build_docker_command(
     if any(char in stage_path for char in (",", "\n", "\r")):
         raise SandboxError("staging path contains characters unsupported by --mount")
 
-    execution_option = "exec" if allow_executable_tmpfs else "noexec"
-    tmpfs_options = f"rw,{execution_option},nosuid,nodev,size={tmpfs_size}"
+    tmpfs_options = f"rw,noexec,nosuid,nodev,size={tmpfs_size}"
+    identity_options = (
+        ("--user", "0", "--cap-add", "SETUID", "--cap-add", "SETGID")
+        if readonly_snapshot
+        else ("--user", CONTAINER_USER)
+    )
     return (
         docker_executable,
         "run",
@@ -423,8 +442,7 @@ def build_docker_command(
         "ALL",
         "--security-opt",
         "no-new-privileges",
-        "--user",
-        CONTAINER_USER,
+        *identity_options,
         "--cpus",
         f"{limits.cpus:g}",
         "--memory",
@@ -437,6 +455,8 @@ def build_docker_command(
         f"/tmp:{tmpfs_options}",
         "--tmpfs",
         f"/var/tmp:{tmpfs_options}",
+        "--tmpfs",
+        f"/snapshot:rw,exec,nosuid,nodev,size={tmpfs_size}",
         "--mount",
         f"type=bind,source={stage_path},target=/work,readonly",
         "--workdir",
@@ -870,6 +890,7 @@ def run_sandbox(
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
     docker_executable: str = "docker",
+    readonly_snapshot: bool = False,
 ) -> SandboxResult:
     """Stage *files* and run *command* inside a restricted container.
 
@@ -915,7 +936,7 @@ def run_sandbox(
                 "-I",
                 "-S",
                 "-c",
-                _mode_restoring_launcher(),
+                _mode_restoring_launcher(readonly_snapshot=readonly_snapshot),
                 *command,
             )
         remaining = deadline - time.monotonic()
@@ -930,6 +951,7 @@ def run_sandbox(
             limits=limits,
             docker_executable=docker_executable,
             allow_executable_tmpfs=bool(expected_executable_files),
+            readonly_snapshot=readonly_snapshot,
         )
         return _execute(argv, remaining, container_name, docker_executable)
     finally:

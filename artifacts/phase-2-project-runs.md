@@ -1,6 +1,6 @@
 ﻿# Real-PR readiness Phase 2 implementation status
 
-**Status: blocked pending gate security and test-evidence requirements.** The runner stages exact committed trees with host-side bounds, binds them to a trusted dependency lock and pinned image, and runs the project's own pytest command through the restricted sandbox. Two P2 findings from review are fixed and tested, while two single-container P1 trust-boundary limitations remain open and keep the Phase 2 acceptance gate blocked. Selected-file HTTPX base/head runs pass, while full-project runs expose network-required tests and a Click warning failure under the locked no-network image; the owner's 874/914 selection remains unknown.
+**Status: acceptance blocked by two single-container P1 trust-boundary limitations.** The current Docker engine and pinned reviewer image are available, and fresh base/base, head/head, and cross-pair HTTPX #4002 evidence is recorded below. The full HTTPX command remains non-clean because three tests require network access and one Click deprecation warning is treated as an error. The owner-reported 874/914 selection remains unknown.
 
 ## Implemented behavior
 
@@ -41,4 +41,55 @@ The full-project command previously returned 1,413 passed/4 failed/1 skipped for
 - `git diff --check` — exit 0 (LF/CRLF warnings only on working-copy files).
 - Earlier Docker checks (only a trailing blank line was removed from `artifacts/phase-2/Dockerfile`; image rebuild not required): build succeeded, inspect confirmed the lock label, runtime reported Python 3.12.3, and the copied lock hash matched. HTTPX #4002 Docker runs were not re-run in this pass; the two P1 limitations and full-project failures remain open. No Phase 2 acceptance or milestone pass is claimed.
 
-All 5 P2 and 3 P3 findings from the GPT-6.2-Sol medium review were addressed in the working tree (uncommitted for final review). No push, merge, or milestone pass update was performed.
+
+## 2026-12-28 final local verification
+
+The latest Phase 2 code commit is `8af4205b602c236544e665c95aafa7158e872504` on `phase/2-reproducible-project-runs`. It adds normalized quoted and parent-relative dependency includes, rejects missing includes, clears `GIT_GRAFT_FILE`, validates the complete Python version string, bounds Git stdout reads with a deadline and process-group shutdown, maps host staging/cleanup errors to `INCOMPLETE`, and reserves capacity for the evidence plugin and mode manifest. Regression tests cover these behaviors. A fresh GPT-6.2-Sol medium re-review of this commit is pending.
+
+- `$env:PYTHONPATH = 'src'; python -B -m pytest -q -rs -p no:cacheprovider` — exit 0, **841 passed, 20 skipped** in 166.20s. Skips include Docker-dependent checks and POSIX-only cases.
+- `$env:PYTHONPATH = 'src'; python -B -m pytest -q -rs -p no:cacheprovider tests/test_project_runs.py tests/test_cli_git_acceptance.py tests/test_phase3_gate.py` — exit 0, **81 passed, 2 skipped** in 68.56s. The two skips require Docker's Linux engine and acceptance image.
+- `python -m ruff check src tests` — exit 0.
+- `python -m ruff format --check src tests` — exit 0.
+- `python -m mypy src` — exit 0, 48 source files.
+- `python -m compileall -q src` — exit 0.
+- `git diff --check` — exit 0.
+
+The current commit still has no fresh HTTPX #4002 Docker replay. The previous selected-file and full-project results above are historical only. The two documented P1 trust-boundary limitations remain unresolved; the recorded external-network and Click failures and the unknown 874/914 selection remain open. Phase 2 acceptance therefore remains **blocked**, even though the local full suite passes. No push, merge, or milestone pass update was performed.
+
+
+## 2026-12-28 fresh HTTPX Docker and integrated verification
+
+The pinned source commits were fetched read-only from `encode/httpx`: base `e347fb5e93b91f7cf63a575f595f33db8d90fe20` and head `2710ee095137b83f1c81cd9d25d1b05e8f14f479`. The image was already available as `sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21`; its lock label and external lock both match `sha256:307b46f9ada7b203088146ae03131dcde98db763d6bae15329eccbf9b9acb539`. Runtime evidence reports Python 3.12.3 and `httpx` from `httpx/__init__.py`, with no truncated output.
+
+Selected command: `python -m pytest -q -rs -p no:cacheprovider --tb=short tests/test_decoders.py tests/test_exceptions.py tests/models/test_responses.py`, run through `run_project_tests` with 600-second timeout, 2 CPUs, 2 GiB memory and 256 PIDs.
+
+| Pairing | Revision | Result |
+| --- | --- | --- |
+| Base implementation / base tests | `e347fb5e93b91f7cf63a575f595f33db8d90fe20` | PASS, 149 passed |
+| Head implementation / head tests | `2710ee095137b83f1c81cd9d25d1b05e8f14f479` | PASS, 189 passed |
+| Base implementation blobs / head tests | `cf18e45d02272941eaa946645b0b3654c14e8cab` (local synthetic commit parented to head) | FAIL as expected, 168 passed and 21 optimization-specific failures |
+
+Integrated repository verification on the current uncommitted Phase 2 branch: `$env:PYTHONPATH='src'; python -B -m pytest -q -rs -p no:cacheprovider` ? exit 0, **862 passed, 2 skipped** (POSIX-only). `ruff check src tests`, `ruff format --check src tests` (104 files), `mypy src` (48 files), `compileall -q src`, and `git diff --check` all exited 0.
+
+These runs refresh reproducibility evidence only. The two documented P1 limitations remain: pytest provenance and executed-test evidence are process-reported by code under test, and the staged tmpfs snapshot is mutable during pytest. Phase 2 therefore remains blocked for real-PR acceptance. The full-project HTTPX command, owner selection, and independent review of the latest uncommitted fixes remain open. No push, merge or milestone pass update was performed.
+
+## 2026-12-29 Astra P1/P2 remediation
+
+The Phase 2 implementation now prepares the committed snapshot in a trusted root bootstrap, restores Git modes, makes the snapshot root-owned and non-writable before dropping to UID/GID 65534, and places writable temporary files on a separate no-exec `/tmp` tmpfs. The host `/work` staging mount remains read-only. Snapshot preparation and pytest remain within the same sandbox deadline.
+
+The pytest marker is retained as diagnostic output only. Since it is emitted by project-controlled code in the pytest process, all completed runs now return **INCOMPLETE** with `python_version_verified=false`; reported imports, Python version, executed-test count, stdout, and stderr remain available for diagnosis. This deliberately blocks PASS/FAIL until independently verifiable provenance exists.
+
+Selected lock classification uses the same pip-line grammar as include traversal. Unsupported lock formats and local includes outside the image-attested bytes return INCOMPLETE. For committed root locks, any dependency closure beyond the root lock returns INCOMPLETE because the image label attests only the root bytes. Dependency parsing is bounded to 1 MiB and 20,000 logical lines. `git ls-tree` processing now checks file and declared-byte limits while streaming and aborts Git immediately when a limit is crossed. The CLI Docker acceptance test skips when Docker or its image prerequisite is unavailable, rather than treating that environment as a passing acceptance run.
+
+Verification on 2026-12-29:
+
+- `$env:PYTHONPATH='src'; python -B -m pytest -q -rs -p no:cacheprovider tests/test_project_runs.py tests/test_sandbox.py tests/test_cli_git_acceptance.py` — exit 0, **216 passed, 3 skipped** (POSIX-only checks), 142.00s.
+- `$env:PYTHONPATH='src'; python -B -m pytest -q -rs -p no:cacheprovider` — exit 0, **923 passed, 4 skipped** (POSIX-only checks), 564.10s.
+- `python -m ruff check src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py tests/test_project_runs.py tests/test_sandbox.py tests/test_cli_git_acceptance.py` — exit 0.
+- `python -m ruff format --check src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py tests/test_project_runs.py tests/test_sandbox.py tests/test_cli_git_acceptance.py` — exit 0.
+- `python -m mypy src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py` — exit 0.
+- `python -m compileall -q src/specoracle/verify/project_runs.py src/specoracle/verify/sandbox.py` — exit 0.
+- `git diff --check` — exit 0 (Git reports configured LF-to-CRLF working-copy warnings).
+- A standalone rerun of `tests/test_sandbox.py::test_timeout_reports_docker_process_reap_failure` passed (exit 0, 1 passed in 4.47s) after one 10 ms deadline-sensitive run failed during staging in the larger focused run.
+
+The full local suite and Docker acceptance regression test pass, but Phase 2 project-run acceptance remains **BLOCKED**. Runtime provenance is process-reported, and a transitive lock closure cannot be claimed from a root-only image label. No milestone `passes` field was changed. No push, merge, or worktree deletion was performed.

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
+import threading
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -159,6 +162,7 @@ def test_project_run_passes_complete_committed_tree_to_restricted_sandbox(
         observed["command"] = tuple(command)
         observed["paths"] = set(files)
         observed["image"] = kwargs["image"]
+        observed["readonly_snapshot"] = kwargs.get("readonly_snapshot")
         observed["executable_files"] = kwargs.get("executable_files", frozenset())
         observed["contents"] = {
             name: path.read_text(encoding="utf-8") for name, path in files.items()
@@ -205,7 +209,8 @@ def test_project_run_passes_complete_committed_tree_to_restricted_sandbox(
         expected_imports=("pkg",),
         python_version="3.12.3",
     )
-    assert result.status == "PASS", result.reason
+    assert result.status == "INCOMPLETE", result.reason
+    assert "process-reported" in (result.reason or "")
     assert result.revision == revision
     assert observed["command"] == (
         "python",
@@ -216,6 +221,7 @@ def test_project_run_passes_complete_committed_tree_to_restricted_sandbox(
         "-q",
     )
     assert observed["image"] == "sha256:" + "b" * 64
+    assert observed["readonly_snapshot"] is True
     assert observed["paths"] == {
         "requirements.lock",
         "__specoracle__/project_run_evidence.py",
@@ -392,9 +398,48 @@ def test_project_run_records_trusted_revision_and_lock_image_attestation(
     )
     assert result.trusted_revision == revision
     assert result.lockfile_digest == _lock_digest("pytest==8.0\n")
-    assert result.status == "PASS"
+    assert result.status == "INCOMPLETE"
     assert result.python_version == "3.12.3"
-    assert result.python_version_verified is True
+    assert result.python_version_verified is False
+
+
+def test_project_run_keeps_conda_lockfile_out_of_pip_include_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lock_contents = "- name: zlib\n  version: 1.3.1\n"
+    revision = _repo(
+        tmp_path / "repo",
+        {
+            "conda-lock.yml": lock_contents,
+            "pkg/__init__.py": "value = 1\n",
+            "tests/test_core.py": "def test_ok(): pass\n",
+        },
+    )
+    digest = _lock_digest(lock_contents)
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "c" * 64
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._image_lock_digest", lambda *_: digest
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda *_args, **_kwargs: _sandbox_result(stdout=_runtime_evidence()),
+    )
+
+    result = run_project_tests(
+        tmp_path / "repo",
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        lockfile="conda-lock.yml",
+        image_lock_digest=digest,
+        expected_imports=("pkg",),
+        python_version="3.12.3",
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert "no verified transitive traversal" in (result.reason or "")
 
 
 def test_project_run_without_exit_status_is_incomplete(
@@ -521,6 +566,130 @@ def test_git_environment_ignores_graft_file(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("GIT_GRAFT_FILE", "reviewer-controlled-grafts")
 
     assert "GIT_GRAFT_FILE" not in _git_environment()
+
+
+def test_revision_and_ancestry_checks_use_bounded_git_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.verify import project_runs
+
+    calls: list[tuple[str, ...]] = []
+
+    def fake_read(_repo, *args, max_bytes, returncode_out=None, **_kwargs):
+        calls.append(tuple(args))
+        if args[0] == "merge-base" and returncode_out is not None:
+            returncode_out.append(1)
+            return b""
+        return b"a" * 40
+
+    monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
+
+    assert project_runs._revision(tmp_path, "HEAD") == "a" * 40
+    assert not project_runs._is_ancestor(tmp_path, "base", "head")
+    assert calls[0][0] == "rev-parse"
+    assert calls[1][:3] == ("merge-base", "--is-ancestor", "base")
+
+
+def test_git_deadline_kills_descendant_holding_stdout_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.verify import project_runs
+
+    real_popen = subprocess.Popen
+
+    def fake_git(args, *popen_args, **popen_kwargs):
+        if args[0] == "git":
+            args = [
+                sys.executable,
+                "-c",
+                "import subprocess,sys; "
+                "subprocess.Popen([sys.executable,'-c','import time; time.sleep(10)'])",
+            ]
+        return real_popen(args, *popen_args, **popen_kwargs)
+
+    monkeypatch.setattr(project_runs.subprocess, "Popen", fake_git)
+    start_guards = project_runs._start_git_guards
+
+    def short_guard(proc, timeout_seconds=60, windows_job=None):
+        return start_guards(proc, timeout_seconds=0.3, windows_job=windows_job)
+
+    monkeypatch.setattr(project_runs, "_start_git_guards", short_guard)
+    with pytest.raises(ProjectRunError, match="deadline exceeded"):
+        project_runs._git_read_bounded(tmp_path, "rev-parse", "HEAD", max_bytes=1024)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups only")
+def test_git_success_kills_descendant_holding_stderr_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.verify import project_runs
+
+    real_popen = subprocess.Popen
+    stderr_threads: list[threading.Thread | None] = []
+
+    def fake_git(args, *popen_args, **popen_kwargs):
+        if args[0] == "git":
+            args = [
+                sys.executable,
+                "-c",
+                "import subprocess,sys; "
+                "subprocess.Popen([sys.executable,'-c',sys.argv[1]], "
+                "stdout=subprocess.DEVNULL); print('done')",
+                "import time; time.sleep(10)",
+            ]
+        return real_popen(args, *popen_args, **popen_kwargs)
+
+    monkeypatch.setattr(project_runs.subprocess, "Popen", fake_git)
+    start_guards = project_runs._start_git_guards
+
+    def capture_stderr_thread(*args, **kwargs):
+        result = start_guards(*args, **kwargs)
+        stderr_threads.append(result[3])
+        return result
+
+    monkeypatch.setattr(project_runs, "_start_git_guards", capture_stderr_thread)
+
+    assert (
+        project_runs._git_read_bounded(tmp_path, "rev-parse", "HEAD", max_bytes=1024)
+        == b"done\n"
+    )
+    assert stderr_threads and stderr_threads[0] is not None
+    assert not stderr_threads[0].is_alive()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups only")
+def test_git_success_kills_descendant_with_redirected_pipes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.verify import project_runs
+
+    real_popen = subprocess.Popen
+    marker = tmp_path / "descendant-finished"
+
+    def fake_git(args, *popen_args, **popen_kwargs):
+        if args[0] == "git":
+            args = [
+                sys.executable,
+                "-c",
+                "import subprocess,sys; "
+                "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]], "
+                "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); print('done')",
+                "import pathlib,sys,time; time.sleep(.5); "
+                "pathlib.Path(sys.argv[1]).write_text('alive')",
+                str(marker),
+            ]
+        return real_popen(args, *popen_args, **popen_kwargs)
+
+    monkeypatch.setattr(project_runs.subprocess, "Popen", fake_git)
+    assert (
+        project_runs._git_read_bounded(tmp_path, "rev-parse", "HEAD", max_bytes=1024)
+        == b"done\n"
+    )
+
+    import time
+
+    time.sleep(0.7)
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize(
@@ -707,11 +876,671 @@ def test_dependency_inputs_normalizes_quoted_parent_paths() -> None:
     }
 
 
+def test_dependency_inputs_strips_bom_from_pip_files() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"\xef\xbb\xbf-r team/ci.in\n",
+        "team/ci.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/ci.in"}
+
+
+def test_dependency_inputs_accepts_pip_continuation_lines() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": (
+            b"brotli==1.2.1 \\\n"
+            b"    --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \\\n"
+            b"    --hash=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+            b"-r \\\n"
+            b"    team/ci.in\n"
+        ),
+        "team/ci.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/ci.in"}
+
+
+def test_dependency_inputs_matches_pip_comment_and_continuation_handling() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": (b"# generated input \\\n-r team/de\\\nps.in\n"),
+        "team/deps.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/deps.in"}
+
+
+def test_dependency_inputs_finds_options_after_index_and_preserves_hash_path() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"--no-index -r team/deps#ci.in # generated comment\n",
+        "team/deps#ci.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/deps#ci.in"}
+
+
+def test_dependency_inputs_skips_other_pip_option_values() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"--find-links -r -r runtime.pip\n",
+        "-r": b"pytest==8.4.1\n",
+        "runtime.pip": b"pytest==9.0\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "runtime.pip"}
+
+
+def test_dependency_inputs_prefers_exact_long_option_before_abbreviations() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    assert _dependency_inputs({"requirements.txt": b"--pre\n"}) == {"requirements.txt"}
+
+
+def test_dependency_inputs_does_not_shell_parse_direct_reference_url() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"sample @ https://example.invalid/releases/it's-a-wheel.whl\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt"}
+
+
+def test_dependency_inputs_allows_environment_placeholder_in_direct_reference() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"sample @ https://${PACKAGE_HOST}/sample.whl\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt"}
+
+
+def test_dependency_inputs_accepts_pip_release_and_hash_directives() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": (
+            b"--no-require-hashes\n--all-releases :all:\n--only-final=:none:\n"
+        ),
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt"}
+
+
+@pytest.mark.parametrize("option", ["--all-releases", "--only-final"])
+def test_dependency_inputs_requires_values_for_pip_release_directives(
+    option: str,
+) -> None:
+    from specoracle.verify.project_runs import ProjectRunError, _dependency_inputs
+
+    with pytest.raises(ProjectRunError, match="dependency include cannot be verified"):
+        _dependency_inputs({"requirements.txt": f"{option}\n".encode()})
+
+
+@pytest.mark.parametrize(
+    ("manifest", "included"),
+    [
+        (b"-r runtime.pip -r unused.pip\n", "runtime.pip"),
+        (b"-c constraints.pip -c unused.pip\n", "constraints.pip"),
+        (
+            b"-c unused.pip -r runtime.pip -r another-unused.pip\n",
+            "runtime.pip",
+        ),
+    ],
+)
+def test_dependency_inputs_follows_only_pip_effective_include(
+    manifest: bytes, included: str
+) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": manifest,
+        included: b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", included}
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        b"pytest==8.4.1 -r unused.pip\n",
+        b"-e . -r unused.pip\n",
+        b"--no-index -e . -r unused.pip\n",
+    ],
+)
+def test_dependency_inputs_ignores_includes_after_requirement_line(
+    manifest: bytes,
+) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {"requirements.txt": manifest}
+
+    assert _dependency_inputs(files) == {"requirements.txt"}
+
+
+def test_dependency_inputs_matches_pip_comment_after_continued_include() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"-r team/deps.in\\\n# generated input\n",
+        "team/deps.in": b"pytest==8.4.1\n",
+        "team/deps.in#generated": b"pytest==9.0\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/deps.in"}
+
+
+def test_dependency_inputs_finds_pip_long_option_abbreviation() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"--no-index --requirem team/deps.in\n",
+        "team/deps.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/deps.in"}
+
+
+@pytest.mark.parametrize("option", ["--cons", "--const", "--constr"])
+def test_dependency_inputs_finds_pip_constraint_abbreviations(option: str) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": f"{option} team/deps.in\n".encode(),
+        "team/deps.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/deps.in"}
+
+
+@pytest.mark.parametrize(
+    ("option", "referenced"),
+    [("-r=team/deps.in", "=team/deps.in"), ("-c=team/deps.in", "=team/deps.in")],
+)
+def test_dependency_inputs_preserves_equals_in_short_option_path(
+    option: str, referenced: str
+) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": f"{option}\n".encode(),
+        referenced: b"pytest==8.4.1\n",
+        "team/deps.in": b"pytest==9.0\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", referenced}
+
+
+@pytest.mark.parametrize(
+    "reference",
+    ["team/deps-${PYTHONUNBUFFERED}.in", "team/deps-%PYTHONUNBUFFERED%.in"],
+)
+def test_dependency_inputs_rejects_environment_expansion(
+    reference: str,
+) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": f"-r {reference}\n".encode(),
+        "team/deps-${PYTHONUNBUFFERED}.in": b"pytest==8.4.1\n",
+        "team/deps-%PYTHONUNBUFFERED%.in": b"pytest==8.4.1\n",
+        "team/deps-1.in": b"pytest==9.0\n",
+    }
+
+    with pytest.raises(ProjectRunError, match="dependency include cannot be verified"):
+        _dependency_inputs(files)
+
+
+def test_dependency_inputs_rejects_expansion_before_include_detection() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"${INCLUDE_OPTION} team/deps.in\n",
+        "team/deps.in": b"pytest==8.4.1\n",
+    }
+
+    with pytest.raises(ProjectRunError, match="dependency include cannot be verified"):
+        _dependency_inputs(files)
+
+
+def test_dependency_inputs_honors_pip_encoding_declaration() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"# coding: latin-1\n-r team/caf\xe9.in\n",
+        "team/caf\xe9.in": b"pytest==8.4.1\n",
+        "team/caf\xc3\xa9.in": b"pytest==9.0\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/caf\xe9.in"}
+
+
+def test_dependency_inputs_honors_utf16_bom() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": "-r team/deps.in\n".encode("utf-16"),
+        "team/deps.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/deps.in"}
+
+
+def test_dependency_inputs_recognizes_requirements_lock() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.lock": b"-r deps/runtime.pip\n",
+        "deps/runtime.pip": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {
+        "requirements.lock",
+        "deps/runtime.pip",
+    }
+
+
+def test_dependency_inputs_traverses_nested_includes_from_selected_extensionless_lock() -> (
+    None
+):
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "deps/ci": b"-r runtime.pip\n",
+        "deps/runtime.pip": b"-c constraints/base\n",
+        "deps/constraints/base": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files, ("deps/ci",)) == {
+        "deps/ci",
+        "deps/runtime.pip",
+        "deps/constraints/base",
+    }
+
+
+def test_dependency_inputs_traverses_nested_includes_through_ci_lock() -> None:
+    from specoracle.verify.project_runs import (
+        _dependency_inputs,
+        _selected_lock_format,
+    )
+
+    files = {
+        "deps/requirements.ci": b"-r runtime.pip\n",
+        "deps/runtime.pip": b"-c constraints/base\n",
+        "deps/constraints/base": b"pytest==8.4.1\n",
+    }
+
+    assert _selected_lock_format(files["deps/requirements.ci"]) == "pip"
+    assert _dependency_inputs(files, ("deps/requirements.ci",)) == {
+        "deps/requirements.ci",
+        "deps/runtime.pip",
+        "deps/constraints/base",
+    }
+
+
+def test_dependency_inputs_traverses_nested_includes_through_selected_req_file() -> (
+    None
+):
+    from specoracle.verify.project_runs import (
+        _dependency_inputs,
+        _selected_lock_format,
+    )
+
+    files = {
+        "deps/ci.req": b"-r runtime.pip\n",
+        "deps/runtime.pip": b"-c constraints/base.req\n",
+        "deps/constraints/base.req": b"pytest==8.4.1\n",
+    }
+
+    assert _selected_lock_format(files["deps/ci.req"]) == "pip"
+    assert _dependency_inputs(files, ("deps/ci.req",)) == {
+        "deps/ci.req",
+        "deps/runtime.pip",
+        "deps/constraints/base.req",
+    }
+
+
+def test_selected_ci_requirements_traverses_suffixless_nested_pip_includes() -> None:
+    from specoracle.verify.project_runs import (
+        _dependency_inputs,
+        _selected_lock_format,
+    )
+
+    files = {
+        "deps/ci.requirements": b"-r runtime\n",
+        "deps/runtime": b"-c constraints/base\n",
+        "deps/constraints/base": b"pytest==8.4.1\n",
+    }
+
+    assert _selected_lock_format(files["deps/ci.requirements"]) == "pip"
+    assert _dependency_inputs(files, ("deps/ci.requirements",)) == set(files)
+
+
+def test_selected_custom_pip_lock_with_no_index_traverses_includes() -> None:
+    from specoracle.verify.project_runs import (
+        _dependency_inputs,
+        _selected_lock_format,
+    )
+
+    files = {
+        "deps/ci.req": b"--no-index\n-r runtime.pip\n",
+        "deps/runtime.pip": b"pytest==8.4.1\n",
+    }
+
+    assert _selected_lock_format(files["deps/ci.req"]) == "pip"
+    assert _dependency_inputs(files, ("deps/ci.req",)) == set(files)
+
+
+@pytest.mark.parametrize(
+    ("lock", "included"),
+    [
+        (b"-r runtime.pip\n", "deps/runtime.pip"),
+        (b"--requirem runtime.pip\n", "deps/runtime.pip"),
+    ],
+)
+def test_selected_pip_lock_classification_reuses_include_syntax(
+    lock: bytes, included: str
+) -> None:
+    from specoracle.verify.project_runs import (
+        _dependency_inputs,
+        _selected_lock_format,
+    )
+
+    files = {"deps/ci.req": lock, included: b"pytest==8.4.1\n"}
+    assert _selected_lock_format(lock) == "pip"
+    assert _dependency_inputs(files, ("deps/ci.req",)) == set(files)
+
+
+@pytest.mark.parametrize(
+    "lock",
+    [
+        b"--edit=git+https://${PACKAGE_HOST}/org/repo.git#egg=sample\n",
+        b"https://example.invalid/packages/sample.whl\n",
+    ],
+)
+def test_selected_pip_lock_classifies_editable_and_bare_url_lines(lock: bytes) -> None:
+    from specoracle.verify.project_runs import (
+        _dependency_inputs,
+        _selected_lock_format,
+    )
+
+    files = {"deps/ci.req": lock}
+    assert _selected_lock_format(lock) == "pip"
+    assert _dependency_inputs(files, ("deps/ci.req",)) == set(files)
+
+
+def test_selected_lock_format_is_incomplete_when_contents_are_ambiguous() -> None:
+    from specoracle.verify.project_runs import _selected_lock_format
+
+    assert _selected_lock_format(b"custom lock metadata\n") is None
+    assert _selected_lock_format(b"- name: zlib\n  version: 1.3.1\n") == "other"
+
+
+@pytest.mark.parametrize(
+    "editable",
+    [
+        b"-e git+https://${PACKAGE_HOST}/org/repo.git#egg=sample\n",
+        b"--editable=git+https://${PACKAGE_HOST}/org/repo.git#egg=sample\n",
+        b"--edit=git+https://${PACKAGE_HOST}/org/repo.git#egg=sample\n",
+        b"-egit+https://${PACKAGE_HOST}/org/repo.git#egg=sample\n",
+        b'"--edit=git+https://${PACKAGE_HOST}/org/repo.git#egg=sample"\n',
+        b'"--editable=git+https://${PACKAGE_HOST}/org/repo.git#egg=sample"\n',
+    ],
+)
+def test_dependency_inputs_allows_placeholder_in_editable_vcs_requirement(
+    editable: bytes,
+) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {"requirements.txt": editable}
+
+    assert _dependency_inputs(files) == {"requirements.txt"}
+
+
+def test_dependency_inputs_allows_placeholder_in_index_url() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"--index-url https://${PACKAGE_HOST}/simple\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt"}
+
+
+def test_dependency_inputs_gives_utf8_bom_precedence_over_encoding_declaration() -> (
+    None
+):
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": (
+            b"\xef\xbb\xbf# generated\n# coding: latin-1\n-r team/caf\xc3\xa9.in\n"
+        ),
+        "team/caf\xe9.in": b"pytest==8.4.1\n",
+        "team/caf\xc3\xa9.in": b"pytest==9.0\n",
+    }
+
+    utf8_path = b"team/caf\xc3\xa9.in".decode("utf-8")
+    latin1_path = b"team/caf\xc3\xa9.in".decode("latin-1")
+    assert utf8_path != latin1_path
+    assert _dependency_inputs(files) == {"requirements.txt", utf8_path}
+
+
+@pytest.mark.parametrize(
+    "option", ["-r", "--requirement", "-c", "--constraint", "--requirem", "--const"]
+)
+def test_dependency_inputs_accepts_include_filename_starting_with_dash(
+    option: str,
+) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": f"{option} -deps.in\n".encode(),
+        "-deps.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "-deps.in"}
+
+
+def test_dependency_inputs_strips_all_continuation_backslashes_like_pip() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "requirements.txt": b"-" + b"\\" * 3 + b"\nr team/deps.in\n",
+        "team/deps.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/deps.in"}
+
+
+def test_project_run_blocks_drift_in_pip_continued_include(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    trusted = _repo(
+        repo,
+        {
+            "requirements.txt": "\\\\-r team/deps.in\\\n",
+            "team/deps.in": "pytest==8.4.1\n",
+            "pkg/__init__.py": "value = 1\n",
+            "tests/test_core.py": "def test_ok(): assert True\n",
+        },
+    )
+    (repo / "team/deps.in").write_text("pytest==8.4.2\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "change-included-dependency",
+        ],
+        check=True,
+    )
+    head = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+    external = tmp_path / "reviewer.lock"
+    external.write_bytes(b"pytest==8.4.1\n")
+    digest = _lock_bytes_digest(external)
+    image_calls: list[str] = []
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest",
+        lambda *_: image_calls.append("image"),
+    )
+
+    result = run_project_tests(
+        repo,
+        head,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=trusted,
+        external_lockfile=external,
+        image_lock_digest=digest,
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert result.reason == "dependency manifest changed: team/deps.in"
+    assert image_calls == []
+
+
+def test_project_run_blocks_drift_in_selected_custom_pip_lock_include(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    lock_contents = "-r runtime.pip\n"
+    trusted = _repo(
+        repo,
+        {
+            "deps/conda-ci.txt": lock_contents,
+            "deps/runtime.pip": "pytest==8.4.1\n",
+            "pkg/__init__.py": "value = 1\n",
+            "tests/test_core.py": "def test_ok(): assert True\n",
+        },
+    )
+    (repo / "deps/runtime.pip").write_text("pytest==8.4.2\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "change nested dependency input",
+        ],
+        check=True,
+    )
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    result = run_project_tests(
+        repo,
+        head,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=trusted,
+        lockfile="deps/conda-ci.txt",
+        image_lock_digest=_lock_digest(lock_contents),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert result.reason == "dependency manifest changed: deps/runtime.pip"
+
+
+def test_dependency_inputs_does_not_parse_non_pip_manifest_text() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {
+        "pyproject.toml": b'[project]\ndescription = "multi\nline"\n',
+    }
+
+    assert _dependency_inputs(files) == {"pyproject.toml"}
+
+
 def test_dependency_inputs_rejects_missing_include() -> None:
     from specoracle.verify.project_runs import _dependency_inputs
 
     with pytest.raises(ProjectRunError, match="missing from snapshot"):
         _dependency_inputs({"requirements.txt": b"-r team/ci.in\n"})
+
+
+@pytest.mark.parametrize(
+    ("limit_name", "limit", "content", "message"),
+    [
+        ("MAX_DEPENDENCY_PARSE_BYTES", 8, b"pytest==8.4.1\n", "byte limit"),
+        ("MAX_DEPENDENCY_LINES", 1, b"pytest==8.4.1\n-r next.in\n", "line limit"),
+    ],
+)
+def test_dependency_parser_has_host_byte_and_line_budgets(
+    monkeypatch: pytest.MonkeyPatch,
+    limit_name: str,
+    limit: int,
+    content: bytes,
+    message: str,
+) -> None:
+    from specoracle.verify import project_runs
+
+    monkeypatch.setattr(project_runs, limit_name, limit)
+    with pytest.raises(ProjectRunError, match=message):
+        project_runs._pip_logical_lines(content)
+
+
+def test_root_lock_with_transitive_include_fails_without_closure_attestation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lock_text = "-r runtime.lock\n"
+    revision = _repo(
+        tmp_path / "repo",
+        {
+            "requirements.lock": lock_text,
+            "runtime.lock": "pytest==8.4.1\n",
+            "pkg/__init__.py": "value = 1\n",
+            "tests/test_pkg.py": "def test_pkg(): pass\n",
+        },
+    )
+    image_calls: list[str] = []
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest",
+        lambda *_: image_calls.append("image"),
+    )
+
+    result = run_project_tests(
+        tmp_path / "repo",
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        lockfile="requirements.lock",
+        image_lock_digest=_lock_digest(lock_text),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert "transitive dependency closure is not attested" in (result.reason or "")
+    assert image_calls == []
 
 
 def test_runtime_evidence_starts_on_its_own_stdout_line() -> None:
@@ -756,11 +1585,11 @@ def test_external_lock_and_expected_import_origin_are_recorded(
         python_version="3.12.3",
     )
 
-    assert result.status == "PASS", result.reason
+    assert result.status == "INCOMPLETE", result.reason
     assert result.lockfile_digest == digest
     assert result.import_origins == (("pkg", "pkg/__init__.py"),)
     assert result.python_version == "3.12.3"
-    assert result.python_version_verified is True
+    assert result.python_version_verified is False
     assert len(calls) == 1
 
 
@@ -937,9 +1766,9 @@ def test_default_python_version_accepts_patch_release(
         expected_imports=("pkg",),
     )
 
-    assert result.status == "PASS", result.reason
+    assert result.status == "INCOMPLETE", result.reason
     assert result.python_version == "3.12.3"
-    assert result.python_version_verified is True
+    assert result.python_version_verified is False
 
 
 @pytest.mark.parametrize(
@@ -1027,26 +1856,22 @@ def test_tree_rejects_file_count_over_limit_before_reading_blobs(
 ) -> None:
     from specoracle.verify import project_runs
 
-    fake_proc = _FakePopen(
-        [
-            b"100644 blob " + b"a" * 40 + b" 4\ta.py\0"
-            b"100644 blob " + b"b" * 40 + b" 4\tb.py\0"
-        ]
+    listing = (
+        b"100644 blob " + b"a" * 40 + b" 4\ta.py\0"
+        b"100644 blob " + b"b" * 40 + b" 4\tb.py\0"
     )
     cat_file_calls: list[tuple[str, ...]] = []
 
-    monkeypatch.setattr(
-        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: fake_proc
-    )
-    monkeypatch.setattr(
-        project_runs,
-        "_git_read_bounded",
-        lambda _repo, *args, **_kwargs: (cat_file_calls.append(args), b"pass")[1],
-    )
+    def fake_read(_repo, *args, **_kwargs):
+        if args[0] == "ls-tree":
+            return listing
+        cat_file_calls.append(args)
+        return b"pass"
+
+    monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
 
     with pytest.raises(ProjectRunError, match="file limit"):
         project_runs._tree(tmp_path, "HEAD", max_files=1)
-    assert fake_proc.killed is True
     assert cat_file_calls == []
 
 
@@ -1055,26 +1880,22 @@ def test_tree_rejects_declared_byte_limit_before_reading_blobs(
 ) -> None:
     from specoracle.verify import project_runs
 
-    fake_proc = _FakePopen(
-        [
-            b"100644 blob " + b"a" * 40 + b" 6\ta.py\0"
-            b"100644 blob " + b"b" * 40 + b" 6\tb.py\0"
-        ]
+    listing = (
+        b"100644 blob " + b"a" * 40 + b" 6\ta.py\0"
+        b"100644 blob " + b"b" * 40 + b" 6\tb.py\0"
     )
     cat_file_calls: list[tuple[str, ...]] = []
 
-    monkeypatch.setattr(
-        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: fake_proc
-    )
-    monkeypatch.setattr(
-        project_runs,
-        "_git_read_bounded",
-        lambda _repo, *args, **_kwargs: (cat_file_calls.append(args), b"123456")[1],
-    )
+    def fake_read(_repo, *args, **_kwargs):
+        if args[0] == "ls-tree":
+            return listing
+        cat_file_calls.append(args)
+        return b"123456"
+
+    monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
 
     with pytest.raises(ProjectRunError, match="byte limit"):
         project_runs._tree(tmp_path, "HEAD", max_total_bytes=10)
-    assert fake_proc.killed is True
     assert cat_file_calls == []
 
 
@@ -1379,7 +2200,7 @@ def test_source_roots_allows_src_layout_imports_when_declared(
         expected_imports=("pkg",),
         source_roots=("src",),
     )
-    assert accepted.status == "PASS", accepted.reason
+    assert accepted.status == "INCOMPLETE", accepted.reason
     assert accepted.import_origins == (("pkg", "src/pkg/__init__.py"),)
 
 
@@ -1413,8 +2234,8 @@ def test_source_roots_allows_src_layout_imports_when_declared(
         ),
         (
             {"exit_code": 1, "stdout": _runtime_evidence()},
-            "FAIL",
-            "project test command failed",
+            "INCOMPLETE",
+            "pytest runtime marker is process-reported by project-controlled code; independent provenance is unavailable",
         ),
     ],
 )

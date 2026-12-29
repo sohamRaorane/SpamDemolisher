@@ -1,6 +1,6 @@
 ﻿# Real-PR readiness Phase 2 implementation status
 
-**Status: acceptance blocked by two single-container P1 trust-boundary limitations.** The current Docker engine and pinned reviewer image are available, and fresh base/base, head/head, and cross-pair HTTPX #4002 evidence is recorded below. The full HTTPX command remains non-clean because three tests require network access and one Click deprecation warning is treated as an error. The owner-reported 874/914 selection remains unknown.
+**Status: acceptance remains blocked by process-reported runtime provenance.** The public sandbox APIs no longer expose a root-mode switch. The project snapshot path internally creates its mode manifest and trusted launcher, then runs project code as UID/GID 65534 against a root-owned read-only snapshot. Writable scratch is created after the privilege drop. The full HTTPX command remains non-clean because three tests require network access and one Click deprecation warning is treated as an error. The owner-reported 874/914 selection remains unknown.
 
 ## Implemented behavior
 
@@ -16,12 +16,10 @@
 
 The Docker Desktop Windows bind mount exposes ordinary files as executable. The runner restores modes in its isolated no-exec tmpfs before executing the project command, so host mount mode behavior does not affect the committed snapshot. The mode restoration and execution share one container and one timeout budget.
 
-## Known P1 limitations keeping the gate blocked
+## Known limitation keeping the gate blocked
 
 1. **Process-reported runtime evidence (not independently verified provenance):** `import_origins`, runtime `python_version`, and `executed_tests` are emitted on stdout by a pytest plugin running inside the same project-controlled Python process as untrusted tests. Project code running in that process could monkeypatch hooks or print a forged marker line. These checks catch accidental misconfiguration, zero executed tests, and version mismatches, but are not tamper-proof provenance against adversarial project code.
-2. **Mutable tmpfs snapshot during pytest:** When mode restoration runs inside a single container as `65534:65534`, the copied snapshot under `/tmp` is owned by the same UID that runs pytest. Therefore, only the `/work` host bind mount is read-only; the copied snapshot in `/tmp` is mutable during test execution.
-
-Neither limitation can be securely closed within the current single-container, single-UID (`65534:65534`, `--cap-drop ALL`, `no-new-privileges`) execution model.
+The snapshot is made root-owned and read-only before project code starts. The public `run_sandbox` and `build_docker_command` functions do not accept a `readonly_snapshot` argument, so callers cannot request a root container command through the shared API. The internal project-snapshot runner always installs the mode manifest and trusted privilege-drop launcher before selecting the root bootstrap command.
 
 ## HTTPX #4002 gate
 
@@ -93,3 +91,21 @@ Verification on 2026-12-29:
 - A standalone rerun of `tests/test_sandbox.py::test_timeout_reports_docker_process_reap_failure` passed (exit 0, 1 passed in 4.47s) after one 10 ms deadline-sensitive run failed during staging in the larger focused run.
 
 The full local suite and Docker acceptance regression test pass, but Phase 2 project-run acceptance remains **BLOCKED**. Runtime provenance is process-reported, and a transitive lock closure cannot be claimed from a root-only image label. No milestone `passes` field was changed. No push, merge, or worktree deletion was performed.
+
+## 2026-12-29 Sol follow-up implementation
+
+The shared sandbox API no longer accepts caller-controlled `readonly_snapshot` or trust booleans. Direct callers cannot set the Docker user to root through either `run_sandbox` or `build_docker_command`; those calls reject the removed keyword during argument binding. The internal project snapshot runner couples root bootstrap selection to mode-manifest creation and the privilege-drop launcher. The launcher now drops to UID/GID 65534 before creating its writable scratch directory, so it does not need `CAP_CHOWN`.
+
+Selected lock traversal uses one pip include parser for lock classification, local closure, and external-lock rejection. Include detection works after other options and with unambiguous abbreviated options. Project-wide dependency drift is still checked, while only includes reachable from the selected committed lock are treated as that lock's image-attested closure. If a selected committed lock includes another file, the run remains INCOMPLETE because the image label attests only the root lock bytes; an external lock containing local includes is also INCOMPLETE.
+
+Fresh selected HTTPX #4002 Docker replay on the final public sandbox API used the pinned image `sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21`, lock digest `sha256:307b46f9ada7b203088146ae03131dcde98db763d6bae15329eccbf9b9acb539`, Python 3.12.3, 600 seconds, 2 CPUs, 2 GiB memory and 256 PIDs. The selected command was `python -m pytest -q -rs -p no:cacheprovider --tb=short tests/test_decoders.py tests/test_exceptions.py tests/models/test_responses.py`.
+
+| Pairing | Pytest result | Runner status |
+| --- | ---: | --- |
+| Base/base (`e347fb5e93b91f7cf63a575f595f33db8d90fe20`) | 149 passed, 0 skipped | INCOMPLETE (runtime evidence is process-reported) |
+| Head/head (`2710ee095137b83f1c81cd9d25d1b05e8f14f479`) | 189 passed, 0 skipped | INCOMPLETE (runtime evidence is process-reported) |
+| Base implementation blobs with head tests (`ee34b791ed308cad0a21878dd9d2ecb3b6556463`) | 168 passed, 21 failed, 0 skipped | INCOMPLETE (expected cross-pair failures; runtime evidence is process-reported) |
+
+All three runs completed in Docker without timeout, output truncation, or cleanup errors. They reported Python 3.12.3 and `httpx/__init__.py`, but those values remain process-reported and are not promoted to verified provenance. An earlier replay before the scratch-directory fix failed during sandbox setup with `Operation not permitted`; the current replay completed the actual pytest command after creating scratch as the dropped user.
+
+Final local verification after the public sandbox API change: `$env:PYTHONPATH='src'; python -B -m pytest -q -rs -p no:cacheprovider` exited 0 (**928 passed, 4 skipped**, all POSIX-only, 348.74s). Five focused sandbox, project-run, external-lock, and CLI acceptance regressions passed. `ruff check src tests`, `ruff format --check src tests`, `mypy src` (48 files), `compileall -q src`, and `git diff --check` exited 0. Independent Sol re-review remains pending. No milestone pass, push, or merge was performed.

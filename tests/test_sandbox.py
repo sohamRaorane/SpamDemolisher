@@ -600,15 +600,16 @@ def test_staged_modes_are_restored_inside_the_execution_container(
     regular.write_text("value = 1\n", encoding="utf-8")
     executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     captured: dict[str, object] = {}
+    original_builder = sandbox_module.build_docker_command
 
     def build(**kwargs):
         captured["command"] = kwargs["command"]
         captured["stage_root"] = kwargs["stage_dir"]
         captured["allow_executable_tmpfs"] = kwargs["allow_executable_tmpfs"]
-        captured["readonly_snapshot"] = kwargs["readonly_snapshot"]
-        return ("docker", "run")
+        return original_builder(**kwargs)
 
-    def execute(*_args):
+    def execute(argv, *_args):
+        captured["argv"] = argv
         stage_root = captured["stage_root"]
         captured["manifest"] = (
             stage_root / "__specoracle__" / "mode-manifest.json"
@@ -635,14 +636,14 @@ def test_staged_modes_are_restored_inside_the_execution_container(
     )
     monkeypatch.setattr(sandbox_module, "_execute", execute)
 
-    result = run_sandbox(
+    result = sandbox_module._run_sandbox_with_readonly_snapshot(
         ("python", "-m", "pytest", "-q"),
         files={"regular.py": regular, "run": executable},
         executable_files={"run"},
         source_root=source_root,
         image=DEFAULT_IMAGE,
         limits=SandboxLimits(timeout_seconds=5),
-        readonly_snapshot=True,
+        docker_executable="docker",
     )
 
     assert result.exit_code == 0
@@ -653,7 +654,9 @@ def test_staged_modes_are_restored_inside_the_execution_container(
     assert "os.chmod" in captured["launcher"]
     assert "os.execvpe" in captured["launcher"]
     assert captured["allow_executable_tmpfs"] is True
-    assert captured["readonly_snapshot"] is True
+    assert captured["argv"][captured["argv"].index("--user") + 1] == "0"
+    assert "SETUID" in captured["argv"]
+    assert "SETGID" in captured["argv"]
     assert "os.setuid(65534)" in captured["launcher"]
     assert "os.chown(path, 0, 0)" in captured["launcher"]
 
@@ -698,6 +701,37 @@ def test_docker_mode_probe_preserves_or_fails_closed(
         limits=SandboxLimits(timeout_seconds=20),
     )
     assert result.exit_code == 0, result.stderr
+
+
+def test_shared_sandbox_rejects_root_mode_before_starting_docker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    source = source_root / "input.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    started: list[bool] = []
+    monkeypatch.setattr(sandbox_module, "_execute", lambda *_args: started.append(True))
+
+    with pytest.raises(TypeError, match="readonly_snapshot"):
+        run_sandbox(
+            ("python", "-c", "pass"),
+            files={"input.py": source},
+            source_root=source_root,
+            readonly_snapshot=True,
+        )
+
+    with pytest.raises(TypeError, match="readonly_snapshot"):
+        sandbox_module.build_docker_command(
+            image=DEFAULT_IMAGE,
+            command=("python", "-c", "pass"),
+            stage_dir=source_root,
+            container_name="direct-root-request",
+            limits=SandboxLimits(timeout_seconds=5),
+            readonly_snapshot=True,
+        )
+
+    assert started == []
 
 
 def test_validate_staging_request_rejects_file_count_limit(tmp_path: Path) -> None:

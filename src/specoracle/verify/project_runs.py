@@ -28,7 +28,7 @@ from .sandbox import (
     SandboxLimits,
     SandboxResult,
     _validate_staged_path,
-    run_sandbox,
+    _run_sandbox_with_readonly_snapshot as run_sandbox,
 )
 
 
@@ -162,6 +162,10 @@ def _is_pip_logical_line(line: str) -> bool:
         return False
     if not tokens:
         return False
+    try:
+        _pip_include_references(tokens)
+    except ProjectRunError:
+        return False
     first = tokens[0]
     name, equals, _ = first.partition("=")
     if name in {"-r", "-c", "--requirement", "--constraint"}:
@@ -191,20 +195,56 @@ def _is_pip_logical_line(line: str) -> bool:
     )
 
 
-def _is_local_pip_include(line: str) -> bool:
-    """Whether a requirements directive adds another local lock input."""
-    try:
-        tokens = shlex.split(line, comments=False, posix=True)
-    except ValueError:
-        return True
-    if not tokens:
-        return False
-    return tokens[0].partition("=")[0] in {
-        "-r",
-        "-c",
-        "--requirement",
-        "--constraint",
-    } or tokens[0].startswith(("-r", "-c", "--requirement=", "--constraint="))
+def _pip_include_references(tokens: Sequence[str]) -> list[tuple[str, str]]:
+    """Return (kind, path) pairs using pip's option ordering and abbreviations."""
+    references: list[tuple[str, str]] = []
+    index = 0
+    while index < len(tokens):
+        option = tokens[index]
+        name, equals, value = option.partition("=")
+        requirement = (
+            name in {"-r", "--requirement"}
+            or (name.startswith("--") and "--requirement".startswith(name))
+            or (name.startswith("-r") and len(name) > 2)
+        )
+        constraint = (
+            name in {"-c", "--constraint"}
+            or (name.startswith("--") and "--constraint".startswith(name))
+            or (name.startswith("-c") and len(name) > 2)
+        )
+        kind = "requirement" if requirement else "constraint" if constraint else None
+        if kind is not None:
+            if option.startswith(("-r=", "-c=")):
+                value = option[2:]
+            elif name in {"-r", "-c", "--requirement", "--constraint"} or (
+                name.startswith("--") and not equals
+            ):
+                index += 1
+                if index >= len(tokens):
+                    value = ""
+                else:
+                    value = tokens[index]
+            elif not equals:
+                value = name[2:]
+            references.append((kind, value))
+        elif option.startswith("--"):
+            candidates = (
+                [name]
+                if name in _PIP_LONG_OPTIONS
+                else [known for known in _PIP_LONG_OPTIONS if known.startswith(name)]
+            )
+            if len(candidates) != 1:
+                raise ProjectRunError("dependency include cannot be verified")
+            if _PIP_LONG_OPTIONS[candidates[0]] and not equals:
+                index += 1
+                if index >= len(tokens):
+                    raise ProjectRunError("dependency include cannot be verified")
+        elif option in _PIP_SHORT_VALUE_OPTIONS:
+            index += 1
+            if index >= len(tokens):
+                raise ProjectRunError("dependency include cannot be verified")
+        index += 1
+    return references
 
 
 def _decode_pip_requirement_file(content: bytes) -> str:
@@ -741,8 +781,12 @@ def _dependency_inputs(
     files: dict[str, bytes], extra_pip_inputs: Sequence[str] = ()
 ) -> set[str]:
     """Include direct requirement/constraint files referenced by known inputs."""
-    found = {path for path in files if _is_dependency_manifest(path)}
     selected = set(extra_pip_inputs) & files.keys()
+    found = (
+        selected
+        if extra_pip_inputs
+        else {path for path in files if _is_dependency_manifest(path)}
+    )
     found.update(selected)
     pending = [path for path in found if _is_pip_input(path) or path in selected]
     queued = set(pending)
@@ -924,14 +968,28 @@ def _dependency_inputs(
                             f"dependency include cannot be verified: {current}"
                         )
                 index += 1
+            # Reuse the classifier's parser for the actual local include closure.
+            # This also recognizes abbreviated pip options after other options.
+            try:
+                include_pairs = _pip_include_references(tokens)
+            except ProjectRunError as exc:
+                raise ProjectRunError(
+                    f"dependency include cannot be verified: {current}"
+                ) from exc
             if missing_include_value and not editable_requirement:
                 raise ProjectRunError(
                     f"dependency include cannot be verified: {current}"
                 )
+            requirement_values = [
+                value for kind, value in include_pairs if kind == "requirement"
+            ]
+            constraint_values = [
+                value for kind, value in include_pairs if kind == "constraint"
+            ]
             references = (
                 []
                 if editable_requirement
-                else requirement_references[:1] or constraint_references[:1]
+                else requirement_values[:1] or constraint_values[:1]
             )
             for reference in references:
                 if not reference:
@@ -1404,10 +1462,16 @@ def run_project_tests(
             and selected_format == "pip"
             else ()
         )
-        manifests = sorted(
-            _dependency_inputs(trusted_files, selected_pip_lock)
-            | _dependency_inputs(files, selected_pip_lock)
+        project_manifests = _dependency_inputs(trusted_files) | _dependency_inputs(
+            files
         )
+        if selected_pip_lock:
+            trusted_closure = _dependency_inputs(trusted_files, selected_pip_lock)
+            head_closure = _dependency_inputs(files, selected_pip_lock)
+            selected_closure = trusted_closure | head_closure
+        else:
+            selected_closure = set()
+        manifests = sorted(project_manifests | selected_closure)
     except (ProjectRunError, UnicodeError) as exc:
         return incomplete(f"dependency inputs could not be verified: {exc}")
     if selected_format != "pip":
@@ -1419,7 +1483,17 @@ def run_project_tests(
             external_lines = _pip_logical_lines(external_bytes)
         except (LookupError, UnicodeDecodeError, ProjectRunError) as exc:
             return incomplete(f"reviewer dependency lock could not be parsed: {exc}")
-        if any(_is_local_pip_include(line) for line in external_lines):
+        try:
+            has_local_include = any(
+                _pip_include_references(shlex.split(line, comments=False, posix=True))
+                for line in external_lines
+                if line.startswith(("-", "$"))
+            )
+        except (ProjectRunError, ValueError) as exc:
+            return incomplete(
+                f"reviewer dependency lock closure cannot be attested: {exc}"
+            )
+        if has_local_include:
             return incomplete(
                 "reviewer dependency lock has local includes outside its attested bytes"
             )
@@ -1505,7 +1579,6 @@ def run_project_tests(
                 limits=limits,
                 docker_executable=docker_executable,
                 executable_files=executable_paths,
-                readonly_snapshot=True,
             )
     except (OSError, SandboxError, ProjectRunError) as exc:
         if isinstance(exc, SandboxError):

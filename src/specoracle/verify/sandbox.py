@@ -297,12 +297,11 @@ try:
             os.chown(path, 0, 0)
         os.chmod(target, 0o555)
         os.chown(target, 0, 0)
-        scratch = Path('/tmp/specoracle-scratch')
-        scratch.mkdir(mode=0o700)
-        os.chown(scratch, 65534, 65534)
         os.setgroups([])
         os.setgid(65534)
         os.setuid(65534)
+        scratch = Path('/tmp/specoracle-scratch')
+        scratch.mkdir(mode=0o700)
     os.chdir(target)
     environment = os.environ.copy()
     for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', 'NO_PROXY', 'ALL_PROXY',
@@ -398,9 +397,8 @@ def build_docker_command(
     limits: SandboxLimits,
     docker_executable: str = "docker",
     allow_executable_tmpfs: bool = False,
-    readonly_snapshot: bool = False,
 ) -> tuple[str, ...]:
-    """Build the exact ``docker run`` argument vector.
+    """Build the exact non-root ``docker run`` argument vector.
 
     Only *stage_dir* is mounted, and only read-only. All environment
     values and mount targets are fixed constants so host credentials are
@@ -422,11 +420,7 @@ def build_docker_command(
         raise SandboxError("staging path contains characters unsupported by --mount")
 
     tmpfs_options = f"rw,noexec,nosuid,nodev,size={tmpfs_size}"
-    identity_options = (
-        ("--user", "0", "--cap-add", "SETUID", "--cap-add", "SETGID")
-        if readonly_snapshot
-        else ("--user", CONTAINER_USER)
-    )
+    identity_options = ("--user", CONTAINER_USER)
     return (
         docker_executable,
         "run",
@@ -890,6 +884,54 @@ def run_sandbox(
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
     docker_executable: str = "docker",
+) -> SandboxResult:
+    """Run a command using the shared non-root sandbox API."""
+    return _run_sandbox_impl(
+        command,
+        files=files,
+        executable_files=executable_files,
+        source_root=source_root,
+        image=image,
+        limits=limits,
+        docker_executable=docker_executable,
+        readonly_snapshot=False,
+    )
+
+
+def _run_sandbox_with_readonly_snapshot(
+    command: Sequence[str],
+    *,
+    files: Mapping[str, Path],
+    executable_files: set[str] | frozenset[str],
+    source_root: Path,
+    image: str,
+    limits: SandboxLimits,
+    docker_executable: str,
+) -> SandboxResult:
+    """Run project code after this module installs its trusted root launcher."""
+    if not files:
+        raise SandboxError("readonly snapshot requires a mode manifest")
+    return _run_sandbox_impl(
+        command,
+        files=files,
+        executable_files=executable_files,
+        source_root=source_root,
+        image=image,
+        limits=limits,
+        docker_executable=docker_executable,
+        readonly_snapshot=True,
+    )
+
+
+def _run_sandbox_impl(
+    command: Sequence[str],
+    *,
+    files: Mapping[str, Path] | None = None,
+    executable_files: set[str] | frozenset[str] | None = None,
+    source_root: Path | None = None,
+    image: str = DEFAULT_IMAGE,
+    limits: SandboxLimits = SandboxLimits(),
+    docker_executable: str = "docker",
     readonly_snapshot: bool = False,
 ) -> SandboxResult:
     """Stage *files* and run *command* inside a restricted container.
@@ -916,7 +958,7 @@ def run_sandbox(
         expected_executable_files = executable_files or frozenset()
         _stage_files(stage_root, files or {}, source_root, expected_executable_files)
         run_command = tuple(command)
-        if executable_files is not None and files:
+        if (executable_files is not None or readonly_snapshot) and files:
             manifest_name = "__specoracle__/mode-manifest.json"
             if any(path.casefold() == manifest_name.casefold() for path in files):
                 raise SandboxError("staged files collide with the mode manifest")
@@ -951,8 +993,19 @@ def run_sandbox(
             limits=limits,
             docker_executable=docker_executable,
             allow_executable_tmpfs=bool(expected_executable_files),
-            readonly_snapshot=readonly_snapshot,
         )
+        if readonly_snapshot:
+            user_index = argv.index("--user")
+            argv = (
+                *argv[:user_index],
+                "--user",
+                "0",
+                "--cap-add",
+                "SETUID",
+                "--cap-add",
+                "SETGID",
+                *argv[user_index + 2 :],
+            )
         return _execute(argv, remaining, container_name, docker_executable)
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)

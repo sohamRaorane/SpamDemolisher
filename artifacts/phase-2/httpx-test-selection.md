@@ -44,3 +44,9 @@ The full-project command `python -m pytest -q -rs --tb=no -p no:cacheprovider` c
 The earlier full command without `--tb=no` exceeded the 64 KiB output cap and was correctly classified `INCOMPLETE`; rerunning with traceback suppression retained the summary and was classified `FAIL`. A focused full-project diagnostic with short tracebacks confirmed the four common failure causes.
 
 The owner's reported 874/914 counts still cannot be matched because the supplied evidence omitted its exact command and selection. The reproducible selected-file gate passes on base/head and finds the expected 21 cross-pair failures. The full-project gate is not a clean pass under the no-network sandbox. Do not treat these results as equivalent to the owner report.
+
+## 2026-12-29 fresh replay after sandbox and lock-attestation fixes
+
+The same selected command was rerun through the final public sandbox API with the pinned image and lock listed above. The runner completed each sandbox without timeout, output truncation, or cleanup errors. Pytest results were base/base **149 passed**, head/head **189 passed**, and base implementation with head tests **168 passed / 21 failed** (the expected optimization-specific cross-pair failures). The synthetic cross revision was `ee34b791ed308cad0a21878dd9d2ecb3b6556463`.
+
+All three runner statuses are **INCOMPLETE** because Python version, import origin, and executed-test count are emitted by project-controlled pytest code and are not independently verified. Runtime output reported Python 3.12.3 and `httpx/__init__.py`; this is diagnostic evidence only. The replay confirms sandbox execution and the selected test behavior, not tamper-proof provenance or a PASS/FAIL verdict.

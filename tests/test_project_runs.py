@@ -162,7 +162,6 @@ def test_project_run_passes_complete_committed_tree_to_restricted_sandbox(
         observed["command"] = tuple(command)
         observed["paths"] = set(files)
         observed["image"] = kwargs["image"]
-        observed["readonly_snapshot"] = kwargs.get("readonly_snapshot")
         observed["executable_files"] = kwargs.get("executable_files", frozenset())
         observed["contents"] = {
             name: path.read_text(encoding="utf-8") for name, path in files.items()
@@ -221,7 +220,6 @@ def test_project_run_passes_complete_committed_tree_to_restricted_sandbox(
         "-q",
     )
     assert observed["image"] == "sha256:" + "b" * 64
-    assert observed["readonly_snapshot"] is True
     assert observed["paths"] == {
         "requirements.lock",
         "__specoracle__/project_run_evidence.py",
@@ -1051,6 +1049,19 @@ def test_dependency_inputs_finds_pip_long_option_abbreviation() -> None:
     assert _dependency_inputs(files) == {"requirements.txt", "team/deps.in"}
 
 
+@pytest.mark.parametrize("option", ["--requirem", "--cons"])
+def test_dependency_inputs_finds_abbreviated_include_after_options(option: str) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    include = f"{option} team/deps.in"
+    files = {
+        "requirements.txt": f"--no-index --find-links wheelhouse {include}\n".encode(),
+        "team/deps.in": b"pytest==8.4.1\n",
+    }
+
+    assert _dependency_inputs(files) == {"requirements.txt", "team/deps.in"}
+
+
 @pytest.mark.parametrize("option", ["--cons", "--const", "--constr"])
 def test_dependency_inputs_finds_pip_constraint_abbreviations(option: str) -> None:
     from specoracle.verify.project_runs import _dependency_inputs
@@ -1543,6 +1554,57 @@ def test_root_lock_with_transitive_include_fails_without_closure_attestation(
     assert image_calls == []
 
 
+def test_selected_lock_closure_ignores_unrelated_repository_manifests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lock_text = "pytest==8.4.1\n"
+    revision = _repo(
+        tmp_path / "repo",
+        {
+            "requirements.lock": lock_text,
+            "requirements-dev.txt": "-r dev.in\n",
+            "dev.in": "pytest==8.4.2\n",
+            "pkg/__init__.py": "value = 1\n",
+            "tests/test_pkg.py": "def test_pkg(): pass\n",
+        },
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "a" * 64
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._image_lock_digest",
+        lambda *_: _lock_digest(lock_text),
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            exit_code=0,
+            timed_out=False,
+            stdout=_runtime_evidence(),
+            stderr="",
+            duration_seconds=0.1,
+            container_name="test",
+            cleanup_error=None,
+            stdout_truncated=False,
+            stderr_truncated=False,
+        ),
+    )
+
+    result = run_project_tests(
+        tmp_path / "repo",
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        lockfile="requirements.lock",
+        image_lock_digest=_lock_digest(lock_text),
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert "transitive dependency closure is not attested" not in (result.reason or "")
+    assert "process-reported" in (result.reason or "")
+
+
 def test_runtime_evidence_starts_on_its_own_stdout_line() -> None:
     from specoracle.verify.project_runs import _pytest_evidence_plugin
 
@@ -1591,6 +1653,32 @@ def test_external_lock_and_expected_import_origin_are_recorded(
     assert result.python_version == "3.12.3"
     assert result.python_version_verified is False
     assert len(calls) == 1
+
+
+def test_external_lock_rejects_abbreviated_include_after_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    revision = _evidence_repo(repo)
+    external = tmp_path / "reviewer.lock"
+    external.write_bytes(b"--no-index --requirem deps.in\n")
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: calls.append("image")
+    )
+
+    result = run_project_tests(
+        repo,
+        revision,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=revision,
+        external_lockfile=external,
+        image_lock_digest=_lock_bytes_digest(external),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert "local includes outside its attested bytes" in (result.reason or "")
+    assert calls == []
 
 
 def test_external_lock_image_label_mismatch_blocks_test_command(

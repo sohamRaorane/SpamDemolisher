@@ -16,6 +16,131 @@ Use this implementation plan for one work package at a time. Start with the shar
 | [WP9](#wp9) | Windows publication | 7 | Windows verification |
 | [WP10](#wp10) | Frozen release smoke test | 0–8 and claimed platforms | owner release decision |
 
+## Luna dispatch and restart
+
+[Daily staffing](#daily-staffing) · [Master prompt](#master-prompt) · [Worker prompt](#worker-prompt) · [Review prompt](#review-prompt) · [Restart ledger](#restart-ledger) · [Recovery commits](#local-recovery-map-for-luna) · [Handoff](#handoff-form)
+
+**Planning checkpoint.** The owner chose Astra Medium for the design review and Luna only for subsequent delegated work. The owner will send a proceed command before implementation. The plan includes D1–D6, X, Windows work and the five-case smoke test. All 11 packages remain planned. The earlier guide came from a zip. Git inspection supersedes its recovery assumptions. Retain the original guide, local work and history. No Linux gate, Docker result or release claim follows from writing this plan.
+
+## Daily staffing
+
+Use Codex `gpt-6-luna` for every child, including independent reviewers. Use medium for code, trust decisions and review, low for bounded evidence collection and documentation. The coordinator schedules and records results. Reserve one of four available session slots for it. At most three simultaneous children fit this session. Recheck capacity on restart. These are staffing ceilings, not runtime forecasts.
+
+| Target day | Waves in order | Peak writers | Peak children including review or preparation |
+|---|---|---:|---:|
+| 1 | A then B | 2 | 3 |
+| 2 | C then D then E | 2 normally, 3 with independent WP1 carryover | 3 |
+| 3 | F then G | 2 | 3 |
+| 4 | H then I then J | 2 | 3 |
+
+Within a wave launch only ready rows. Changing the date never unlocks a dependency. Role names identify assignments, not persistent processes. Use separate worktrees. The same package owner can resume its next slice on the updated base. The review slot can be reused for multiple sequential independent reviews. If all three slots are writing, wait for one to finish before starting a fresh reviewer.
+
+| Wave | Luna owner and effort | Start condition | Exclusive work and handoff |
+|---|---|---|---|
+| A | L0 medium | proceed plus verified starting SHA | WP0 owns baseline, CI, fixtures and format pass. Finish formatting before any other writer starts. |
+| B | L1 medium | WP0 accepted | WP1 owns coordinator, spec runner, mutation, delivery, mapping, CLI, report and corresponding tests. Recover 4cdbfb10 selectively. |
+| B | L2 medium | WP0 accepted | WP2 owns snapshot reader, project_runs.py, compare.py and their tests. Keep CLI/report integration out of this wave. |
+| C | L3 medium | WP2 accepted | WP3 owns project_runs.py and test_project_runs.py. Preserve editable URL placeholders. |
+| C–D | L5a medium | WP2 accepted | WP5 resource preparation only. Own sandbox.py and test_sandbox.py. Add the limits and bounded capture without changing default callers. Hand off exact limit fields, units, rounding and failure types. |
+| D | L4 medium | WP3 accepted | WP4 takes over project_runs.py and test_project_runs.py. Verify closure and semantic drift. L5a can finish concurrently. |
+| E | L5b medium | WP4 and L5a ready on a common base | Complete WP5 in project_runs.py, compare.py and related tests. Take over sandbox files only after L5a stops. Verify both layouts and the integrated limits. |
+| F | L6 medium | WP4 and WP5 accepted | WP6 owns project_runs.py, differential.py and their tests. Freeze the observation schema and verdict examples for L7. |
+| F | L8a medium | WP5 accepted | WP8 computation only in compare.py and test_compare.py. Preserve existing call signatures and result construction for WP7. Hand off line partitions and any required renderer fields. No publication work yet. |
+| G | L7 medium | WP1 and WP6 accepted | WP7 owns cli.py, report.py and test_cli_pr.py. Use the accepted comparator interface. Run the four Docker command scenarios. |
+| H | L8b medium | WP7 accepted and L8a changes available | Finish WP8 on the WP7 base. Own compare.py, report.py, test_compare.py, test_httpx_behavior_harness.py and Phase 3 artifacts. Queue CLI test cases for I. |
+| H | L9 medium | WP7 accepted | WP9 owns cli.py, test_cli_compare.py and test_cli_report.py. Run Windows probes and publication checks. |
+| I | L8b medium | H changes combined and L9 has released its files | Add queued WP8 CLI assertions, confirm both packages on the combined tree, record the dedicated planted and HTTPX evidence once and obtain independent review. |
+| J | L10 medium | WP0–WP9 accepted for claimed platforms | WP10 owns frozen inputs, release verification, root README and final handoff. Freeze before execution. Keep one owner for the 15-run matrix. |
+
+**Concurrency calculation.** With whole packages the usual independent pairs are WP1/WP2 and WP6/WP8 preparation. Splitting WP5 lets WP3 or WP4 overlap the sandbox portion. A still-open L1 can continue beside L3 and L5a after WP2 acceptance if L1 has no shared files. That is the three-writer peak. Do not delay WP1 to manufacture this overlap. The strict chain is WP0 → WP2 → WP3 → WP4 → WP5 completion → WP6 → WP7 → WP9 → WP10. WP1 joins before WP7. WP8 joins after WP7 and before WP10. There are 11 packages and 13 builder assignments because WP5 and WP8 each have two slices. Wave I resumes L8b. Review and rework effort is additional.
+
+Use free slots only when useful. On day 1 a low-effort helper can inventory local commits or Docker availability read-only. On day 2 a reviewer can check finished parser work. On day 3 a low-effort helper can prepare candidate PR identities without running them. On day 4 an independent reviewer can inspect frozen inputs and later reconcile results. Do not dispatch idle agents. Serialize heavy Docker runs on a shared daemon to prevent timing and resource interference. A second platform can run its own checks independently.
+
+### Integration rules
+
+1. Compare the proposed write lists before dispatch. If a worker needs a file owned elsewhere, queue that change for the owner or the next wave. Keep shared progress, usage, backlog and handoff edits with the coordinator. Builders send entries as text. A package-specific artifact has one writer.
+2. Use local branches such as `work/wp3-pip` and `work/wp5a-limits`. Record the actual branch and worktree assigned by the tool. Base every child on the intended local SHA, including unpublished prerequisites. Verify its HEAD and README before edits. Do not accidentally use origin/main.
+3. For overlapping waves, publish each accepted local change to the working integration line in dependency order using scoped commits under the owner's instructions. Reapply only reviewed changes against the latest accepted base. Never overwrite a concurrent edit. If the candidate changes, review the resulting diff and rerun affected checks. Leave main, remote publication, merges and tags to the owner.
+4. A slice needs focused evidence and review. The full package needs the shared gate once at completion. WP5a and WP8a alone cannot close their packages. WP8's final evidence must identify the actual combined candidate. A blocked review pauses dependents, while unrelated ready work may continue.
+5. Each package has one fresh Luna reviewer who did not write its patch. Capture actual commands and exit codes. Resolve findings and recheck the updated candidate. Never rely on a worker's completion message alone.
+
+## Master prompt
+
+Paste this into the coordinator session after giving the proceed command. The short command `Proceed with the Luna plan from docs/fix-plan/README.md` has the same intended scope.
+
+```text
+Proceed with SpecOracle WP0–WP10 under docs/fix-plan/README.md.
+Read AGENTS.md, the dispatch plan, recovery map, D1–D6 and shared contract.
+Inspect the restart ledger and Git state first. Resume the earliest unfinished
+ready work from the accepted local revision. On a fresh start use the latest
+fix/codex-setup revision containing this plan. Preserve all prior user work.
+Use only Codex gpt-6-luna children. Follow the stated low/medium assignments.
+Use one isolated worktree per concurrent child and the wave ownership table.
+Keep one coordinator slot and at most three active children. Verify available
+capacity before dispatch. Never substitute another model without direction.
+Give each builder the worker prompt plus its assignment and relevant WP section.
+Keep independent review separate. Do not launch all packages at once.
+Inspect each actual diff, focused results, gate and review before acceptance.
+Record checkpoints, failures, skipped evidence and next eligible work.
+Continue through ready waves. If blocked, continue independent work and report
+the exact unresolved condition. Stop after two failed attempts per problem.
+No pushes, merges, releases, tags or milestone passes changes.
+Finish with accepted SHAs, commands and exits, outstanding evidence and scope.
+```
+
+## Worker prompt
+
+Use one copy per table assignment. Fill the fields from the current ledger and row before dispatch. A manually launched agent should receive its own row only.
+
+```text
+You are Luna <owner>, effort <low or medium>, working on <WP and slice>.
+Start SHA <full SHA>. Branch/worktree <assigned location>.
+Your only writable files are <expanded paths from the row and package>.
+Prior accepted dependencies <SHAs>. Required handoff <consumer and fields>.
+Read AGENTS.md, docs/fix-plan/README.md shared contract, recovery map,
+your row and your WP section. Check git status, HEAD and the import location.
+If the base or ownership is wrong, report it before editing.
+Inspect relevant old commits and the current behavior. Port useful regressions
+first. Record failing command, exit and expected reason. Characterize behavior
+that is already correct. Never restore old modules wholesale.
+Implement only this slice and its listed cases. Keep PR execution in Docker.
+Preserve existing contracts, evidence limits, trust boundaries and unrelated work.
+Run focused checks. If closing the package, run the shared gate once on the
+integrated candidate. Report skips and actual limitations. Do not weaken tests.
+Return a scoped diff or local commit, changed paths, commands, exits, counts,
+evidence paths, unresolved risks and proposed ledger entry. No shared log edits.
+After two failed attempts on the same problem stop and provide both traces.
+No nested delegation, pushes, merges, tags, releases or passes changes.
+```
+
+## Review prompt
+
+```text
+Act as an independent Luna Medium reviewer for <WP/slice>.
+Review <base SHA> to <candidate SHA> with the supplied WP acceptance criteria,
+invariants, previous findings and actual verification results. Read only.
+Check recovery omissions, false PASS/FAIL, incomplete evidence, trust and limits,
+compatibility, required tests and unauthorized scope. Reconcile claims to artifacts.
+For every blocker give path, relevant code, reproducer, expected and actual result.
+Separate unverified evidence and backlog items. Report reviewed SHA and whether
+the next dependency may proceed. Do not edit, approve milestones or publish.
+```
+
+## Restart ledger
+
+The original setup was saved on `fix/codex-setup` at `4b69b59a`. The detailed plan and first recovery map were saved at `7faccfe2`. Start with the latest revision containing this dispatch section. The preserved `feature/real-pr-e2e` reference is `faa26066`. The docs-only Phase 1 merge and the useful implementation commit are different. See the recovery table below. Prior chat or another branch's green result cannot establish current acceptance.
+
+**Initial state** — WP0 through WP10 planned. No implementation worker launched by this planning step. First eligible assignment after proceed is L0. The coordinator appends one entry per handoff in docs/handoff.md using the form at the end of this README and the following fields.
+
+```text
+timestamp / WP and slice / planned | running | blocked | reviewed | accepted
+owner / model effort / branch / worktree / base SHA / candidate SHA
+accepted integration SHA / reviewer and reviewed SHA / tests and evidence paths
+open issue / attempts / file locks released / next ready assignments
+```
+
+On restart run `git status --short --branch`, `git worktree list` and `git log -5 --oneline`. Read the latest handoff and confirm each claimed prerequisite with `git merge-base --is-ancestor <accepted-integration-SHA> HEAD`. If a change was reapplied under a different SHA, inspect the actual diff and use its recorded integration SHA. Recover unfinished work in its original worktree before assigning a replacement. Reconcile missing evidence before advancing. Never reset or clean a worktree to force a match.
+
 ## Local recovery map for Luna
 
 Start from the commit containing this README on `fix/codex-setup`. The audited code baseline is `4b69b59a`. Each subsequent worker starts from the accepted integration revision that includes earlier packages. A fresh worktree from main alone will miss this plan. Do not run all eleven packages concurrently.
@@ -61,7 +186,7 @@ The owner delegated the six design choices. Adopt all six with the following bou
 
 Keep X in this release. It detects changed expectations that B/H alone cannot expose. Keep WP9 in the plan, with Windows support limited to demonstrated behavior. Use all five smoke cases. The four-day estimate does not override evidence requirements.
 
-**Dispatch.** Builder owns one row in an isolated worktree based on the last accepted integration SHA. Lead reviews independently. Run serially by default because project_runs.py, cli.py and sandbox.py recur. Read AGENTS.md, this contract, the row, its named sources and associated tests. Paths below are relative to src/specoracle/ for modules and tests/ for test files. Proposed new files are marked new. Use existing helpers where equivalents exist. Keep old check and compare exit conventions. Preserve milestone history and leave passes to the owner or independent evaluator.
+**Dispatch.** Each builder owns one assignment in an isolated worktree based on its accepted prerequisites. Follow [daily staffing](#daily-staffing) for parallel work and serialize overlapping files. A fresh Luna reviewer checks each candidate independently. Read AGENTS.md, this contract, the row, its named sources and associated tests. Paths below are relative to src/specoracle/ for modules and tests/ for test files. Proposed new files are marked new. Use existing helpers where equivalents exist. Keep old check and compare exit conventions. Preserve milestone history and leave passes to the owner or independent evaluator.
 
 ```text
 record WP, branch, full start SHA, OS, Python, Docker/image identity, approvals

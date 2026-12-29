@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import hashlib
 import json
 import os
+import secrets
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import replace
@@ -38,7 +39,13 @@ from .generate.plan import (
 from .generate.provider import ProviderError
 from .harness.coordinator import StageResult, VerificationResult, run_verification
 from .harness.limits import ReviewBudget
-from .report import CheckResult, render_adapter_markdown, render_markdown
+from .report import (
+    CheckResult,
+    render_adapter_markdown,
+    render_compare_error,
+    render_compare_markdown,
+    render_markdown,
+)
 from .requirements import (
     ChangedCallable,
     RequirementCoverage,
@@ -57,6 +64,7 @@ from .verify.adapter_result import (
 )
 from .verify.api_adapter import run_wsgi_plan
 from .verify.database_adapter import run_sqlite_plan
+from .verify.compare import compare_revisions
 from .verify.mutation_runner import MutationReport, evaluate_mutants
 from .verify.sandbox import (
     DEFAULT_IMAGE,
@@ -81,10 +89,41 @@ _MAX_PLAN_CHARS = 65_536
 _MAX_PLAN_BYTES = _MAX_PLAN_CHARS * 4
 
 
+def _git_environment() -> dict[str, str]:
+    """Make CLI Git reads independent from inherited repository selection."""
+    environment = os.environ.copy()
+    for name in (
+        "GIT_CONFIG",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_GRAFT_FILE",
+        "GIT_LITERAL_PATHSPECS",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_DIFF_OPTS",
+    ):
+        environment.pop(name, None)
+    for name in tuple(environment):
+        if name.startswith("GIT_CONFIG_KEY_") or name.startswith("GIT_CONFIG_VALUE_"):
+            environment.pop(name, None)
+    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return environment
+
+
 def _head_blob(repo: Path, head: str, relative_path: str) -> str:
     result = subprocess.run(
         ["git", "show", f"{head}:{relative_path}"],
         cwd=repo,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -98,6 +137,7 @@ def _head_has_path(repo: Path, head: str, relative_path: str) -> bool:
     result = subprocess.run(
         ["git", "cat-file", "-e", f"{head}:{relative_path}"],
         cwd=repo,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -109,6 +149,7 @@ def _head_tree_paths(repo: Path, head: str, root: str) -> tuple[str, ...]:
     result = subprocess.run(
         ["git", "ls-tree", "-r", "--name-only", head, "--", root],
         cwd=repo,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -199,6 +240,7 @@ def _resolve_commit(repo: Path, ref: str) -> str:
     result = subprocess.run(
         ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
         cwd=repo,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -213,6 +255,7 @@ def _resolve_git_root(cwd: Path) -> Path:
     result = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
         cwd=cwd,
+        env=_git_environment(),
         capture_output=True,
         check=False,
         timeout=30,
@@ -310,12 +353,36 @@ def _validate_local_report_path(
     raw_report: str,
     base_dir: Path,
     protected_paths: Sequence[tuple[Path, Path]],
+    forbid_inside_repo: bool = False,
 ) -> Path:
     """Validate local-mode report destination without following leaf symlinks."""
     if type(raw_report) is not str or not raw_report.strip():
         raise ValueError("report path must be non-empty")
     repo_lexical = Path(os.path.abspath(repo))
     repo_real = repo.resolve(strict=True)
+    protected_roots = [repo_lexical, repo_real]
+    if forbid_inside_repo:
+        git_env = _git_environment()
+        common_result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_real),
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ],
+            env=git_env,
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        if common_result.returncode != 0:
+            raise ValueError("could not determine the common Git directory")
+        common_dir = Path(
+            common_result.stdout.decode("utf-8", errors="strict").strip()
+        ).resolve(strict=True)
+        protected_roots.append(common_dir)
 
     candidate = Path(raw_report)
     if not candidate.is_absolute():
@@ -338,8 +405,18 @@ def _validate_local_report_path(
         if not stat.S_ISREG(entry_stat.st_mode):
             raise ValueError("report path must be a regular file")
 
-    parent_resolved = lexical.parent.resolve(strict=False)
+    try:
+        parent_resolved = lexical.parent.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("report path parent cannot be resolved safely") from exc
     resolved = parent_resolved / lexical.name
+
+    if forbid_inside_repo and any(
+        path.is_relative_to(root)
+        for path in (lexical, resolved)
+        for root in protected_roots
+    ):
+        raise ValueError("report path must be outside the evaluated checkout")
 
     for protected_lexical, protected_resolved in protected_paths:
         if lexical == protected_lexical or resolved == protected_resolved:
@@ -366,45 +443,652 @@ def _write_local_report_atomic(
     content: str,
     base_dir: Path,
     protected_paths: Sequence[tuple[Path, Path]],
+    forbid_inside_repo: bool = False,
 ) -> Path:
-    """Write a local-mode report via temp file and atomic replace after checks."""
+    """Write a report through a directory handle anchored to its validated parent."""
     target = _validate_local_report_path(
         repo=repo,
         raw_report=raw_report,
         base_dir=base_dir,
         protected_paths=protected_paths,
+        forbid_inside_repo=forbid_inside_repo,
     )
-    target.parent.mkdir(parents=True, exist_ok=True)
-    # Re-validate after creating parent directories (not a formal TOCTOU proof).
+    _create_report_parent(target.parent)
     target = _validate_local_report_path(
         repo=repo,
         raw_report=raw_report,
         base_dir=base_dir,
         protected_paths=protected_paths,
+        forbid_inside_repo=forbid_inside_repo,
     )
-    tmp_path: str | None = None
+    if os.name == "nt":
+        locks = _lock_windows_directory_chain(target.parent)
+        try:
+            current = _validate_local_report_path(
+                repo=repo,
+                raw_report=raw_report,
+                base_dir=base_dir,
+                protected_paths=protected_paths,
+                forbid_inside_repo=forbid_inside_repo,
+            )
+            if current.parent != target.parent:
+                raise ValueError("report directory changed during validation")
+            _write_report_windows_locked(target.parent, target.name, content, locks)
+        finally:
+            _close_windows_directory_chain(locks)
+        return target
+
+    parent_fd = _open_posix_directory_chain(target.parent)
+    tmp_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
+    file_fd: int | None = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=target.parent,
-            prefix=".specoracle-report-",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            tmp_path = handle.name
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_path, target)
-        tmp_path = None
+        file_fd = os.open(
+            tmp_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+            dir_fd=parent_fd,
+        )
+        encoded = content.encode("utf-8")
+        offset = 0
+        while offset < len(encoded):
+            offset += os.write(file_fd, encoded[offset:])
+        os.fsync(file_fd)
+        os.close(file_fd)
+        file_fd = None
+        os.replace(
+            tmp_name,
+            target.name,
+            src_dir_fd=parent_fd,
+            dst_dir_fd=parent_fd,
+        )
+        os.fsync(parent_fd)
     finally:
-        if tmp_path is not None:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
+        if file_fd is not None:
+            os.close(file_fd)
+        try:
+            os.unlink(tmp_name, dir_fd=parent_fd)
+        except FileNotFoundError:
+            pass
+        finally:
+            os.close(parent_fd)
     return target
+
+
+def _open_posix_directory_chain(parent: Path) -> int:
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    parts = parent.parts
+    if not parts or not parent.is_absolute():
+        raise ValueError("report directory must be absolute")
+    fd = os.open(parts[0], flags)
+    try:
+        for component in parts[1:]:
+            next_fd = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except OSError as exc:
+        os.close(fd)
+        raise ValueError("report directory could not be anchored") from exc
+
+
+def _lock_windows_directory_chain(parent: Path) -> list[int]:
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    handles: list[int] = []
+    current = Path(parent.anchor)
+    try:
+        if not parent.parts[1:]:
+            # The anchor is also the destination directory for a root report.
+            handle = _open_windows_directory_handle(current, 0x80 | 0x01 | 0x02)
+            handles.append(handle)
+            _validate_windows_directory_handle(handle)
+            return handles
+
+        root_handle = _open_windows_directory_handle(current, 0x80)
+        handles.append(root_handle)
+        _validate_windows_directory_handle(root_handle)
+        for index, component in enumerate(parent.parts[1:]):
+            access = 0x80  # FILE_READ_ATTRIBUTES
+            if index == len(parent.parts[1:]) - 1:
+                access |= 0x01 | 0x02  # list and add children
+            is_destination = index == len(parent.parts[1:]) - 1
+            try:
+                handle = _open_windows_directory_relative(
+                    handles[-1], component, access, share_delete=not is_destination
+                )
+            except OSError as exc:
+                if "0xC0000034" not in str(exc) and exc.errno != 2:
+                    raise
+                try:
+                    _create_windows_directory_relative(handles[-1], component)
+                except OSError as create_exc:
+                    if "0xC0000035" not in str(create_exc) and create_exc.errno != 183:
+                        raise
+                handle = _open_windows_directory_relative(
+                    handles[-1], component, access, share_delete=not is_destination
+                )
+            handles.append(handle)
+            _validate_windows_directory_handle(handle)
+            current /= component
+        return handles
+    except (OSError, ValueError):
+        _close_windows_directory_chain(handles)
+        raise
+
+
+def _open_windows_directory_handle(path: Path, access: int) -> int:
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    handle = kernel32.CreateFileW(
+        str(path),
+        access,
+        0x01 | 0x02 | 0x04,
+        None,
+        3,
+        0x02000000 | 0x00200000,
+        None,
+    )
+    if handle == wintypes.HANDLE(-1).value:
+        raise OSError(ctypes.get_last_error(), "could not lock report directory")
+    return handle
+
+
+def _open_windows_directory_relative(
+    parent_handle: int, component: str, access: int, *, share_delete: bool = True
+) -> int:
+    """Open a child directory using its parent's held NT handle."""
+    from ctypes import wintypes
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class OBJECT_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    name_buffer = ctypes.create_unicode_buffer(component)
+    encoded_component = component.encode("utf-16-le")
+    name = UNICODE_STRING(
+        len(encoded_component),
+        len(encoded_component),
+        ctypes.cast(name_buffer, wintypes.LPWSTR),
+    )
+    attributes = OBJECT_ATTRIBUTES(
+        ctypes.sizeof(OBJECT_ATTRIBUTES),
+        parent_handle,
+        ctypes.pointer(name),
+        0x40,
+        None,
+        None,
+    )
+    io_status = ctypes.create_string_buffer(16)
+    handle = wintypes.HANDLE()
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtOpenFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(OBJECT_ATTRIBUTES),
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    ntdll.NtOpenFile.restype = wintypes.LONG
+    share_access = 0x01 | 0x02 | (0x04 if share_delete else 0)
+    status = ntdll.NtOpenFile(
+        ctypes.byref(handle),
+        access | 0x00100000,
+        ctypes.byref(attributes),
+        io_status,
+        share_access,
+        0x01 | 0x20 | 0x00200000,
+    )
+    if status < 0:
+        raise OSError(
+            f"NtOpenFile(report directory component {component!r}) failed with "
+            f"NTSTATUS 0x{status & 0xFFFFFFFF:08X}, "
+            f"share_delete={share_delete}"
+        )
+    if handle.value is None:
+        raise OSError("NtOpenFile(report directory) returned no handle")
+    return int(handle.value)
+
+
+def _validate_windows_directory_handle(handle: int) -> None:
+    from ctypes import wintypes
+
+    class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+        _fields_ = [("dwFileAttributes", wintypes.DWORD), ("_rest", ctypes.c_byte * 48)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
+    ]
+    kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    info = BY_HANDLE_FILE_INFORMATION()
+    if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+        raise OSError(ctypes.get_last_error(), "could not inspect report directory")
+    if not info.dwFileAttributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+        raise ValueError("report path component is not a directory")
+    if info.dwFileAttributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("report directory must not traverse a reparse point")
+
+
+def _close_windows_directory_chain(handles: Sequence[int]) -> None:
+    if os.name != "nt":
+        return
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    for handle in reversed(handles):
+        kernel32.CloseHandle(handle)
+
+
+def _create_report_parent(parent: Path) -> None:
+    """Create a report directory chain without path-based Windows mkdir races."""
+    if os.name != "nt":
+        parent.mkdir(parents=True, exist_ok=True)
+        return
+    handles = _lock_windows_directory_chain(parent)
+    _close_windows_directory_chain(handles)
+
+
+def _create_windows_directory_relative(parent_handle: int, component: str) -> None:
+    """Create a single child directory relative to an already-held parent."""
+    from ctypes import wintypes
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class OBJECT_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    name_buffer = ctypes.create_unicode_buffer(component)
+    encoded = component.encode("utf-16-le")
+    name = UNICODE_STRING(
+        len(encoded), len(encoded), ctypes.cast(name_buffer, wintypes.LPWSTR)
+    )
+    attributes = OBJECT_ATTRIBUTES(
+        ctypes.sizeof(OBJECT_ATTRIBUTES),
+        parent_handle,
+        ctypes.pointer(name),
+        0x40,
+        None,
+        None,
+    )
+    io_status = ctypes.create_string_buffer(16)
+    handle = wintypes.HANDLE()
+    ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
+    ntdll.NtCreateFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(OBJECT_ATTRIBUTES),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+    ]
+    ntdll.NtCreateFile.restype = wintypes.LONG
+    status = ntdll.NtCreateFile(
+        ctypes.byref(handle),
+        0x00100002,
+        ctypes.byref(attributes),
+        ctypes.byref(io_status),
+        None,
+        0x10,
+        0x7,
+        2,
+        0x00200000 | 0x00000001,  # FILE_OPEN_REPARSE_POINT | FILE_DIRECTORY_FILE
+        None,
+        0,
+    )
+    if status < 0:
+        raise OSError(
+            f"NtCreateFile(directory) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+        )
+    if handle.value is not None:
+        _close_windows_directory_chain((int(handle.value),))
+
+
+def _windows_path_is_reparse_point(path: Path) -> bool:
+    """Return whether a path is a reparse point without Python 3.12 APIs."""
+    try:
+        attributes = path.lstat().st_file_attributes
+    except FileNotFoundError:
+        return False
+    return bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _windows_directory_identity(handle: int) -> tuple[int, int]:
+    """Return volume serial and file index for an open Windows directory."""
+    from ctypes import wintypes
+
+    class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("dwFileAttributes", wintypes.DWORD),
+            ("ftCreationTime", wintypes.FILETIME),
+            ("ftLastAccessTime", wintypes.FILETIME),
+            ("ftLastWriteTime", wintypes.FILETIME),
+            ("dwVolumeSerialNumber", wintypes.DWORD),
+            ("nFileSizeHigh", wintypes.DWORD),
+            ("nFileSizeLow", wintypes.DWORD),
+            ("nNumberOfLinks", wintypes.DWORD),
+            ("nFileIndexHigh", wintypes.DWORD),
+            ("nFileIndexLow", wintypes.DWORD),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(BY_HANDLE_FILE_INFORMATION),
+    ]
+    kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    info = BY_HANDLE_FILE_INFORMATION()
+    if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+        raise OSError(ctypes.get_last_error(), "could not inspect report directory")
+    file_index = (info.nFileIndexHigh << 32) | info.nFileIndexLow
+    return info.dwVolumeSerialNumber, file_index
+
+
+def _write_report_windows_locked(
+    parent: Path, filename: str, content: str, locks: Sequence[int]
+) -> None:
+    """Atomically write relative to the validated, held Windows directory handle."""
+    root_handle = locks[-1]
+    temporary_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
+    temporary_handle: int | None = None
+    temporary_created = False
+    cleanup_temporary = False
+    primary_error: BaseException | None = None
+    file_fd: int | None = None
+    try:
+        temporary_handle = _create_windows_file_relative(root_handle, temporary_name)
+        temporary_created = True
+        cleanup_temporary = True
+        file_fd = _open_windows_os_handle(temporary_handle)
+        temporary_handle = None  # ownership transferred to the CRT descriptor
+        encoded = content.encode("utf-8")
+        offset = 0
+        while offset < len(encoded):
+            offset += _write_windows_report_chunk(file_fd, encoded[offset:])
+        os.fsync(file_fd)
+        _rename_windows_file_relative(
+            _windows_os_handle(file_fd), root_handle, filename
+        )
+        cleanup_temporary = False
+    except BaseException as exc:
+        primary_error = exc
+        raise
+    finally:
+        if temporary_created and cleanup_temporary:
+            handle = (
+                temporary_handle
+                if temporary_handle is not None
+                else _windows_os_handle(file_fd)
+                if file_fd is not None
+                else None
+            )
+            if handle is not None:
+                try:
+                    _delete_windows_file_handle(handle)
+                except OSError as cleanup_error:
+                    if primary_error is not None:
+                        primary_error.add_note(
+                            f"temporary report cleanup failed: {cleanup_error}"
+                        )
+                    else:
+                        raise
+        if temporary_handle is not None:
+            _close_windows_directory_chain((temporary_handle,))
+        if file_fd is not None:
+            os.close(file_fd)
+
+
+def _write_windows_report_chunk(file_fd: int, chunk: bytes) -> int:
+    return os.write(file_fd, chunk)
+
+
+def _create_windows_file_relative(root_handle: int, name: str) -> int:
+    """Create a new file using an NT relative open rooted at a held directory."""
+    from ctypes import wintypes
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class OBJECT_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    encoded_name = name.encode("utf-16-le")
+    buffer = ctypes.create_unicode_buffer(name)
+    object_name = UNICODE_STRING(
+        len(encoded_name),
+        max(len(encoded_name) + 2, ctypes.sizeof(buffer)),
+        ctypes.cast(buffer, wintypes.LPWSTR),
+    )
+    attributes = OBJECT_ATTRIBUTES(
+        ctypes.sizeof(OBJECT_ATTRIBUTES),
+        root_handle,
+        ctypes.pointer(object_name),
+        0x40,
+        None,
+        None,
+    )
+    io_status = ctypes.create_string_buffer(16)
+    handle = wintypes.HANDLE()
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtCreateFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(OBJECT_ATTRIBUTES),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+    ]
+    ntdll.NtCreateFile.restype = wintypes.LONG
+    status = ntdll.NtCreateFile(
+        ctypes.byref(handle),
+        0x00110083,  # Include DELETE so the temporary file can be renamed.
+        ctypes.byref(attributes),
+        ctypes.byref(io_status),
+        None,
+        0x80,
+        0x1,  # Share reads, but block writes and deletes until publication.
+        2,
+        0x20 | 0x00200000,
+        None,
+        0,
+    )
+    if status < 0:
+        raise OSError(f"NtCreateFile failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}")
+    if handle.value is None:
+        raise OSError("NtCreateFile succeeded without returning a file handle")
+    return int(handle.value)
+
+
+def _delete_windows_file_handle(handle: int) -> None:
+    """Delete the temporary file represented by its original open handle."""
+    from ctypes import wintypes
+
+    class IO_STATUS_BLOCK(ctypes.Structure):
+        _fields_ = [("Status", wintypes.LONG), ("Information", ctypes.c_size_t)]
+
+    io_status = IO_STATUS_BLOCK()
+    ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
+    delete = wintypes.BOOLEAN(1)
+    ntdll.NtSetInformationFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(IO_STATUS_BLOCK),
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    ntdll.NtSetInformationFile.restype = wintypes.LONG
+    status = ntdll.NtSetInformationFile(
+        handle,
+        ctypes.byref(io_status),
+        ctypes.byref(delete),
+        ctypes.sizeof(delete),
+        13,
+    )
+    if status < 0:
+        raise OSError(
+            f"NtSetInformationFile(FileDispositionInformation) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+        )
+
+
+def _open_windows_os_handle(handle: int) -> int:
+    import msvcrt
+
+    return msvcrt.open_osfhandle(handle, os.O_WRONLY)
+
+
+def _windows_os_handle(file_fd: int) -> int:
+    import msvcrt
+
+    return msvcrt.get_osfhandle(file_fd)
+
+
+def _rename_windows_file_relative(
+    file_handle: int, root_handle: int, name: str
+) -> None:
+    """Replace a report name relative to the held directory, without path lookup."""
+    from ctypes import wintypes
+
+    class FILE_RENAME_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("ReplaceIfExists", wintypes.BOOLEAN),
+            ("RootDirectory", wintypes.HANDLE),
+            ("FileNameLength", wintypes.ULONG),
+            ("FileName", wintypes.WCHAR * 1),
+        ]
+
+    class IO_STATUS_BLOCK(ctypes.Structure):
+        _fields_ = [
+            ("Status", wintypes.LONG),
+            ("Information", ctypes.c_size_t),
+        ]
+
+    encoded_name = name.encode("utf-16-le")
+    size = max(
+        FILE_RENAME_INFORMATION.FileName.offset + len(encoded_name),
+        ctypes.sizeof(FILE_RENAME_INFORMATION),
+    )
+    info = ctypes.create_string_buffer(size)
+    rename = ctypes.cast(info, ctypes.POINTER(FILE_RENAME_INFORMATION)).contents
+    rename.ReplaceIfExists = 1
+    rename.RootDirectory = root_handle
+    rename.FileNameLength = len(encoded_name)
+    ctypes.memmove(
+        ctypes.addressof(info) + FILE_RENAME_INFORMATION.FileName.offset,
+        encoded_name,
+        len(encoded_name),
+    )
+    io_status = IO_STATUS_BLOCK()
+    ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
+    ntdll.NtSetInformationFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(IO_STATUS_BLOCK),
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    ntdll.NtSetInformationFile.restype = wintypes.LONG
+    status = ntdll.NtSetInformationFile(
+        file_handle,
+        ctypes.byref(io_status),
+        info,
+        size,
+        10,  # FileRenameInformation
+    )
+    if status < 0:
+        raise OSError(
+            f"NtSetInformationFile(FileRenameInformation) failed with "
+            f"NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+        )
+
+
+def _open_windows_directory_for_identity(path: Path) -> int:
+    """Open a directory handle for a one-shot identity comparison."""
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    handle = kernel32.CreateFileW(
+        str(path), 0x80, 0x01 | 0x02 | 0x04, None, 3, 0x02000000 | 0x00200000, None
+    )
+    if handle == wintypes.HANDLE(-1).value:
+        raise OSError(ctypes.get_last_error(), "could not open report directory")
+    return handle
 
 
 def _validate_cache_directory(*, repo: Path, raw_path: str, base_dir: Path) -> Path:
@@ -1433,6 +2117,105 @@ def _run_adapter_check(args: argparse.Namespace) -> int:
     return 1
 
 
+def _run_compare(args: argparse.Namespace) -> int:
+    """Run the bounded deterministic comparison and always write a report."""
+    cwd = Path.cwd().resolve()
+    report_path: Path | None = None
+    base, head = args.base, args.head
+    protected: tuple[tuple[Path, Path], ...] = ()
+    try:
+        repo = _resolve_git_root(cwd)
+        raw_harness = Path(args.harness)
+        if not raw_harness.is_absolute():
+            raw_harness = cwd / raw_harness
+        harness_lexical_candidate = Path(os.path.abspath(raw_harness))
+        protected = (
+            (
+                harness_lexical_candidate,
+                harness_lexical_candidate.resolve(strict=False),
+            ),
+        )
+        report_path = _validate_local_report_path(
+            repo=repo,
+            raw_report=args.report,
+            base_dir=cwd,
+            protected_paths=protected,
+            forbid_inside_repo=True,
+        )
+        harness_lexical, harness_path = _reviewer_path_pair(args.harness, base_dir=cwd)
+        repo_lexical = Path(os.path.abspath(repo))
+        repo_real = repo.resolve(strict=True)
+        if harness_lexical.is_relative_to(repo_lexical) or harness_path.is_relative_to(
+            repo_real
+        ):
+            raise ValueError("reviewer harness must be outside the evaluated checkout")
+        protected = ((harness_lexical, harness_path),)
+        report_path = _validate_local_report_path(
+            repo=repo,
+            raw_report=args.report,
+            base_dir=cwd,
+            protected_paths=protected,
+            forbid_inside_repo=True,
+        )
+        if report_path.is_relative_to(repo):
+            report_path = None
+            raise ValueError("comparison report must be outside the evaluated checkout")
+        if not harness_path.is_file() or harness_path.stat().st_size > 64 * 1024:
+            raise ValueError(
+                "reviewer harness must be a regular file no larger than 64 KiB"
+            )
+        limits = SandboxLimits(timeout_seconds=args.timeout)
+        result = compare_revisions(
+            repo,
+            base,
+            head,
+            harness_lexical,
+            args.image,
+            args.seed,
+            limits,
+            tuple(args.expected_import),
+        )
+        report = render_compare_markdown(result)
+        status = result.status
+    except (
+        OSError,
+        UnicodeError,
+        ValueError,
+        subprocess.SubprocessError,
+        SandboxError,
+    ) as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        report = render_compare_error(base=base, head=head, reason=reason)
+        status = "INCOMPLETE"
+    if report_path is None:
+        print(
+            "specoracle compare incomplete: report path could not be validated",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        repo = _resolve_git_root(cwd)
+        report_path = _write_local_report_atomic(
+            repo=repo,
+            raw_report=args.report,
+            content=report,
+            base_dir=cwd,
+            protected_paths=protected,
+            forbid_inside_repo=True,
+        )
+    except (OSError, ValueError) as exc:
+        print(f"specoracle compare report could not be written: {exc}", file=sys.stderr)
+        return 2
+    if status == "NO DIFFERENCE OBSERVED":
+        print(f"COMPLETE: report written to {report_path}")
+        return 0
+    if status == "DIFFERENT":
+        print(f"BEHAVIOR DIFFERENCE: see {report_path}", file=sys.stderr)
+        return 1
+    print(f"INCOMPLETE: see {report_path}", file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="specoracle")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1448,6 +2231,33 @@ def main(argv: list[str] | None = None) -> int:
     adapter_check.add_argument("--image", default=DEFAULT_IMAGE)
     adapter_check.add_argument("--timeout", type=float, default=30.0)
     adapter_check.add_argument("--report", required=True)
+    compare = subparsers.add_parser(
+        "compare", help="compare bounded behavior across Git revisions"
+    )
+    compare.add_argument("--base", required=True, help="exact base Git revision")
+    compare.add_argument("--head", required=True, help="exact head Git revision")
+    compare.add_argument(
+        "--harness", required=True, help="reviewer-owned Python harness"
+    )
+    compare.add_argument(
+        "--image", required=True, help="prebuilt immutable sandbox image"
+    )
+    compare.add_argument(
+        "--report", required=True, help="report path outside the checkout"
+    )
+    compare.add_argument(
+        "--seed", type=int, default=0, help="deterministic harness seed"
+    )
+    compare.add_argument(
+        "--timeout", type=float, default=60.0, help="per-run timeout in seconds"
+    )
+    compare.add_argument(
+        "--expected-import",
+        action="append",
+        default=[],
+        required=True,
+        help="module that must import from the staged revision",
+    )
     check = subparsers.add_parser("check", help="run the boundary evaluation")
     check.add_argument("--base", required=True, help="base Git ref")
     check.add_argument("--head", required=True, help="head Git ref")
@@ -1493,6 +2303,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "check-adapter":
         return _run_adapter_check(args)
+    if args.command == "compare":
+        return _run_compare(args)
     try:
         mode = _resolve_mode(args)
         # Validate reviewer-owned inputs before probing Docker. Invalid local

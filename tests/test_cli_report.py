@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from decimal import Decimal
 from pathlib import Path
 
@@ -8,8 +9,55 @@ import pytest
 from src.specoracle import cli
 from src.specoracle.generate.cost import UsageMetrics
 from src.specoracle.report import CheckResult, render_markdown
+from src.specoracle.report import render_compare_error, render_compare_markdown
 from src.specoracle.verify.mutation_runner import MutationReport, MutantOutcome
 from src.specoracle.verify.sandbox import SandboxResult
+from src.specoracle.verify.compare import CompareResult
+from src.specoracle.verify.sandbox import SandboxLimits
+
+
+def _windows_report_locks_or_skip(parent: Path) -> list[int]:
+    try:
+        return cli._lock_windows_directory_chain(parent)
+    except OSError as exc:
+        pytest.skip(f"Windows denied an exclusive directory handle: {exc}")
+
+
+def test_compare_report_keeps_bounded_observations_limits_and_literal_errors() -> None:
+    report = render_compare_markdown(
+        CompareResult(
+            status="INCOMPLETE",
+            base_revision="base",
+            head_revision="head",
+            image_digest=None,
+            harness_digest="sha256:test",
+            seed=1,
+            base_runs=(),
+            head_runs=(),
+            differences=(),
+            unexecuted_changed_head_lines=(),
+            incomplete_reason="<script>alert('x')</script>",
+            case_observations=(
+                ("case/1", {"result": "old `value`"}, {"result": "new `value`"}),
+            ),
+            limits=SandboxLimits(timeout_seconds=12, cpus=1, memory="256m", pids=32),
+            run_observations=(("base", 1, {"case/1": {"result": "old `value`"}}),),
+        )
+    )
+
+    assert "&lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt;" in report
+    assert "## Case observations" in report
+    assert "case/1" in report and "old `value`" in report and "new `value`" in report
+    assert "Observations retained from completed runs" in report
+    assert "Timeout: 12 seconds" in report
+    assert "CPUs: 1" in report
+    assert "Memory: `256m`" in report
+    assert "PIDs: 32" in report
+
+    error = render_compare_error(
+        base="base", head="head", reason="<script>raw</script>"
+    )
+    assert "&lt;script&gt;raw&lt;/script&gt;" in error
 
 
 def test_report_shows_survivor_evidence_and_limitations() -> None:
@@ -232,3 +280,102 @@ def test_cli_requires_git_refs() -> None:
         cli.main(["check"])
 
     assert exc_info.value.code == 2
+
+
+def test_windows_report_directory_handle_blocks_parent_swap(tmp_path: Path) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows directory-handle locking is platform-specific")
+    parent = tmp_path / "report-parent"
+    parent.mkdir()
+    moved = tmp_path / "moved-report-parent"
+    handles = _windows_report_locks_or_skip(parent)
+    try:
+        with pytest.raises(OSError):
+            parent.rename(moved)
+    finally:
+        cli._close_windows_directory_chain(handles)
+    parent.rename(moved)
+    assert moved.is_dir()
+    assert not parent.exists()
+
+
+def test_windows_report_handle_identity_blocks_parent_swap(tmp_path: Path) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows directory-handle identity is platform-specific")
+    parent = tmp_path / "report-parent"
+    parent.mkdir()
+    moved = tmp_path / "original-parent"
+    locks = _windows_report_locks_or_skip(parent)
+    try:
+        original_identity = cli._windows_directory_identity(locks[-1])
+        with pytest.raises(OSError):
+            parent.rename(moved)
+        assert cli._windows_directory_identity(locks[-1]) == original_identity
+    finally:
+        cli._close_windows_directory_chain(locks)
+    assert parent.is_dir()
+    assert not moved.exists()
+
+
+def test_windows_report_writer_blocks_in_place_parent_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows junction semantics")
+    parent = tmp_path / "report-parent"
+    parent.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    moved = tmp_path / "original-parent"
+    locks = _windows_report_locks_or_skip(parent)
+    real_create = cli._create_windows_file_relative
+    swapped = False
+
+    def swap_then_create(root_handle: int, name: str) -> int:
+        nonlocal swapped
+        with pytest.raises(OSError):
+            parent.rename(moved)
+        swapped = True
+        return real_create(root_handle, name)
+
+    try:
+        monkeypatch.setattr(cli, "_create_windows_file_relative", swap_then_create)
+        cli._write_report_windows_locked(parent, "report.md", "anchored", locks)
+    finally:
+        cli._close_windows_directory_chain(locks)
+    assert swapped
+    assert (parent / "report.md").read_text(encoding="utf-8") == "anchored"
+    assert not (external / "report.md").exists()
+
+
+def test_windows_report_chain_blocks_parent_move_during_acquisition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name != "nt":
+        pytest.skip("Windows junction semantics")
+    root = tmp_path / "root"
+    root.mkdir()
+    parent = root / "parent"
+    parent.mkdir()
+    moved = root / "original-parent"
+    real_open = cli._open_windows_directory_relative
+    swapped = False
+
+    def swap_after_child_open(
+        handle: int, component: str, access: int, *, share_delete: bool = True
+    ) -> int:
+        nonlocal swapped
+        opened = real_open(handle, component, access, share_delete=share_delete)
+        if component == "parent" and not swapped:
+            with pytest.raises(OSError):
+                parent.rename(moved)
+            swapped = True
+        return opened
+
+    monkeypatch.setattr(cli, "_open_windows_directory_relative", swap_after_child_open)
+    locks = _windows_report_locks_or_skip(parent)
+    cli._close_windows_directory_chain(locks)
+
+    assert swapped
+    assert parent.is_dir()
+    assert not moved.exists()

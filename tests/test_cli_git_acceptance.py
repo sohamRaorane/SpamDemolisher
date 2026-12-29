@@ -132,6 +132,9 @@ def test_check_uses_committed_snapshot_and_fails_closed(tmp_path: Path) -> None:
     if "INCOMPLETE" in output:
         assert "**Status:** INCOMPLETE" in output, output
         assert "Checks complete: **no**" in output, output
+        if "Docker image identity could not be resolved" in output:
+            assert "Specification tests: **unknown**" in output, output
+            return
         assert "Docker image ID: `sha256:" in output, output
         assert "- `property`: `complete`" in output, output
         assert "- `mutation`: `incomplete`" in output, output

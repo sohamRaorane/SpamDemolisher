@@ -27,7 +27,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -241,9 +241,14 @@ def _stage_files(
     stage_root: Path,
     files: Mapping[str, Path],
     source_root: Path | None,
-    executable_files: set[str] | frozenset[str] = frozenset(),
+    executable_files: Collection[str] = (),
 ) -> None:
     """Copy *files* into *stage_root* with container-readable permissions."""
+    executable_set = set(executable_files)
+    if len(executable_set) != len(executable_files) or not executable_set.issubset(
+        files
+    ):
+        raise SandboxError("executable_files must name unique staged files")
     resolved_sources = _validate_staging_request(files, source_root)
     os.chmod(stage_root, 0o755)
     created_directories: dict[tuple[str, ...], tuple[str, ...]] = {}
@@ -262,7 +267,7 @@ def _stage_files(
     for target, source_path in resolved_sources:
         destination = stage_root / target
         shutil.copyfile(source_path, destination)
-        os.chmod(destination, 0o755 if target.as_posix() in executable_files else 0o644)
+        os.chmod(destination, 0o755 if target.as_posix() in executable_set else 0o644)
 
 
 def _mode_restoring_launcher(*, readonly_snapshot: bool = False) -> str:
@@ -494,14 +499,14 @@ class _BoundedCapture:
             if overflow > 0:
                 del self._tail[:overflow]
 
-    def text(self) -> str:
+    def text(self, *, errors: str = "replace") -> str:
         omitted = self._total - len(self._head) - len(self._tail)
         if omitted > 0:
             marker = f"\n... [{omitted} bytes omitted] ...\n".encode()
             data = bytes(self._head) + marker + bytes(self._tail)
         else:
             data = bytes(self._head) + bytes(self._tail)
-        return data.decode("utf-8", errors="replace")
+        return data.decode("utf-8", errors=errors)
 
     @property
     def truncated(self) -> bool:
@@ -752,6 +757,7 @@ def _execute(
     timeout_seconds: float,
     container_name: str,
     docker_executable: str,
+    strict_stdout: bool = False,
 ) -> SandboxResult:
     started = time.monotonic()
     stdout_capture = _BoundedCapture()
@@ -865,7 +871,7 @@ def _execute(
     return SandboxResult(
         exit_code=None if timed_out else process.returncode,
         timed_out=timed_out,
-        stdout=stdout_capture.text(),
+        stdout=stdout_capture.text(errors="strict" if strict_stdout else "replace"),
         stderr=stderr_capture.text(),
         duration_seconds=duration,
         container_name=container_name,
@@ -879,11 +885,12 @@ def run_sandbox(
     command: Sequence[str],
     *,
     files: Mapping[str, Path] | None = None,
-    executable_files: set[str] | frozenset[str] | None = None,
+    executable_files: Collection[str] | None = None,
     source_root: Path | None = None,
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
     docker_executable: str = "docker",
+    strict_stdout: bool = False,
 ) -> SandboxResult:
     """Run a command using the shared non-root sandbox API."""
     return _run_sandbox_impl(
@@ -895,6 +902,7 @@ def run_sandbox(
         limits=limits,
         docker_executable=docker_executable,
         readonly_snapshot=False,
+        strict_stdout=strict_stdout,
     )
 
 
@@ -902,7 +910,7 @@ def _run_sandbox_with_readonly_snapshot(
     command: Sequence[str],
     *,
     files: Mapping[str, Path],
-    executable_files: set[str] | frozenset[str],
+    executable_files: Collection[str],
     source_root: Path,
     image: str,
     limits: SandboxLimits,
@@ -927,12 +935,13 @@ def _run_sandbox_impl(
     command: Sequence[str],
     *,
     files: Mapping[str, Path] | None = None,
-    executable_files: set[str] | frozenset[str] | None = None,
+    executable_files: Collection[str] | None = None,
     source_root: Path | None = None,
     image: str = DEFAULT_IMAGE,
     limits: SandboxLimits = SandboxLimits(),
     docker_executable: str = "docker",
     readonly_snapshot: bool = False,
+    strict_stdout: bool = False,
 ) -> SandboxResult:
     """Stage *files* and run *command* inside a restricted container.
 
@@ -955,15 +964,16 @@ def _run_sandbox_impl(
     stage_root = Path(tempfile.mkdtemp(prefix="specoracle-stage-")).resolve()
     try:
         deadline = time.monotonic() + limits.timeout_seconds
-        expected_executable_files = executable_files or frozenset()
+        expected_executable_files = executable_files if executable_files is not None else ()
         _stage_files(stage_root, files or {}, source_root, expected_executable_files)
+        executable_set = set(expected_executable_files)
         run_command = tuple(command)
         if (executable_files is not None or readonly_snapshot) and files:
             manifest_name = "__specoracle__/mode-manifest.json"
             if any(path.casefold() == manifest_name.casefold() for path in files):
                 raise SandboxError("staged files collide with the mode manifest")
             manifest_bytes = json.dumps(
-                {path: path in expected_executable_files for path in files},
+                {path: path in executable_set for path in files},
                 separators=(",", ":"),
             ).encode("utf-8")
             if len(manifest_bytes) > MAX_MANIFEST_BYTES:
@@ -992,7 +1002,7 @@ def _run_sandbox_impl(
             container_name=container_name,
             limits=limits,
             docker_executable=docker_executable,
-            allow_executable_tmpfs=bool(expected_executable_files),
+            allow_executable_tmpfs=bool(executable_set),
         )
         if readonly_snapshot:
             user_index = argv.index("--user")
@@ -1006,6 +1016,12 @@ def _run_sandbox_impl(
                 "SETGID",
                 *argv[user_index + 2 :],
             )
-        return _execute(argv, remaining, container_name, docker_executable)
+        return _execute(
+            argv,
+            remaining,
+            container_name,
+            docker_executable,
+            strict_stdout,
+        )
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)

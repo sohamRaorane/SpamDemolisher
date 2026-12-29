@@ -94,6 +94,8 @@ def _git_environment() -> dict[str, str]:
     environment = os.environ.copy()
     for name in (
         "GIT_CONFIG",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_PARAMETERS",
         "GIT_DIR",
@@ -781,7 +783,7 @@ def _create_windows_directory_relative(parent_handle: int, component: str) -> No
         0x10,
         0x7,
         2,
-        0x00200000,
+        0x00200000 | 0x00000001,  # FILE_OPEN_REPARSE_POINT | FILE_DIRECTORY_FILE
         None,
         0,
     )
@@ -840,11 +842,14 @@ def _write_report_windows_locked(
     root_handle = locks[-1]
     temporary_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
     temporary_handle: int | None = None
-    cleanup_name: str | None = temporary_name
+    temporary_created = False
+    cleanup_temporary = False
     primary_error: BaseException | None = None
     file_fd: int | None = None
     try:
         temporary_handle = _create_windows_file_relative(root_handle, temporary_name)
+        temporary_created = True
+        cleanup_temporary = True
         file_fd = _open_windows_os_handle(temporary_handle)
         temporary_handle = None  # ownership transferred to the CRT descriptor
         encoded = content.encode("utf-8")
@@ -855,21 +860,29 @@ def _write_report_windows_locked(
         _rename_windows_file_relative(
             _windows_os_handle(file_fd), root_handle, filename
         )
-        cleanup_name = None
+        cleanup_temporary = False
     except BaseException as exc:
         primary_error = exc
         raise
     finally:
-        if cleanup_name is not None:
-            try:
-                _unlink_windows_file_relative(root_handle, cleanup_name)
-            except OSError as cleanup_error:
-                if primary_error is not None:
-                    primary_error.add_note(
-                        f"temporary report cleanup failed: {cleanup_error}"
-                    )
-                else:
-                    raise
+        if temporary_created and cleanup_temporary:
+            handle = (
+                temporary_handle
+                if temporary_handle is not None
+                else _windows_os_handle(file_fd)
+                if file_fd is not None
+                else None
+            )
+            if handle is not None:
+                try:
+                    _delete_windows_file_handle(handle)
+                except OSError as cleanup_error:
+                    if primary_error is not None:
+                        primary_error.add_note(
+                            f"temporary report cleanup failed: {cleanup_error}"
+                        )
+                    else:
+                        raise
         if temporary_handle is not None:
             _close_windows_directory_chain((temporary_handle,))
         if file_fd is not None:
@@ -953,95 +966,35 @@ def _create_windows_file_relative(root_handle: int, name: str) -> int:
     return int(handle.value)
 
 
-def _unlink_windows_file_relative(root_handle: int, name: str) -> None:
-    """Remove a temporary file relative to its held parent after a failed write."""
+def _delete_windows_file_handle(handle: int) -> None:
+    """Delete the temporary file represented by its original open handle."""
     from ctypes import wintypes
-
-    class UNICODE_STRING(ctypes.Structure):
-        _fields_ = [
-            ("Length", wintypes.USHORT),
-            ("MaximumLength", wintypes.USHORT),
-            ("Buffer", wintypes.LPWSTR),
-        ]
-
-    class OBJECT_ATTRIBUTES(ctypes.Structure):
-        _fields_ = [
-            ("Length", wintypes.ULONG),
-            ("RootDirectory", wintypes.HANDLE),
-            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
-            ("Attributes", wintypes.ULONG),
-            ("SecurityDescriptor", wintypes.LPVOID),
-            ("SecurityQualityOfService", wintypes.LPVOID),
-        ]
 
     class IO_STATUS_BLOCK(ctypes.Structure):
         _fields_ = [("Status", wintypes.LONG), ("Information", ctypes.c_size_t)]
 
-    buffer = ctypes.create_unicode_buffer(name)
-    encoded = name.encode("utf-16-le")
-    object_name = UNICODE_STRING(
-        len(encoded),
-        max(len(encoded) + 2, ctypes.sizeof(buffer)),
-        ctypes.cast(buffer, wintypes.LPWSTR),
-    )
-    attributes = OBJECT_ATTRIBUTES(
-        ctypes.sizeof(OBJECT_ATTRIBUTES),
-        root_handle,
-        ctypes.pointer(object_name),
-        0x40,
-        None,
-        None,
-    )
     io_status = IO_STATUS_BLOCK()
-    handle = wintypes.HANDLE()
     ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
-    ntdll.NtOpenFile.argtypes = [
-        ctypes.POINTER(wintypes.HANDLE),
-        wintypes.ULONG,
-        ctypes.POINTER(OBJECT_ATTRIBUTES),
+    delete = wintypes.BOOLEAN(1)
+    ntdll.NtSetInformationFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(IO_STATUS_BLOCK),
         ctypes.c_void_p,
         wintypes.ULONG,
         wintypes.ULONG,
     ]
-    ntdll.NtOpenFile.restype = wintypes.LONG
-    status = ntdll.NtOpenFile(
-        ctypes.byref(handle),
-        0x00010000 | 0x00010080,
-        ctypes.byref(attributes),
+    ntdll.NtSetInformationFile.restype = wintypes.LONG
+    status = ntdll.NtSetInformationFile(
+        handle,
         ctypes.byref(io_status),
-        0x01 | 0x02 | 0x04,
-        0x20 | 0x00200000,
+        ctypes.byref(delete),
+        ctypes.sizeof(delete),
+        13,
     )
     if status < 0:
         raise OSError(
-            f"NtOpenFile(report temporary) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+            f"NtSetInformationFile(FileDispositionInformation) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
         )
-    if handle.value is None:
-        raise OSError("NtOpenFile(report temporary) returned no handle")
-    try:
-        delete = wintypes.BOOLEAN(1)
-        ntdll.NtSetInformationFile.argtypes = [
-            wintypes.HANDLE,
-            ctypes.POINTER(IO_STATUS_BLOCK),
-            ctypes.c_void_p,
-            wintypes.ULONG,
-            wintypes.ULONG,
-        ]
-        ntdll.NtSetInformationFile.restype = wintypes.LONG
-        status = ntdll.NtSetInformationFile(
-            handle,
-            ctypes.byref(io_status),
-            ctypes.byref(delete),
-            ctypes.sizeof(delete),
-            13,
-        )
-        if status < 0:
-            raise OSError(
-                f"NtSetInformationFile(FileDispositionInformation) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
-            )
-    finally:
-        if handle.value is not None:
-            _close_windows_directory_chain((int(handle.value),))
 
 
 def _open_windows_os_handle(handle: int) -> int:

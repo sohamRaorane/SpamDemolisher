@@ -164,6 +164,8 @@ def test_git_environment_removes_all_config_injection_variables(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("GIT_CONFIG", "hostile")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "hostile-global")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "hostile-system")
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "core.hooksPath=hostile")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.hooksPath")
@@ -301,12 +303,17 @@ def test_windows_report_cleanup_failure_preserves_primary_error(
 ) -> None:
     parent = tmp_path / "report-parent"
     primary = OSError("write failed")
+    deleted: list[int] = []
     monkeypatch.setattr(cli, "_create_windows_file_relative", lambda *_args: 123)
     monkeypatch.setattr(cli, "_open_windows_os_handle", lambda _handle: 3)
+    monkeypatch.setattr(cli, "_windows_os_handle", lambda _fd: 123)
     monkeypatch.setattr(
         cli,
-        "_unlink_windows_file_relative",
-        lambda *_args: (_ for _ in ()).throw(OSError("cleanup failed")),
+        "_delete_windows_file_handle",
+        lambda handle: (
+            deleted.append(handle),
+            (_ for _ in ()).throw(OSError("cleanup failed")),
+        ),
     )
     monkeypatch.setattr(
         cli,
@@ -317,7 +324,55 @@ def test_windows_report_cleanup_failure_preserves_primary_error(
     monkeypatch.setattr(cli.os, "close", lambda _fd: None)
     with pytest.raises(OSError, match="write failed") as raised:
         cli._write_report_windows_locked(parent, "report.md", "data", [1])
+    assert deleted == [123]
     assert "temporary report cleanup failed" in " ".join(raised.value.__notes__)
+
+
+def test_windows_report_create_failure_does_not_delete_colliding_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = tmp_path / "report-parent"
+    attempted: list[str] = []
+    deleted: list[int] = []
+
+    def collision(_root: int, name: str) -> int:
+        attempted.append(name)
+        raise FileExistsError("temporary name collision")
+
+    monkeypatch.setattr(cli, "_create_windows_file_relative", collision)
+    monkeypatch.setattr(cli, "_delete_windows_file_handle", deleted.append)
+
+    with pytest.raises(FileExistsError, match="temporary name collision"):
+        cli._write_report_windows_locked(parent, "report.md", "data", [1])
+
+    assert len(attempted) == 1
+    assert deleted == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NT relative creates are Windows-only")
+def test_windows_directory_creation_requests_directory_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, int] = {}
+
+    class FakeFunction:
+        argtypes = None
+        restype = None
+
+        def __call__(self, handle, _access, _attributes, *_args):
+            captured["options"] = _args[5]
+            handle._obj.value = 123
+            return 0
+
+    class FakeNtdll:
+        NtCreateFile = FakeFunction()
+
+    monkeypatch.setattr(cli.ctypes, "WinDLL", lambda *_args, **_kwargs: FakeNtdll())
+    monkeypatch.setattr(cli, "_close_windows_directory_chain", lambda _handles: None)
+
+    cli._create_windows_directory_relative(1, "nested")
+
+    assert captured["options"] & 0x00000001  # FILE_DIRECTORY_FILE
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows directory sharing semantics")
@@ -384,6 +439,57 @@ def test_compare_cli_blocks_report_directory_move_while_publishing(
         assert not moved.exists()
     finally:
         shutil.rmtree(temporary)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory creation and handles")
+def test_compare_cli_creates_real_nested_missing_report_parents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    harness = tmp_path / "harness.py"
+    harness.write_text("pass\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        cli,
+        "compare_revisions",
+        lambda *_args, **_kwargs: _result("NO DIFFERENCE OBSERVED"),
+    )
+
+    preflight_parent = tmp_path / "preflight-parent"
+    preflight_parent.mkdir()
+    try:
+        preflight_handles = cli._lock_windows_directory_chain(preflight_parent)
+    except OSError as exc:
+        pytest.skip(f"Windows denied an exclusive directory handle: {exc}")
+    else:
+        cli._close_windows_directory_chain(preflight_handles)
+
+    report_parent = tmp_path / "missing-one" / "missing-two" / "missing-three"
+    report = report_parent / "report.md"
+    assert not report_parent.exists()
+
+    code = cli.main(
+        [
+            "compare",
+            "--base",
+            "base",
+            "--head",
+            "head",
+            "--harness",
+            str(harness),
+            "--image",
+            "trusted:image",
+            "--expected-import",
+            "pkg",
+            "--report",
+            str(report),
+        ]
+    )
+
+    assert code == 0
+    assert report.is_file()
+    assert report.read_text(encoding="utf-8").startswith("# SpecOracle")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="NT relative opens are Windows-only")

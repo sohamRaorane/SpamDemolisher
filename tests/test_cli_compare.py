@@ -282,10 +282,10 @@ def test_windows_report_parent_creation_and_publication_use_relative_handles(
     report = tmp_path / "new-parent" / "ðŸ˜€ report.md"
 
     parent = report.parent
-    created: list[tuple[int, str]] = []
+    created: list[tuple[int, str, int]] = []
 
-    def open_directory(handle, name, _access, **_kwargs):
-        created.append((handle, name))
+    def open_directory(handle, name, access, **_kwargs):
+        created.append((handle, name, access))
         return len(created) + 1
 
     monkeypatch.setattr(cli, "_open_windows_directory_relative", open_directory)
@@ -295,7 +295,52 @@ def test_windows_report_parent_creation_and_publication_use_relative_handles(
     monkeypatch.setattr(cli.os, "name", "nt")
     handles = cli._lock_windows_directory_chain(parent)
     assert handles
-    assert all(name for _, name in created)
+    assert all(name for _, name, _ in created)
+    assert created[-1][2] & 0x40 == 0
+    assert created[-1][2] & 0x02
+
+
+def test_windows_report_root_handle_does_not_request_delete_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requested: list[int] = []
+    monkeypatch.setattr(cli.os, "name", "nt")
+    monkeypatch.setattr(
+        cli,
+        "_open_windows_directory_handle",
+        lambda _path, access: (requested.append(access) or 123),
+    )
+    monkeypatch.setattr(cli, "_validate_windows_directory_handle", lambda _handle: None)
+    monkeypatch.setattr(cli, "_close_windows_directory_chain", lambda _handles: None)
+
+    handles = cli._lock_windows_directory_chain(Path("C:/"))
+
+    assert handles == [123]
+    assert requested == [0x80 | 0x01 | 0x02]
+
+
+def test_windows_report_success_publishes_without_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deleted: list[int] = []
+    renamed: list[tuple[int, int, str]] = []
+    monkeypatch.setattr(cli, "_create_windows_file_relative", lambda *_args: 123)
+    monkeypatch.setattr(cli, "_open_windows_os_handle", lambda _handle: 3)
+    monkeypatch.setattr(cli, "_windows_os_handle", lambda _fd: 123)
+    monkeypatch.setattr(cli, "_write_windows_report_chunk", lambda _fd, data: len(data))
+    monkeypatch.setattr(cli.os, "fsync", lambda _fd: None)
+    monkeypatch.setattr(cli.os, "close", lambda _fd: None)
+    monkeypatch.setattr(cli, "_delete_windows_file_handle", deleted.append)
+    monkeypatch.setattr(
+        cli,
+        "_rename_windows_file_relative",
+        lambda handle, root, name: renamed.append((handle, root, name)),
+    )
+
+    cli._write_report_windows_locked(tmp_path, "report.md", "report", [1])
+
+    assert renamed == [(123, 1, "report.md")]
+    assert deleted == []
 
 
 def test_windows_report_cleanup_failure_preserves_primary_error(
@@ -373,6 +418,30 @@ def test_windows_directory_creation_requests_directory_file(
     cli._create_windows_directory_relative(1, "nested")
 
     assert captured["options"] & 0x00000001  # FILE_DIRECTORY_FILE
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NT relative creates are Windows-only")
+def test_windows_temporary_file_denies_write_and_delete_sharing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, int] = {}
+
+    class FakeFunction:
+        argtypes = None
+        restype = None
+
+        def __call__(self, handle, _access, _attributes, *_args):
+            captured["share"] = _args[3]
+            handle._obj.value = 123
+            return 0
+
+    class FakeNtdll:
+        NtCreateFile = FakeFunction()
+
+    monkeypatch.setattr(cli.ctypes, "WinDLL", lambda *_args, **_kwargs: FakeNtdll())
+
+    assert cli._create_windows_file_relative(1, "temporary.tmp") == 123
+    assert captured["share"] == 0x01
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows directory sharing semantics")

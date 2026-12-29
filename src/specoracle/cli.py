@@ -550,7 +550,7 @@ def _lock_windows_directory_chain(parent: Path) -> list[int]:
     try:
         if not parent.parts[1:]:
             # The anchor is also the destination directory for a root report.
-            handle = _open_windows_directory_handle(current, 0x80 | 0x01 | 0x02 | 0x40)
+            handle = _open_windows_directory_handle(current, 0x80 | 0x01 | 0x02)
             handles.append(handle)
             _validate_windows_directory_handle(handle)
             return handles
@@ -561,7 +561,7 @@ def _lock_windows_directory_chain(parent: Path) -> list[int]:
         for index, component in enumerate(parent.parts[1:]):
             access = 0x80  # FILE_READ_ATTRIBUTES
             if index == len(parent.parts[1:]) - 1:
-                access |= 0x01 | 0x02 | 0x40  # list, add and delete children
+                access |= 0x01 | 0x02  # list and add children
             is_destination = index == len(parent.parts[1:]) - 1
             try:
                 handle = _open_windows_directory_relative(
@@ -953,7 +953,7 @@ def _create_windows_file_relative(root_handle: int, name: str) -> int:
         ctypes.byref(io_status),
         None,
         0x80,
-        0x7,
+        0x1,  # Share reads, but block writes and deletes until publication.
         2,
         0x20 | 0x00200000,
         None,

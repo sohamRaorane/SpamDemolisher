@@ -839,8 +839,6 @@ def _windows_directory_identity(handle: int) -> tuple[int, int]:
 def _write_report_windows_locked(
     parent: Path, filename: str, content: str, locks: Sequence[int]
 ) -> None:
-    if sys.platform != "win32":
-        raise OSError("Windows native operation is only available on Windows")
     """Atomically write relative to the validated, held Windows directory handle."""
     root_handle = locks[-1]
     temporary_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"

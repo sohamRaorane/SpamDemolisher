@@ -50,6 +50,20 @@ Keep stdout for command output. Keep changes focused and use imperative commit s
 
 ## Workflow
 
+### Work package completion rule
+
+Keep working through the entire authorized package. A passing subset, a worker
+returning, or a status request is a progress update, never a stopping point.
+The coordinator owns unfinished work, retries and integration. Check the actual
+branch and diff, preserve existing edits, and follow docs/fix-plan/README.md
+in dependency order. Finish every slice, run focused tests and the shared gate
+on the combined candidate, obtain fresh independent review, resolve findings
+and recheck affected evidence. Record commands, exit codes, skips, outstanding
+limits and the tested commit in the handoff. Never claim skipped acceptance.
+Continue directly to the next authorized package. If blocked, finish independent
+work first and report the concrete blocker and exact restart point. Honor user
+stops, retry limits and owner-only publication and milestone decisions.
+
 Write a spec, wait for user approval, split it into tasks, implement, verify, obtain independent review, then hand back for the user's merge.
 Use [workflow and skills](docs/workflow.md) and [provider tiers](docs/models.md). Give each concurrent worker an isolated Git worktree and distinct files.
 Keep existing milestone acceptance criteria and progress history. Record the current handoff and actual verification results.

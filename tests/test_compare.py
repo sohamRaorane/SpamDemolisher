@@ -54,6 +54,7 @@ def _harness(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.mark.usefixtures("git_identity")
 def test_tree_keeps_executable_mode_for_sandbox_staging(tmp_path: Path) -> None:
     repo, _base, head = _repo(tmp_path)
     subprocess.run(
@@ -65,10 +66,6 @@ def test_tree_keeps_executable_mode_for_sandbox_staging(tmp_path: Path) -> None:
             "git",
             "-C",
             str(repo),
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
             "commit",
             "-m",
             "executable",
@@ -114,6 +111,7 @@ def test_git_environment_drops_config_and_replace_ref_injection(
     assert captured[0]["GIT_NO_REPLACE_OBJECTS"] == "1"
 
 
+@pytest.mark.usefixtures("git_identity")
 def test_compare_fails_closed_when_staged_executable_mode_cannot_be_preserved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

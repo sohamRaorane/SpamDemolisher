@@ -179,6 +179,8 @@ def test_sends_only_loopback_requests_without_proxies_or_redirects(monkeypatch):
     )
 
     provider = OllamaProvider(timeout_seconds=15.0)
+    times = iter((100.0, 100.25, 100.5, 100.75))
+    monkeypatch.setattr(ollama_module.time, "monotonic", lambda: next(times))
     response = provider.complete_metered("system prompt", '{"ticket":"sample"}')
 
     assert isinstance(response, ProviderResponse)
@@ -197,7 +199,7 @@ def test_sends_only_loopback_requests_without_proxies_or_redirects(monkeypatch):
 
     assert chat_req["url"] == "http://127.0.0.1:11434/api/chat"
     assert chat_req["method"] == "POST"
-    assert chat_req["timeout"] == 15.0
+    assert 14 < chat_req["timeout"] <= 15.0
     assert chat_req["headers"] == {"Content-type": "application/json"}
     assert chat_req["body"] == {
         "model": "qwen3:4b",

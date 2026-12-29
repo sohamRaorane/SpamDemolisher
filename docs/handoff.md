@@ -4,6 +4,18 @@
 
 The user's product vision and roadmap for future threads is [product-vision-and-roadmap.md](specs/product-vision-and-roadmap.md). It defines the intended end product and its stages 0–7. Keep that numbering separate from older implementation-phase numbering, and do not present planned universal PR support, paid product, or Java/Spring Boot support as implemented. New threads should read this product direction before planning work.
 
+## WP1 verification
+
+The live no-write PR #8 dry run exited 0 and reported WARN at head
+`c45d389b33fe982e8a06fb304910c5b1519e995e`. The age-18 boundary mutant
+survived in the submitted suite. The earlier PASS combined generated
+and submitted tests and is superseded by the updated dry-run artifact.
+The focused Windows WP1 suite passed 200 tests with one skip at `0b106ff0`.
+The initial full Linux run found three failures in mocked evidence and image
+setup. The follow-up updates those fixtures to match the current evidence contract.
+
+The Linux gate on commit bcbf1be1 exited 0. Pytest reported 1048 passed and 32 skipped for platform or Docker prerequisites. Ruff lint and format, both mypy targets, compileall, and diff whitespace checks exited 0.
+
 ## Phase 5 status
 
 Phase 5 scope was approved by the user on 2026-12-24 for the existing [demo PR #8](https://github.com/sohamRaorane/SpamDemolisher/pull/8), with live refs read at run time and minimal GitHub write capability limited to the trusted publisher. The approved spec is [p5-github-review-delivery.md](specs/p5-github-review-delivery.md); tasks are [P5-01](tasks/p5-01-job-lifecycle.md), [P5-02](tasks/p5-02-trusted-github-boundary.md), and [P5-03](tasks/p5-03-demo-gate.md).

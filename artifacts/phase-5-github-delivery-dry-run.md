@@ -1,6 +1,6 @@
 # SpecOracle check report
 
-**Status:** PASS
+**Status:** WARN
 **Checked revision:** `c45d389b33fe982e8a06fb304910c5b1519e995e`
 **Ticket:** # Eligibility boundary
 
@@ -22,11 +22,11 @@ Specification tests: **passed**
 - Provider calls: 0
 - Model token usage: none
 - Generation spend: $0.00
-- Total elapsed: 8.594s
+- Total elapsed: 32.875s
 
 ## Provenance
 
-- Base revision: `6ca20ef1d57be7a3e62f1636a126c19e64d19a4f`
+- Base revision: `7035f18110705cce17c649b84658b39fadeb66ef`
 - Head revision: `c45d389b33fe982e8a06fb304910c5b1519e995e`
 - Ticket source: `local-reviewer-file`
 - Ticket digest: `sha256:5ec3047c453f5a069e61b1a7fe204ce28d11cb22f63d5741543b6990f1b82069`
@@ -35,7 +35,7 @@ Specification tests: **passed**
 - Generation attempts: 0
 - Compiler: `specoracle-hypothesis-compiler-v1`
 - Image: `specoracle-boundary-eligibility:latest`
-- Docker image ID: `sha256:ded4fc237ebfc0e96a6a116fee027f5fb77b6f936f72f42a74b4ddbd3ccc3956`
+- Docker image ID: `sha256:afd36a3b068ee1707e3b8840cf804f316a56560948d3a74cc04f8bef6f98afae`
 - Coordinator stages:
   - `property`: `pending`
   - `witness`: `pending`
@@ -74,16 +74,16 @@ Specification tests: **passed**
 ## Mutation results
 
 - Baseline: passed
-- Score: 100.0% (killed / (killed + survived))
-- Killed: 1
-- Survived: 0
+- Score: 0.0% (killed / (killed + survived))
+- Killed: 0
+- Survived: 1
 - Errors: 0
 - Timeouts: 0
 - Unrun: 0
 
 ### Surviving edits
 
-No resolved mutants survived.
+- `good_impl.py:6` `L6C16:>=-to->` — replace >= with >
 
 ## Boundary observations
 

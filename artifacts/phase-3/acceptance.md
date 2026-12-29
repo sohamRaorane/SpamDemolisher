@@ -1,6 +1,6 @@
 ﻿# Phase 3 deterministic comparison acceptance
 
-Status: **blocked by the Windows report-parent junction race found in independent GPT-6.2-Sol review and the shared-process hostile-code limitation.** Fresh Docker comparison and regression checks are recorded below.
+Status: **implementation fixes applied; Docker acceptance and independent re-review remain outstanding.** The comparator and report regressions pass on Windows. The shared-process hostile-code limitation remains.
 
 ## HTTPX #4002 comparison
 
@@ -88,3 +88,18 @@ The Windows writer now compares the directory identity held by its locked handle
 - `python -m compileall -q src/specoracle/cli.py tests/test_cli_report.py` — exit 0.
 - `git diff --check` — exit 0.
 - No fresh Phase 3 Docker replay or planted-defect gate was run because Docker was unavailable. No push, merge, or milestone pass update was performed.
+
+## 2026-12-29 implementation follow-up
+
+- Windows report-parent creation now walks each path component relative to held NT directory handles. It creates missing components through `NtCreateFile` relative to the current handle, then acquires the destination handle without path-based `mkdir`, absolute-path report creation, or directory-move fallback.
+- Report publication creates the temporary file and renames it relative to the held destination handle. Failed publication attempts unlink the temporary entry relative to that same handle; cleanup errors are attached to the primary write error.
+- Git boundary commands remove inherited `GIT_CONFIG*` injection variables. Comparator Git commands also clear replacement-ref overrides and set `GIT_NO_REPLACE_OBJECTS=1`.
+- Snapshot staging checks each committed executable mode after materialization and fails `INCOMPLETE` when the host cannot preserve the mode.
+- Added strict rejection of unsupported top-level `exception_type` in version 2 `expected_exceptions` plans.
+- Windows rename information buffers now allocate at least the native structure size even for short destination names. Regression cases cover a short ASCII name and a Unicode name, checking both minimum buffer size and UTF-16 byte sizing.
+- Added a reproducible Docker acceptance test in `tests/test_compare.py`: create committed base, planted, and corrected revisions, then assert a stable `DIFFERENT` result for the planted defect and `NO DIFFERENCE OBSERVED` for the corrected revision. This test was collected but skipped because the Docker engine was unavailable.
+- Latest focused suite: `PYTHONPATH=src python -B -m pytest -q -rs -p no:cacheprovider tests/test_compare.py tests/test_cli_compare.py tests/test_cli_report.py tests/test_httpx_behavior_harness.py tests/test_phase3_gate.py tests/test_plan.py` — exit 0, **108 passed, 1 skipped** (POSIX-only).
+- Latest full suite: `PYTHONPATH=src python -B -m pytest -q -rs -p no:cacheprovider` — exit 0, **855 passed, 4 skipped** (POSIX-only: directory handles, link traversal, execute bits, and high descriptor polling).
+- `python -m ruff check` on the seven changed Python files — exit 0. `python -m ruff format --check` on those files — exit 0. `python -m mypy src/specoracle/cli.py src/specoracle/generate/plan.py src/specoracle/verify/compare.py` — exit 0. `python -m compileall -q` on changed Python files — exit 0. `git diff --check` — exit 0 (existing LF/CRLF warnings only).
+- Docker CLI 29.10.2 is installed; `docker version` and `docker info` fail to connect to `npipe:////./pipe/dockerDesktopLinuxEngine` because the daemon pipe is missing. The fresh planted/corrected Docker acceptance test and refreshed HTTPX comparison remain unverified.
+- The earlier Windows report-junction race is addressed by handle-relative acquisition, creation, temporary-file write, and rename. The real Windows report suite passed. Independent review of these changes remains required. Phase 3 stays open; do not mark the milestone accepted or update `passes`.

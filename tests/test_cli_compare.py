@@ -153,8 +153,25 @@ def test_git_root_ignores_inherited_repository_redirects(
     _git_repo(redirected)
     monkeypatch.setenv("GIT_DIR", str(redirected / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(redirected))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.hooksPath")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(redirected))
 
     assert cli._resolve_git_root(repo) == repo.resolve()
+
+
+def test_git_environment_removes_all_config_injection_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GIT_CONFIG", "hostile")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "core.hooksPath=hostile")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.hooksPath")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "hostile")
+
+    environment = cli._git_environment()
+
+    assert not any(key.startswith("GIT_CONFIG") for key in environment)
 
 
 def test_compare_cli_rejects_report_inside_checkout(
@@ -255,6 +272,54 @@ def test_report_write_stays_anchored_after_parent_path_is_replaced(
     assert not tuple(moved.glob(".specoracle-report-*.tmp"))
 
 
+def test_windows_report_parent_creation_and_publication_use_relative_handles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    report = tmp_path / "new-parent" / "ðŸ˜€ report.md"
+
+    parent = report.parent
+    created: list[tuple[int, str]] = []
+
+    def open_directory(handle, name, _access, **_kwargs):
+        created.append((handle, name))
+        return len(created) + 1
+
+    monkeypatch.setattr(cli, "_open_windows_directory_relative", open_directory)
+    monkeypatch.setattr(cli, "_open_windows_directory_handle", lambda *_args: 1)
+    monkeypatch.setattr(cli, "_validate_windows_directory_handle", lambda _handle: None)
+    monkeypatch.setattr(cli, "_close_windows_directory_chain", lambda _handles: None)
+    monkeypatch.setattr(cli.os, "name", "nt")
+    handles = cli._lock_windows_directory_chain(parent)
+    assert handles
+    assert all(name for _, name in created)
+
+
+def test_windows_report_cleanup_failure_preserves_primary_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = tmp_path / "report-parent"
+    primary = OSError("write failed")
+    monkeypatch.setattr(cli, "_create_windows_file_relative", lambda *_args: 123)
+    monkeypatch.setattr(cli, "_open_windows_os_handle", lambda _handle: 3)
+    monkeypatch.setattr(
+        cli,
+        "_unlink_windows_file_relative",
+        lambda *_args: (_ for _ in ()).throw(OSError("cleanup failed")),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_write_windows_report_chunk",
+        lambda _fd, _data: (_ for _ in ()).throw(primary),
+    )
+    monkeypatch.setattr(cli.os, "fsync", lambda _fd: None)
+    monkeypatch.setattr(cli.os, "close", lambda _fd: None)
+    with pytest.raises(OSError, match="write failed") as raised:
+        cli._write_report_windows_locked(parent, "report.md", "data", [1])
+    assert "temporary report cleanup failed" in " ".join(raised.value.__notes__)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows directory sharing semantics")
 def test_compare_cli_blocks_report_directory_move_while_publishing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -352,6 +417,31 @@ def test_windows_relative_directory_open_uses_utf16_byte_length(
     cli._open_windows_directory_relative(1, component, 0x80, share_delete=False)
 
     assert captured["share"] == 0x01 | 0x02
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows rename information layout")
+@pytest.mark.parametrize("filename", ["x.md", "report-😀.md"])
+def test_windows_relative_rename_buffer_has_struct_minimum_and_utf16_name(
+    monkeypatch: pytest.MonkeyPatch, filename: str
+) -> None:
+    captured: dict[str, int] = {}
+
+    class FakeFunction:
+        argtypes = None
+        restype = None
+
+        def __call__(self, _handle, _status, info, size, _kind):
+            captured["size"] = size
+            return 0
+
+    class FakeNtdll:
+        NtSetInformationFile = FakeFunction()
+
+    monkeypatch.setattr(cli.ctypes, "WinDLL", lambda *_args, **_kwargs: FakeNtdll())
+    cli._rename_windows_file_relative(1, 2, filename)
+
+    assert captured["size"] >= 24
+    assert captured["size"] >= 20 + len(filename.encode("utf-16-le"))
 
 
 def test_compare_cli_does_not_overwrite_oversized_harness_with_error_report(

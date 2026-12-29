@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import shutil
 import subprocess
 from decimal import Decimal
 from pathlib import Path
@@ -83,6 +84,74 @@ def test_tree_keeps_executable_mode_for_sandbox_staging(tmp_path: Path) -> None:
 
     assert files["pkg.py"][1] == "100755"
     assert module._tree_entries(repo, head)["pkg.py"][1] == "100644"
+
+
+def test_git_environment_drops_config_and_replace_ref_injection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from specoracle.verify import compare as module
+
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.hooksPath")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "hostile")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "core.hooksPath=hostile")
+    monkeypatch.setenv("GIT_REPLACE_REF_BASE", "refs/replace-hostile/")
+
+    captured: list[dict[str, str]] = []
+    real_run = module.subprocess.run
+
+    def run(*args, **kwargs):
+        captured.append(kwargs["env"])
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    repo = Path.cwd()
+    module._git(repo, "rev-parse", "--show-toplevel")
+
+    assert captured
+    assert not any(key.startswith("GIT_CONFIG") for key in captured[0])
+    assert "GIT_REPLACE_REF_BASE" not in captured[0]
+    assert captured[0]["GIT_NO_REPLACE_OBJECTS"] == "1"
+
+
+def test_compare_fails_closed_when_staged_executable_mode_cannot_be_preserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specoracle.verify import compare as module
+    from specoracle.verify.sandbox import SandboxLimits
+
+    repo, _base, _head = _repo(tmp_path)
+    (repo / "pkg.py").write_text("def value(): return 'same'\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(repo), "update-index", "--chmod=+x", "pkg.py"], check=True
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-m", "executable"],
+        check=True,
+        capture_output=True,
+    )
+    revision = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+    def reject_chmod(_self, _mode):
+        raise OSError("mode changes unavailable")
+
+    monkeypatch.setattr(Path, "chmod", reject_chmod)
+    run, _ = module._execute_side(
+        repo,
+        revision,
+        b"def run(): pass\n",
+        1,
+        "sha256:" + "a" * 64,
+        ("pkg",),
+        (),
+        SandboxLimits(),
+        "docker",
+    )
+
+    assert run.status == "INCOMPLETE"
+    assert "could not preserve executable mode" in (run.reason or "")
 
 
 def _case(result: int) -> dict[str, object]:
@@ -192,6 +261,73 @@ def test_compare_revisions_reports_stable_difference_and_unexecuted_lines(
     assert result.unexecuted_changed_head_lines == (("pkg.py", 2),)
     assert result.limits == SandboxLimits()
     assert calls == {base: 2, head: 2}
+
+
+def test_planted_defect_and_corrected_revisions_in_docker(
+    tmp_path: Path,
+) -> None:
+    docker_executable = shutil.which("docker")
+    if docker_executable is None:
+        pytest.skip("Docker CLI is unavailable")
+    engine = subprocess.run(
+        [docker_executable, "info"], capture_output=True, timeout=10, check=False
+    )
+    image = subprocess.run(
+        [
+            docker_executable,
+            "image",
+            "inspect",
+            "specoracle-boundary-eligibility:latest",
+        ],
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if engine.returncode or image.returncode:
+        pytest.skip("Docker engine or Phase 3 replay image is unavailable")
+
+    repo = tmp_path / "planted-repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    base = _commit(repo, "pkg.py", "def value():\n    return 'base'\n")
+    planted = _commit(repo, "pkg.py", "def value():\n    return 'planted'\n")
+    corrected = _commit(repo, "pkg.py", "def value():\n    return 'base'\n")
+    harness = tmp_path / "harness.py"
+    harness.write_text(
+        "import json, pkg\n"
+        "print(json.dumps({'schema_version': 1, 'cases': [{'case_id': 'value/default', 'input': {}, 'result': pkg.value(), 'exception_type': None, 'visible_state': None}]}))\n",
+        encoding="utf-8",
+    )
+    limits = SandboxLimits(timeout_seconds=20)
+
+    difference = module.compare_revisions(
+        repo,
+        base,
+        planted,
+        harness,
+        "specoracle-boundary-eligibility:latest",
+        4002,
+        limits,
+        expected_imports=("pkg",),
+    )
+    agreement = module.compare_revisions(
+        repo,
+        base,
+        corrected,
+        harness,
+        "specoracle-boundary-eligibility:latest",
+        4002,
+        limits,
+        expected_imports=("pkg",),
+    )
+
+    assert difference.status == "DIFFERENT"
+    assert [case.case_id for case in difference.differences] == ["value/default"]
+    assert agreement.status == "NO DIFFERENCE OBSERVED"
+    assert agreement.base_runs and agreement.head_runs
+    assert all(
+        run.status == "PASS" for run in (*agreement.base_runs, *agreement.head_runs)
+    )
 
 
 def test_compare_revisions_returns_incomplete_for_nondeterminism(

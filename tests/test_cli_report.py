@@ -361,17 +361,18 @@ def test_windows_report_chain_blocks_parent_move_during_acquisition(
     real_open = cli._open_windows_directory_relative
     swapped = False
 
-    def swap_before_child_open(
+    def swap_after_child_open(
         handle: int, component: str, access: int, *, share_delete: bool = True
     ) -> int:
         nonlocal swapped
+        opened = real_open(handle, component, access, share_delete=share_delete)
         if component == "parent" and not swapped:
             with pytest.raises(OSError):
                 parent.rename(moved)
             swapped = True
-        return real_open(handle, component, access, share_delete=share_delete)
+        return opened
 
-    monkeypatch.setattr(cli, "_open_windows_directory_relative", swap_before_child_open)
+    monkeypatch.setattr(cli, "_open_windows_directory_relative", swap_after_child_open)
     locks = _windows_report_locks_or_skip(parent)
     cli._close_windows_directory_chain(locks)
 

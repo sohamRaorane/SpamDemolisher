@@ -435,6 +435,21 @@ def test_v2_multiple_arguments_compiles_all_threshold_tests() -> None:
     assert "max_value=1" in compiled.source
 
 
+def test_expected_exceptions_rejects_top_level_exception_type() -> None:
+    raw = {
+        "version": 2,
+        "target": "is_eligible",
+        "criterion": "Negative ages raise ValueError",
+        "family": "expected_exceptions",
+        "argument": "age",
+        "exception_type": "ValueError",
+        "cases": [{"value": -1, "raises": "ValueError"}],
+    }
+
+    with pytest.raises(PlanValidationError, match="exception_type.*per-case raises"):
+        parse_plan_mapping(raw)
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [

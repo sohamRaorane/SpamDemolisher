@@ -88,9 +88,13 @@ class CompareResult:
 def _git(repo: Path, *args: str) -> bytes:
     environment = os.environ.copy()
     for key in tuple(environment):
-        if key.startswith("GIT_GLOB_PATHSPECS") or key.startswith(
-            "GIT_NOGLOB_PATHSPECS"
-        ):
+        if key.startswith("GIT_CONFIG_") or key in {
+            "GIT_CONFIG",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_GLOB_PATHSPECS",
+            "GIT_NOGLOB_PATHSPECS",
+        }:
             environment.pop(key, None)
     for key in (
         "GIT_DIFF_OPTS",
@@ -614,10 +618,24 @@ def _execute_side(
         _validate_snapshot_paths(tuple(files))
         with tempfile.TemporaryDirectory(prefix="specoracle-compare-") as temporary:
             root = Path(temporary)
-            for path, (content, _mode) in files.items():
+            for path, (content, mode) in files.items():
                 target = root.joinpath(*path.split("/"))
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
+                try:
+                    if mode == "100755":
+                        target.chmod(target.stat().st_mode | 0o111)
+                    elif target.stat().st_mode & 0o111:
+                        raise CompareError(
+                            f"could not preserve non-executable mode for {path}"
+                        )
+                    actual_executable = bool(target.stat().st_mode & 0o111)
+                except OSError as exc:
+                    raise CompareError(
+                        f"could not preserve executable mode for {path}"
+                    ) from exc
+                if actual_executable != (mode == "100755"):
+                    raise CompareError(f"could not preserve executable mode for {path}")
             harness_path = "__specoracle__/harness.py"
             harness = root.joinpath(*harness_path.split("/"))
             harness.parent.mkdir(parents=True, exist_ok=True)

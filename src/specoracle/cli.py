@@ -93,6 +93,9 @@ def _git_environment() -> dict[str, str]:
     """Make CLI Git reads independent from inherited repository selection."""
     environment = os.environ.copy()
     for name in (
+        "GIT_CONFIG",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
         "GIT_DIR",
         "GIT_WORK_TREE",
         "GIT_COMMON_DIR",
@@ -107,6 +110,9 @@ def _git_environment() -> dict[str, str]:
         "GIT_DIFF_OPTS",
     ):
         environment.pop(name, None)
+    for name in tuple(environment):
+        if name.startswith("GIT_CONFIG_KEY_") or name.startswith("GIT_CONFIG_VALUE_"):
+            environment.pop(name, None)
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     return environment
 
@@ -445,7 +451,7 @@ def _write_local_report_atomic(
         protected_paths=protected_paths,
         forbid_inside_repo=forbid_inside_repo,
     )
-    target.parent.mkdir(parents=True, exist_ok=True)
+    _create_report_parent(target.parent)
     target = _validate_local_report_path(
         repo=repo,
         raw_report=raw_report,
@@ -560,10 +566,16 @@ def _lock_windows_directory_chain(parent: Path) -> list[int]:
                     handles[-1], component, access, share_delete=not is_destination
                 )
             except OSError as exc:
-                raise OSError(
-                    f"could not open report directory {current / component} "
-                    f"for destination parent {parent}: {exc}"
-                ) from exc
+                if "0xC0000034" not in str(exc) and exc.errno != 2:
+                    raise
+                try:
+                    _create_windows_directory_relative(handles[-1], component)
+                except OSError as create_exc:
+                    if "0xC0000035" not in str(create_exc) and create_exc.errno != 183:
+                        raise
+                handle = _open_windows_directory_relative(
+                    handles[-1], component, access, share_delete=not is_destination
+                )
             handles.append(handle)
             _validate_windows_directory_handle(handle)
             current /= component
@@ -700,6 +712,87 @@ def _close_windows_directory_chain(handles: Sequence[int]) -> None:
         kernel32.CloseHandle(handle)
 
 
+def _create_report_parent(parent: Path) -> None:
+    """Create a report directory chain without path-based Windows mkdir races."""
+    if os.name != "nt":
+        parent.mkdir(parents=True, exist_ok=True)
+        return
+    handles = _lock_windows_directory_chain(parent)
+    _close_windows_directory_chain(handles)
+
+
+def _create_windows_directory_relative(parent_handle: int, component: str) -> None:
+    """Create a single child directory relative to an already-held parent."""
+    from ctypes import wintypes
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class OBJECT_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    name_buffer = ctypes.create_unicode_buffer(component)
+    encoded = component.encode("utf-16-le")
+    name = UNICODE_STRING(
+        len(encoded), len(encoded), ctypes.cast(name_buffer, wintypes.LPWSTR)
+    )
+    attributes = OBJECT_ATTRIBUTES(
+        ctypes.sizeof(OBJECT_ATTRIBUTES),
+        parent_handle,
+        ctypes.pointer(name),
+        0x40,
+        None,
+        None,
+    )
+    io_status = ctypes.create_string_buffer(16)
+    handle = wintypes.HANDLE()
+    ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
+    ntdll.NtCreateFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(OBJECT_ATTRIBUTES),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+    ]
+    ntdll.NtCreateFile.restype = wintypes.LONG
+    status = ntdll.NtCreateFile(
+        ctypes.byref(handle),
+        0x00100002,
+        ctypes.byref(attributes),
+        ctypes.byref(io_status),
+        None,
+        0x10,
+        0x7,
+        2,
+        0x00200000,
+        None,
+        0,
+    )
+    if status < 0:
+        raise OSError(
+            f"NtCreateFile(directory) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+        )
+    if handle.value is not None:
+        _close_windows_directory_chain((int(handle.value),))
+
+
 def _windows_path_is_reparse_point(path: Path) -> bool:
     """Return whether a path is a reparse point without Python 3.12 APIs."""
     try:
@@ -747,6 +840,8 @@ def _write_report_windows_locked(
     root_handle = locks[-1]
     temporary_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
     temporary_handle: int | None = None
+    cleanup_name: str | None = temporary_name
+    primary_error: BaseException | None = None
     file_fd: int | None = None
     try:
         temporary_handle = _create_windows_file_relative(root_handle, temporary_name)
@@ -755,16 +850,34 @@ def _write_report_windows_locked(
         encoded = content.encode("utf-8")
         offset = 0
         while offset < len(encoded):
-            offset += os.write(file_fd, encoded[offset:])
+            offset += _write_windows_report_chunk(file_fd, encoded[offset:])
         os.fsync(file_fd)
         _rename_windows_file_relative(
             _windows_os_handle(file_fd), root_handle, filename
         )
+        cleanup_name = None
+    except BaseException as exc:
+        primary_error = exc
+        raise
     finally:
+        if cleanup_name is not None:
+            try:
+                _unlink_windows_file_relative(root_handle, cleanup_name)
+            except OSError as cleanup_error:
+                if primary_error is not None:
+                    primary_error.add_note(
+                        f"temporary report cleanup failed: {cleanup_error}"
+                    )
+                else:
+                    raise
         if temporary_handle is not None:
             _close_windows_directory_chain((temporary_handle,))
         if file_fd is not None:
             os.close(file_fd)
+
+
+def _write_windows_report_chunk(file_fd: int, chunk: bytes) -> int:
+    return os.write(file_fd, chunk)
 
 
 def _create_windows_file_relative(root_handle: int, name: str) -> int:
@@ -791,7 +904,9 @@ def _create_windows_file_relative(root_handle: int, name: str) -> int:
     encoded_name = name.encode("utf-16-le")
     buffer = ctypes.create_unicode_buffer(name)
     object_name = UNICODE_STRING(
-        len(encoded_name), len(encoded_name) + 2, ctypes.cast(buffer, wintypes.LPWSTR)
+        len(encoded_name),
+        max(len(encoded_name) + 2, ctypes.sizeof(buffer)),
+        ctypes.cast(buffer, wintypes.LPWSTR),
     )
     attributes = OBJECT_ATTRIBUTES(
         ctypes.sizeof(OBJECT_ATTRIBUTES),
@@ -838,6 +953,97 @@ def _create_windows_file_relative(root_handle: int, name: str) -> int:
     return int(handle.value)
 
 
+def _unlink_windows_file_relative(root_handle: int, name: str) -> None:
+    """Remove a temporary file relative to its held parent after a failed write."""
+    from ctypes import wintypes
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class OBJECT_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(UNICODE_STRING)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    class IO_STATUS_BLOCK(ctypes.Structure):
+        _fields_ = [("Status", wintypes.LONG), ("Information", ctypes.c_size_t)]
+
+    buffer = ctypes.create_unicode_buffer(name)
+    encoded = name.encode("utf-16-le")
+    object_name = UNICODE_STRING(
+        len(encoded),
+        max(len(encoded) + 2, ctypes.sizeof(buffer)),
+        ctypes.cast(buffer, wintypes.LPWSTR),
+    )
+    attributes = OBJECT_ATTRIBUTES(
+        ctypes.sizeof(OBJECT_ATTRIBUTES),
+        root_handle,
+        ctypes.pointer(object_name),
+        0x40,
+        None,
+        None,
+    )
+    io_status = IO_STATUS_BLOCK()
+    handle = wintypes.HANDLE()
+    ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
+    ntdll.NtOpenFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(OBJECT_ATTRIBUTES),
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    ntdll.NtOpenFile.restype = wintypes.LONG
+    status = ntdll.NtOpenFile(
+        ctypes.byref(handle),
+        0x00010000 | 0x00010080,
+        ctypes.byref(attributes),
+        ctypes.byref(io_status),
+        0x01 | 0x02 | 0x04,
+        0x20 | 0x00200000,
+    )
+    if status < 0:
+        raise OSError(
+            f"NtOpenFile(report temporary) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+        )
+    if handle.value is None:
+        raise OSError("NtOpenFile(report temporary) returned no handle")
+    try:
+        delete = wintypes.BOOLEAN(1)
+        ntdll.NtSetInformationFile.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(IO_STATUS_BLOCK),
+            ctypes.c_void_p,
+            wintypes.ULONG,
+            wintypes.ULONG,
+        ]
+        ntdll.NtSetInformationFile.restype = wintypes.LONG
+        status = ntdll.NtSetInformationFile(
+            handle,
+            ctypes.byref(io_status),
+            ctypes.byref(delete),
+            ctypes.sizeof(delete),
+            13,
+        )
+        if status < 0:
+            raise OSError(
+                f"NtSetInformationFile(FileDispositionInformation) failed with NTSTATUS 0x{status & 0xFFFFFFFF:08X}"
+            )
+    finally:
+        if handle.value is not None:
+            _close_windows_directory_chain((int(handle.value),))
+
+
 def _open_windows_os_handle(handle: int) -> int:
     import msvcrt
 
@@ -871,7 +1077,10 @@ def _rename_windows_file_relative(
         ]
 
     encoded_name = name.encode("utf-16-le")
-    size = FILE_RENAME_INFORMATION.FileName.offset + len(encoded_name)
+    size = max(
+        FILE_RENAME_INFORMATION.FileName.offset + len(encoded_name),
+        ctypes.sizeof(FILE_RENAME_INFORMATION),
+    )
     info = ctypes.create_string_buffer(size)
     rename = ctypes.cast(info, ctypes.POINTER(FILE_RENAME_INFORMATION)).contents
     rename.ReplaceIfExists = 1

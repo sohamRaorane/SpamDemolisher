@@ -412,6 +412,10 @@ def _parse_v2_mapping(plan: Mapping[str, object]) -> TestPlan:
             tuple(examples),
         )
     if family == "expected_exceptions":
+        if "exception_type" in plan:
+            raise PlanValidationError(
+                "exception_type is not a supported expected_exceptions field; use per-case raises"
+            )
         _require_keys(
             plan,
             {"version", "target", "criterion", "family", "argument", "cases"},

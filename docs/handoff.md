@@ -1,6 +1,35 @@
 # Current handoff
 
-## Wider validation after WP10
+## Recovery candidate on recovery/v1-readiness
+
+The [new round](../validation/recovery/summary.md) uses tool commit
+`5349beef900a3b151463553b4a789bdbe7e2531b` and freeze
+`fcd68e7a8b1ca24fde7e581f0547b88f20014514`. The historical rounds below
+remain separate. No source changed during scoring. No release or push.
+
+| Check | Exit and evidence |
+|---|---|
+| Fresh Linux clone from a Git bundle, new venv, `python -m pip install -e . -r requirements.txt` | 0. Import path was /home/soham/r5gate/src/specoracle. Python 3.12.14 and Docker Desktop 29.10.2. |
+| `python -m pytest -q -rs` | First process interrupted when Docker stopped, no exit recorded. After checking the old process was gone and restarting Docker, 0 with 1,413 passed and 14 Windows skips. Zero Docker skips. |
+| Windows `python -B -m pytest -o pythonpath=src -q -rs` with the exact skipped node IDs | 0 with all 14 passing. These were NT relative opens, creation, sharing, rename layout, report publication, handle and junction checks and NTFS short names. |
+| `ruff check src tests` and `ruff format --check src tests` | Both 0. |
+| `python -m mypy src` and `python -m mypy --platform win32 src` | Both 0 across 58 source files. |
+| `python -m compileall -q src` and `git diff --check` | Both 0. |
+| `python validation/real-10/verify.py` | 0 on the original archive. |
+| `python validation/recovery/run.py` | 0 for the driver. The per-run exit codes are in [comparison.json](../validation/recovery/comparison.json). |
+| `python validation/recovery/verify.py` | 0 for the offline archive checks. Read the threshold decision in the summary. |
+
+The initial red tests exposed an omitted seed argument in the new fixtures
+and an unsupported child XPASS. The independent review also identified
+the need to check provenance before tracing and to retain a confirmed rule
+failure when another observation is missing. These were corrected before
+the freeze. The local Docker launcher mapped the WSL staging directory into
+Docker Desktop. No hosted CI run, full Windows suite or cross-platform
+repeat study was performed.
+
+An independent offline review verified the freeze and all 30 reports, including the named sibling regression. It did not rerun the PRs.
+
+## Earlier wider validation after WP10
 
 The [real PR round](../validation/real-10/summary.md) failed. Keep the current tool out of v1 release. No changes to src were made during scoring. The earlier five-case smoke result remains separate. The exact inputs, test selection, review sources and thresholds are in the [manifest](../validation/real-10/frozen.json). The diagnostic and environment are described in the [method](../validation/real-10/method.md).
 

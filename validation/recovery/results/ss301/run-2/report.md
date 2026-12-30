@@ -1,0 +1,1407 @@
+# SpecOracle PR check
+
+**Verdict:** WARN
+
+The comparison needs a closer look.
+
+Reason: `Test coverage or expectations changed. Review the warnings.`
+
+**Next step:** Review Warnings for changed tests or inconsistent results. Check any differences in the reviewer’s cases.
+
+## Inputs
+
+- Requested base: `8df4abf92263cefc7c0036810a4afdd8357f4bea`
+- Effective base: `8df4abf92263cefc7c0036810a4afdd8357f4bea`
+- Head: `3eed3840c0cd6d321dd0ed6014224633fd16e7b4`
+- Image digest: `sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a`
+- Lock digest: `sha256:aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295`
+- Command argv: `["python", "-m", "pytest", "-q", "tests"]`
+- Limits: 600s, 2 CPUs, memory `2g`, 256 PIDs, tmpfs `64m`, 8388608 bytes per stream
+
+## Changed paths
+
+- `docs/src/markdown/about/changelog.md`
+- `docs/src/markdown/api.md`
+- `soupsieve/__init__.py`
+- `soupsieve/css_match.py`
+- `soupsieve/util.py`
+- `tests/test_level3/test_nth_child.py`
+
+## B/H/X totals
+
+B shows what worked before the change. H runs the pull request’s tests on its code. X runs the original tests on the new code to catch bugs that weaker tests might miss.
+
+- `B` attempt 0: executed=393, passed=393, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0
+  - Python `3.12.16`
+  - `soupsieve` from `soupsieve/__init__.py`
+- `H` attempt 0: executed=394, passed=394, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0
+  - Python `3.12.16`
+  - `soupsieve` from `soupsieve/__init__.py`
+- `X` attempt 0: executed=393, passed=393, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0
+  - Python `3.12.16`
+  - `soupsieve` from `soupsieve/__init__.py`
+
+## Regressions
+
+None recorded.
+
+## New test failures
+
+None recorded.
+
+## How to rerun
+
+From the original working directory, run one of these commands with the same reviewer files and Docker image.
+
+Linux, macOS or WSL
+
+~~~sh
+specoracle pr --repo /home/soham/ss10 --base 8df4abf92263cefc7c0036810a4afdd8357f4bea --head 3eed3840c0cd6d321dd0ed6014224633fd16e7b4 --image sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a --lock /home/soham/r5gate/validation/recovery/inputs/ss301/requirements.lock --python 3.12 --test-path tests --trusted-author --report /home/soham/r5gate/validation/recovery/results/ss301/run-2/report.md --expected-import soupsieve --harness /home/soham/r5gate/validation/recovery/inputs/ss301/harness.py --seed 0 --expectations /home/soham/r5gate/validation/recovery/inputs/ss301/expectations.json
+~~~
+
+PowerShell
+
+~~~powershell
+& 'specoracle' 'pr' '--repo' '/home/soham/ss10' '--base' '8df4abf92263cefc7c0036810a4afdd8357f4bea' '--head' '3eed3840c0cd6d321dd0ed6014224633fd16e7b4' '--image' 'sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a' '--lock' '/home/soham/r5gate/validation/recovery/inputs/ss301/requirements.lock' '--python' '3.12' '--test-path' 'tests' '--trusted-author' '--report' '/home/soham/r5gate/validation/recovery/results/ss301/run-2/report.md' '--expected-import' 'soupsieve' '--harness' '/home/soham/r5gate/validation/recovery/inputs/ss301/harness.py' '--seed' '0' '--expectations' '/home/soham/r5gate/validation/recovery/inputs/ss301/expectations.json'
+~~~
+
+Replay argv: `["specoracle", "pr", "--repo", "/home/soham/ss10", "--base", "8df4abf92263cefc7c0036810a4afdd8357f4bea", "--head", "3eed3840c0cd6d321dd0ed6014224633fd16e7b4", "--image", "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a", "--lock", "/home/soham/r5gate/validation/recovery/inputs/ss301/requirements.lock", "--python", "3.12", "--test-path", "tests", "--trusted-author", "--report", "/home/soham/r5gate/validation/recovery/results/ss301/run-2/report.md", "--expected-import", "soupsieve", "--harness", "/home/soham/r5gate/validation/recovery/inputs/ss301/harness.py", "--seed", "0", "--expectations", "/home/soham/r5gate/validation/recovery/inputs/ss301/expectations.json"]`
+
+## Pre-existing failures (PREEXISTING)
+
+None recorded.
+
+## Fixed failures (FIXED)
+
+None recorded.
+
+## Harness
+
+- `NO DIFFERENCE OBSERVED`, digest `sha256:e937f794c575501c06d2f38a3e81f7b33cf39e19275e1919ffd1a5ff65994d35`, seed=0
+- Executable changed head lines missed by the harness: 47 (not pytest coverage).
+- Non-executable: `soupsieve/__init__.py`:38
+- Non-executable: `soupsieve/css_match.py`:61
+- Non-executable: `soupsieve/css_match.py`:62
+- Non-executable: `soupsieve/css_match.py`:65
+- Non-executable: `soupsieve/css_match.py`:66
+- Non-executable: `soupsieve/css_match.py`:560
+- Non-executable: `soupsieve/css_match.py`:561
+- Non-executable: `soupsieve/css_match.py`:563
+- Non-executable: `soupsieve/css_match.py`:951
+- Non-executable: `soupsieve/css_match.py`:958
+- Non-executable: `soupsieve/css_match.py`:961
+- Non-executable: `soupsieve/css_match.py`:962
+- Non-executable: `soupsieve/css_match.py`:965
+- Non-executable: `soupsieve/css_match.py`:966
+- Non-executable: `soupsieve/css_match.py`:972
+- Non-executable: `soupsieve/css_match.py`:973
+- Non-executable: `soupsieve/css_match.py`:975
+- Non-executable: `soupsieve/css_match.py`:984
+- Non-executable: `soupsieve/css_match.py`:985
+- Non-executable: `soupsieve/css_match.py`:990
+- Non-executable: `soupsieve/css_match.py`:993
+- Non-executable: `soupsieve/css_match.py`:994
+- Non-executable: `soupsieve/css_match.py`:1000
+- Non-executable: `soupsieve/css_match.py`:1001
+- Non-executable: `soupsieve/css_match.py`:1011
+- Non-executable: `soupsieve/css_match.py`:1012
+- Non-executable: `soupsieve/css_match.py`:1015
+- Non-executable: `soupsieve/css_match.py`:1016
+- Non-executable: `soupsieve/css_match.py`:1017
+- Non-executable: `soupsieve/css_match.py`:1020
+- Non-executable: `soupsieve/css_match.py`:1025
+- Non-executable: `soupsieve/css_match.py`:1035
+- Non-executable: `soupsieve/css_match.py`:1036
+- Non-executable: `soupsieve/css_match.py`:1037
+- Non-executable: `soupsieve/css_match.py`:1040
+- Non-executable: `soupsieve/css_match.py`:1041
+- Non-executable: `soupsieve/css_match.py`:1044
+- Non-executable: `soupsieve/css_match.py`:1045
+- Non-executable: `soupsieve/css_match.py`:1603
+- Non-executable: `tests/test_level3/test_nth_child.py`:217
+- Non-executable: `tests/test_level3/test_nth_child.py`:218
+- Non-executable: `tests/test_level3/test_nth_child.py`:220
+- Non-executable: `tests/test_level3/test_nth_child.py`:221
+- Non-executable: `tests/test_level3/test_nth_child.py`:222
+- Non-executable: `tests/test_level3/test_nth_child.py`:223
+- Non-executable: `tests/test_level3/test_nth_child.py`:224
+- Non-executable: `tests/test_level3/test_nth_child.py`:225
+- Non-executable: `tests/test_level3/test_nth_child.py`:226
+- Non-executable: `tests/test_level3/test_nth_child.py`:227
+- Non-executable: `tests/test_level3/test_nth_child.py`:228
+- Non-executable: `tests/test_level3/test_nth_child.py`:229
+- Non-executable: `tests/test_level3/test_nth_child.py`:230
+- Non-executable: `tests/test_level3/test_nth_child.py`:231
+- Non-executable: `tests/test_level3/test_nth_child.py`:232
+- Non-executable: `tests/test_level3/test_nth_child.py`:233
+- Non-executable: `tests/test_level3/test_nth_child.py`:234
+- Non-executable: `tests/test_level3/test_nth_child.py`:235
+- Non-executable: `tests/test_level3/test_nth_child.py`:237
+- Non-executable: `tests/test_level3/test_nth_child.py`:239
+- Non-executable: `tests/test_level3/test_nth_child.py`:243
+- Non-executable: `tests/test_level3/test_nth_child.py`:247
+- Non-executable: `tests/test_level3/test_nth_child.py`:251
+- Non-executable: `tests/test_level3/test_nth_child.py`:255
+- Non-executable: `tests/test_level3/test_nth_child.py`:259
+- Non-executable: `tests/test_level3/test_nth_child.py`:263
+- Non-executable: `tests/test_level3/test_nth_child.py`:267
+- Non-executable: `tests/test_level3/test_nth_child.py`:271
+- Non-executable: `tests/test_level3/test_nth_child.py`:275
+- Non-executable: `tests/test_level3/test_nth_child.py`:279
+
+## Warnings
+
+- `base: skipped: tests/test_level3/test_root.py::TestRoot::test_iframe`
+- `cross: skipped: tests/test_level3/test_root.py::TestRoot::test_iframe`
+- `head: skipped: tests/test_level3/test_root.py::TestRoot::test_iframe`
+
+## Diagnostics
+
+- `Expectations digest: sha256:183e60679657f154e66ae3a90da67313626d396cc75070e713d6f534de976950`
+- `Non-Python changes are covered only through observed test behavior.`
+- `odd (met): expected {\"result\":[\"a\",\"c\"]}, base {\"result\":[\"a\",\"c\"]}, head {\"result\":[\"a\",\"c\"]}`
+
+## Not checked
+
+- `Outside harness tracing: docs/src/markdown/about/changelog.md (non-Python file)`
+- `Outside harness tracing: docs/src/markdown/api.md (non-Python file)`
+- `Unexecuted changed line: soupsieve/css_match.py:1003`
+- `Unexecuted changed line: soupsieve/css_match.py:1004`
+- `Unexecuted changed line: soupsieve/css_match.py:1005`
+- `Unexecuted changed line: soupsieve/css_match.py:1021`
+- `Unexecuted changed line: soupsieve/css_match.py:1022`
+- `Unexecuted changed line: soupsieve/css_match.py:1032`
+- `Unexecuted changed line: soupsieve/css_match.py:1039`
+- `Unexecuted changed line: soupsieve/css_match.py:562`
+- `Unexecuted changed line: soupsieve/css_match.py:995`
+- `Unexecuted changed line: soupsieve/css_match.py:996`
+- `Unexecuted changed line: soupsieve/css_match.py:997`
+- `Unexecuted changed line: soupsieve/css_match.py:998`
+- `Unexecuted changed line: soupsieve/css_match.py:999`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:216`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:219`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:236`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:238`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:240`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:241`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:242`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:244`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:245`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:246`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:248`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:249`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:250`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:252`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:253`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:254`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:256`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:257`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:258`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:260`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:261`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:262`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:264`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:265`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:266`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:268`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:269`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:270`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:272`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:273`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:274`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:276`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:277`
+- `Unexecuted changed line: tests/test_level3/test_nth_child.py:278`
+- `tests/test_level3/test_root.py::TestRoot::test_iframe`
+
+## Test outcomes
+
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_custom_and_normal_selectors` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_custom_selectors` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_group_selectors` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_selectors` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_key` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_value` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_value_dict` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_read_only` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_object` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_hashable_key` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_hashable_value` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_key` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_hashable_key` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_hashable_value` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_key` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_filter` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_match` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_select` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_cache` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_complex_parent` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_parent` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_self` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_must_be_parent` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_copy_pickle` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_ctrl` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_hyphen` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_null` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_numbers` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_special` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_wide_unicode` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_list` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_tag` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_tag_order` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_ignore` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_immutable_dict_size` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_iselect` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_iselect_order` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_match` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_recompile` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_select` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_limit` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_one` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_one_none` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_order` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_simple_syntax_error` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_has_text_and_position` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_on_third_line` = `passed`
+- `B` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_with_multiple_lines` = `passed`
+- `B` attempt 0: `tests/test_bs4_cases.py::SelectorNthOfTypeBugTest::test_parent_nth_of_type` = `passed`
+- `B` attempt 0: `tests/test_bs4_cases.py::SelectorNthOfTypeBugTest::test_parent_nth_of_type_preconditions` = `passed`
+- `B` attempt 0: `tests/test_bs4_cases.py::test_namespace_xml` = `passed`
+- `B` attempt 0: `tests/test_bs4_cases.py::test_namespace_xml_with_namespace` = `passed`
+- `B` attempt 0: `tests/test_bs4_cases.py::test_simple_xml` = `passed`
+- `B` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_double_quotes` = `passed`
+- `B` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_no_quotes` = `passed`
+- `B` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_quotes` = `passed`
+- `B` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_bad_attribute` = `passed`
+- `B` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_bad_attribute_unclused` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_bad_custom` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_bad_custom_syntax` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_collision` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency_out_of_order` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency_recursion` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_escapes` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_select` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_selectors` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_selectors_exotic` = `passed`
+- `B` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_pseudo_class_collision` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_bad` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_html5` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_py_html` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_xhtml` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_xml` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_escapes` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_iframe` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_iframe_xml` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_list` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple_not_match` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple_not_no_match` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_escaped_newline` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_escaped_newline_with_carriage_return` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_space` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_without_space` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_warn` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_with_descendants` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_html5` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_py_html` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_xml` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_descendants` = `passed`
+- `B` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_with_broken_text` = `passed`
+- `B` attempt 0: `tests/test_level1/test_active.py::TestActive::test_active` = `passed`
+- `B` attempt 0: `tests/test_level1/test_at_rule.py::TestAtRule::test_at_rule` = `passed`
+- `B` attempt 0: `tests/test_level1/test_class.py::TestClass::test_class` = `passed`
+- `B` attempt 0: `tests/test_level1/test_class.py::TestClass::test_class_xhtml` = `passed`
+- `B` attempt 0: `tests/test_level1/test_class.py::TestClass::test_malformed_class` = `passed`
+- `B` attempt 0: `tests/test_level1/test_class.py::TestClass::test_malformed_pseudo_class` = `passed`
+- `B` attempt 0: `tests/test_level1/test_class.py::TestClass::test_multiple_classes` = `passed`
+- `B` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class` = `passed`
+- `B` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class_escaped_eof` = `passed`
+- `B` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class_escaped_null` = `passed`
+- `B` attempt 0: `tests/test_level1/test_comments.py::TestComments::test_comments` = `passed`
+- `B` attempt 0: `tests/test_level1/test_comments.py::TestComments::test_comments_in_pseudo_classes` = `passed`
+- `B` attempt 0: `tests/test_level1/test_descendant.py::TestDescendants::test_descendants` = `passed`
+- `B` attempt 0: `tests/test_level1/test_escapes.py::TestEscapes::test_escapes` = `passed`
+- `B` attempt 0: `tests/test_level1/test_id.py::TestId::test_id` = `passed`
+- `B` attempt 0: `tests/test_level1/test_id.py::TestId::test_malformed_id` = `passed`
+- `B` attempt 0: `tests/test_level1/test_id.py::TestId::test_tag_and_id` = `passed`
+- `B` attempt 0: `tests/test_level1/test_link.py::TestLink::test_link` = `passed`
+- `B` attempt 0: `tests/test_level1/test_link.py::TestLink::test_tag_and_link` = `passed`
+- `B` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_double_comma` = `passed`
+- `B` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_end_comma` = `passed`
+- `B` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_start_comma` = `passed`
+- `B` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_multiple_tags` = `passed`
+- `B` attempt 0: `tests/test_level1/test_pseudo_class.py::TestPseudoClass::test_pseudo_class_not_implemented` = `passed`
+- `B` attempt 0: `tests/test_level1/test_pseudo_class.py::TestPseudoClass::test_unrecognized_pseudo` = `passed`
+- `B` attempt 0: `tests/test_level1/test_pseudo_element.py::TestPseudoElement::test_pseudo_element` = `passed`
+- `B` attempt 0: `tests/test_level1/test_type.py::TestType::test_basic_type` = `passed`
+- `B` attempt 0: `tests/test_level1/test_type.py::TestType::test_invalid_syntax` = `passed`
+- `B` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_html` = `passed`
+- `B` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_xhtml` = `passed`
+- `B` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_xml` = `passed`
+- `B` attempt 0: `tests/test_level1/test_visited.py::TestVisited::test_visited` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_bad` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_empty` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_escaped_spaces` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_spaces` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_end` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_middle` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_start` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_case_insensitive_attribute` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_escaped_null` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_literal_null` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_no_quotes` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_quotes_and_spaces` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_with_double_quotes` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_with_quotes` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_escaped_newline` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_start_dash` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_html` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_xhtml` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_xml` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_with_spaces` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_invalid_tag` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_malformed` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_multi_attribute` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_nested_sequences` = `passed`
+- `B` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_none_inputs` = `passed`
+- `B` attempt 0: `tests/test_level2/test_child.py::TestChild::test_direct_child` = `passed`
+- `B` attempt 0: `tests/test_level2/test_child.py::TestChild::test_direct_child_no_spaces` = `passed`
+- `B` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_combinator` = `passed`
+- `B` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_double_combinator` = `passed`
+- `B` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_trailing_combinator` = `passed`
+- `B` attempt 0: `tests/test_level2/test_first_child.py::TestFirstChild::test_first_child` = `passed`
+- `B` attempt 0: `tests/test_level2/test_focus.py::TestFocus::test_focus` = `passed`
+- `B` attempt 0: `tests/test_level2/test_focus.py::TestFocus::test_not_focus` = `passed`
+- `B` attempt 0: `tests/test_level2/test_hover.py::TestHover::test_hover` = `passed`
+- `B` attempt 0: `tests/test_level2/test_lang.py::TestLang::test_iframe` = `passed`
+- `B` attempt 0: `tests/test_level2/test_lang.py::TestLang::test_lang` = `passed`
+- `B` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_complex_direct_siblings` = `passed`
+- `B` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_direct_sibling` = `passed`
+- `B` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_direct_sibling_no_spaces` = `passed`
+- `B` attempt 0: `tests/test_level2/test_universal_type.py::TestUniversal::test_universal_type` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_begins` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_begins_cannot_have_empty` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_empty` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains_with_newlines` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_dash_list_with_newlines` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_end` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_end_cannot_have_empty` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_ends_with_newlines` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_space_list_with_newlines` = `passed`
+- `B` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_starts_with_newlines` = `passed`
+- `B` attempt 0: `tests/test_level3/test_checked.py::TestChecked::test_checked` = `passed`
+- `B` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_html5` = `passed`
+- `B` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_lxml` = `passed`
+- `B` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_python` = `passed`
+- `B` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_html5` = `passed`
+- `B` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_lxml` = `passed`
+- `B` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_python` = `passed`
+- `B` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_optgroup` = `passed`
+- `B` attempt 0: `tests/test_level3/test_empty.py::TestEmpty::test_empty` = `passed`
+- `B` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_html5` = `passed`
+- `B` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_lxml` = `passed`
+- `B` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_python` = `passed`
+- `B` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_html5` = `passed`
+- `B` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_lxml` = `passed`
+- `B` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_python` = `passed`
+- `B` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_any_first_of_type` = `passed`
+- `B` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_first_of_type_at_middle` = `passed`
+- `B` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_first_of_type_at_start` = `passed`
+- `B` attempt 0: `tests/test_level3/test_last_child.py::TestLastChild::test_last_child` = `passed`
+- `B` attempt 0: `tests/test_level3/test_last_child.py::TestLastChild::test_last_child_case` = `passed`
+- `B` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_any_last_of_type` = `passed`
+- `B` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_last_of_type_at_end` = `passed`
+- `B` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_last_of_type_at_middle` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_escapes` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_xhtml` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_xml` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_invalid_namespace_attribute` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_case` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_inherit` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_no_default` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_with_default` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_with_universal_tag` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_no_namespace` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_undefined_namespace` = `passed`
+- `B` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_universal_namespace` = `passed`
+- `B` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_empty` = `passed`
+- `B` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_leading_comma` = `passed`
+- `B` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_multi_comma` = `passed`
+- `B` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_trailing_comma` = `passed`
+- `B` attempt 0: `tests/test_level3/test_not.py::TestNot::test_none_inputs` = `passed`
+- `B` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not` = `passed`
+- `B` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not_and_type` = `passed`
+- `B` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not_case` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_an_plus_b_boundaries` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_complex` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_even` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_no_parent` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_odd` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_with_bad_parameters` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_last_child.py::TestNthLastChild::test_nth_last_child` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_last_child.py::TestNthLastChild::test_nth_last_child_complex` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_last_of_type.py::TestNthLastOfType::test_nth_last_of_type` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_last_of_type.py::TestNthLastOfType::test_nth_last_of_type_complex` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_of_type.py::TestNthOfType::test_nth_of_type` = `passed`
+- `B` attempt 0: `tests/test_level3/test_nth_of_type.py::TestNthOfType::test_nth_of_type_complex` = `passed`
+- `B` attempt 0: `tests/test_level3/test_only_child.py::TestOnlyChild::test_only_child` = `passed`
+- `B` attempt 0: `tests/test_level3/test_only_of_type.py::TestOnlyOfType::test_only_of_type` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_iframe` = `skipped`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_iframe` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_cdata` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_double_tag` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_text` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_complex` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_doctype` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_iframe` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_preprocess` = `passed`
+- `B` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_whitespace` = `passed`
+- `B` attempt 0: `tests/test_level3/test_subsequent_sibling.py::TestSubsequentSibling::test_subsequent_sibling` = `passed`
+- `B` attempt 0: `tests/test_level3/test_target.py::TestTarget::test_not_target` = `passed`
+- `B` attempt 0: `tests/test_level3/test_target.py::TestTarget::test_target` = `passed`
+- `B` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink` = `passed`
+- `B` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink_xhtml` = `passed`
+- `B` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink_xml` = `passed`
+- `B` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_not_anylink` = `passed`
+- `B` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_case_insensitive_flag_spacing` = `passed`
+- `B` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive` = `passed`
+- `B` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive_xhtml` = `passed`
+- `B` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive_xml` = `passed`
+- `B` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_needs_value` = `passed`
+- `B` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_type_case_sensitive` = `passed`
+- `B` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current` = `passed`
+- `B` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current_func` = `passed`
+- `B` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current_func_nested` = `passed`
+- `B` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_not_current` = `passed`
+- `B` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_default` = `passed`
+- `B` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_default_cached` = `passed`
+- `B` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_iframe` = `passed`
+- `B` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_nested_form` = `passed`
+- `B` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_nested_form_fail` = `passed`
+- `B` attempt 0: `tests/test_level4/test_defined.py::TestDefined::test_defined_html` = `passed`
+- `B` attempt 0: `tests/test_level4/test_defined.py::TestDefined::test_defined_xml` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_auto_root` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_bidi_detect` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_conflict` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_ltr` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_input` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_input_root` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_root` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_rtl` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_xml` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_iframe` = `passed`
+- `B` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_xml_in_html` = `passed`
+- `B` attempt 0: `tests/test_level4/test_focus_visible.py::TestFocusVisible::test_focus_visible` = `passed`
+- `B` attempt 0: `tests/test_level4/test_focus_visible.py::TestFocusVisible::test_not_focus_visible` = `passed`
+- `B` attempt 0: `tests/test_level4/test_focus_within.py::TestFocusWithin::test_focus_within` = `passed`
+- `B` attempt 0: `tests/test_level4/test_focus_within.py::TestFocusWithin::test_not_focus_within` = `passed`
+- `B` attempt 0: `tests/test_level4/test_future.py::TestFuture::test_future` = `passed`
+- `B` attempt 0: `tests/test_level4/test_future.py::TestFuture::test_not_future` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_case` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_child` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_descendant` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_empty` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_mixed` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_nested_pseudo` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_next_sibling` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_no_match` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_subsequent_sibling` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_has_double_combinator` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_has_trailing_combinator` = `passed`
+- `B` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_incomplete_has` = `passed`
+- `B` attempt 0: `tests/test_level4/test_host.py::TestHost::test_host` = `passed`
+- `B` attempt 0: `tests/test_level4/test_host.py::TestHost::test_host_func` = `passed`
+- `B` attempt 0: `tests/test_level4/test_host_context.py::TestHostContext::test_host_context` = `passed`
+- `B` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_date` = `passed`
+- `B` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_date_time` = `passed`
+- `B` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_month` = `passed`
+- `B` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_number` = `passed`
+- `B` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_range` = `passed`
+- `B` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_time` = `passed`
+- `B` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_week` = `passed`
+- `B` attempt 0: `tests/test_level4/test_indeterminate.py::TestIndeterminate::test_iframe` = `passed`
+- `B` attempt 0: `tests/test_level4/test_indeterminate.py::TestIndeterminate::test_indeterminate` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_class_start_combinator` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_open` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_orphan_close` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_empty` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_leading_comma` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_multi_comma` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_trailing_comma` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_with_other_pseudo` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_multiple_is` = `passed`
+- `B` attempt 0: `tests/test_level4/test_is.py::TestIs::test_nested_is` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_avoid_implicit_language` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_explicit_wildcard` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_lang` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_lang_missing_range` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_empty_string` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_header` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_xhtml` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_xhtml_without_html_style_lang` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_list` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_quoted` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_quoted_with_escaped_newline` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_und` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_only_wildcard` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_undetermined_language` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_at_start_escaped` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_at_start_quoted` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_start_collapse` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_start_no_match` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_xml_style_language` = `passed`
+- `B` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_xml_style_language_in_html5` = `passed`
+- `B` attempt 0: `tests/test_level4/test_local_link.py::TestLocalLink::test_local_link` = `passed`
+- `B` attempt 0: `tests/test_level4/test_local_link.py::TestLocalLink::test_not_local_link` = `passed`
+- `B` attempt 0: `tests/test_level4/test_matches.py::TestMatches::test_matches` = `passed`
+- `B` attempt 0: `tests/test_level4/test_matches.py::TestMatches::test_nested_matches` = `passed`
+- `B` attempt 0: `tests/test_level4/test_muted.py::TestPaused::test_muted` = `passed`
+- `B` attempt 0: `tests/test_level4/test_muted.py::TestPaused::test_not_muted` = `passed`
+- `B` attempt 0: `tests/test_level4/test_not.py::TestNot::test_multi_nested_not` = `passed`
+- `B` attempt 0: `tests/test_level4/test_nth_child.py::TestNthChild::test_nth_child_of_s_complex` = `passed`
+- `B` attempt 0: `tests/test_level4/test_nth_child.py::TestNthChild::test_nth_child_of_s_simple` = `passed`
+- `B` attempt 0: `tests/test_level4/test_nth_last_child.py::TestNthLastChild::test_nth_child_of_s_complex` = `passed`
+- `B` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_not_open` = `passed`
+- `B` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_open` = `passed`
+- `B` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_targted_open` = `passed`
+- `B` attempt 0: `tests/test_level4/test_optional.py::TestOptional::test_optional` = `passed`
+- `B` attempt 0: `tests/test_level4/test_optional.py::TestOptional::test_specific_optional` = `passed`
+- `B` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_date` = `passed`
+- `B` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_date_time` = `passed`
+- `B` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_month` = `passed`
+- `B` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_number` = `passed`
+- `B` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_range` = `passed`
+- `B` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_time` = `passed`
+- `B` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_week` = `passed`
+- `B` attempt 0: `tests/test_level4/test_past.py::TestPast::test_not_past` = `passed`
+- `B` attempt 0: `tests/test_level4/test_past.py::TestPast::test_past` = `passed`
+- `B` attempt 0: `tests/test_level4/test_paused.py::TestPaused::test_not_paused` = `passed`
+- `B` attempt 0: `tests/test_level4/test_paused.py::TestPaused::test_paused` = `passed`
+- `B` attempt 0: `tests/test_level4/test_placeholder_shown.py::TestPlaceholderShown::test_placeholder_shown` = `passed`
+- `B` attempt 0: `tests/test_level4/test_playing.py::TestPlaying::test_not_playing` = `passed`
+- `B` attempt 0: `tests/test_level4/test_playing.py::TestPlaying::test_playing` = `passed`
+- `B` attempt 0: `tests/test_level4/test_read_only.py::TestReadOnly::test_read_only` = `passed`
+- `B` attempt 0: `tests/test_level4/test_read_write.py::TestReadWrite::test_read_write` = `passed`
+- `B` attempt 0: `tests/test_level4/test_required.py::TestRequired::test_required` = `passed`
+- `B` attempt 0: `tests/test_level4/test_required.py::TestRequired::test_specific_required` = `passed`
+- `B` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_cannot_select_target` = `passed`
+- `B` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_is_root` = `passed`
+- `B` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_is_select_target` = `passed`
+- `B` attempt 0: `tests/test_level4/test_target_within.py::TestTargetWithin::test_not_target_within` = `passed`
+- `B` attempt 0: `tests/test_level4/test_target_within.py::TestTargetWithin::test_target_within` = `passed`
+- `B` attempt 0: `tests/test_level4/test_user_invalid.py::TestInvalid::test_user_invalid` = `passed`
+- `B` attempt 0: `tests/test_level4/test_where.py::TestWhere::test_nested_where` = `passed`
+- `B` attempt 0: `tests/test_level4/test_where.py::TestWhere::test_where` = `passed`
+- `B` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_cannot_select_target` = `passed`
+- `B` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_is_root` = `passed`
+- `B` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_is_select_target` = `passed`
+- `B` attempt 0: `tests/test_performance.py::TestPerformance::test_performance_caase` = `passed`
+- `B` attempt 0: `tests/test_versions.py::TestVersion::test_asserts` = `passed`
+- `B` attempt 0: `tests/test_versions.py::TestVersion::test_version_comparison` = `passed`
+- `B` attempt 0: `tests/test_versions.py::TestVersion::test_version_output` = `passed`
+- `B` attempt 0: `tests/test_versions.py::TestVersion::test_version_parsing` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_custom_and_normal_selectors` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_custom_selectors` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_group_selectors` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_selectors` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_key` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_value` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_value_dict` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_read_only` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_object` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_hashable_key` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_hashable_value` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_key` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_hashable_key` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_hashable_value` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_key` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_filter` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_match` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_select` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_cache` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_complex_parent` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_parent` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_self` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_must_be_parent` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_copy_pickle` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_ctrl` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_hyphen` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_null` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_numbers` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_special` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_wide_unicode` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_list` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_tag` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_tag_order` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_ignore` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_immutable_dict_size` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_iselect` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_iselect_order` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_match` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_recompile` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_select` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_limit` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_one` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_one_none` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_order` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_simple_syntax_error` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_has_text_and_position` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_on_third_line` = `passed`
+- `H` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_with_multiple_lines` = `passed`
+- `H` attempt 0: `tests/test_bs4_cases.py::SelectorNthOfTypeBugTest::test_parent_nth_of_type` = `passed`
+- `H` attempt 0: `tests/test_bs4_cases.py::SelectorNthOfTypeBugTest::test_parent_nth_of_type_preconditions` = `passed`
+- `H` attempt 0: `tests/test_bs4_cases.py::test_namespace_xml` = `passed`
+- `H` attempt 0: `tests/test_bs4_cases.py::test_namespace_xml_with_namespace` = `passed`
+- `H` attempt 0: `tests/test_bs4_cases.py::test_simple_xml` = `passed`
+- `H` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_double_quotes` = `passed`
+- `H` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_no_quotes` = `passed`
+- `H` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_quotes` = `passed`
+- `H` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_bad_attribute` = `passed`
+- `H` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_bad_attribute_unclused` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_bad_custom` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_bad_custom_syntax` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_collision` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency_out_of_order` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency_recursion` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_escapes` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_select` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_selectors` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_selectors_exotic` = `passed`
+- `H` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_pseudo_class_collision` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_bad` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_html5` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_py_html` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_xhtml` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_xml` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_escapes` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_iframe` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_iframe_xml` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_list` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple_not_match` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple_not_no_match` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_escaped_newline` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_escaped_newline_with_carriage_return` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_space` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_without_space` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_warn` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_with_descendants` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_html5` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_py_html` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_xml` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_descendants` = `passed`
+- `H` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_with_broken_text` = `passed`
+- `H` attempt 0: `tests/test_level1/test_active.py::TestActive::test_active` = `passed`
+- `H` attempt 0: `tests/test_level1/test_at_rule.py::TestAtRule::test_at_rule` = `passed`
+- `H` attempt 0: `tests/test_level1/test_class.py::TestClass::test_class` = `passed`
+- `H` attempt 0: `tests/test_level1/test_class.py::TestClass::test_class_xhtml` = `passed`
+- `H` attempt 0: `tests/test_level1/test_class.py::TestClass::test_malformed_class` = `passed`
+- `H` attempt 0: `tests/test_level1/test_class.py::TestClass::test_malformed_pseudo_class` = `passed`
+- `H` attempt 0: `tests/test_level1/test_class.py::TestClass::test_multiple_classes` = `passed`
+- `H` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class` = `passed`
+- `H` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class_escaped_eof` = `passed`
+- `H` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class_escaped_null` = `passed`
+- `H` attempt 0: `tests/test_level1/test_comments.py::TestComments::test_comments` = `passed`
+- `H` attempt 0: `tests/test_level1/test_comments.py::TestComments::test_comments_in_pseudo_classes` = `passed`
+- `H` attempt 0: `tests/test_level1/test_descendant.py::TestDescendants::test_descendants` = `passed`
+- `H` attempt 0: `tests/test_level1/test_escapes.py::TestEscapes::test_escapes` = `passed`
+- `H` attempt 0: `tests/test_level1/test_id.py::TestId::test_id` = `passed`
+- `H` attempt 0: `tests/test_level1/test_id.py::TestId::test_malformed_id` = `passed`
+- `H` attempt 0: `tests/test_level1/test_id.py::TestId::test_tag_and_id` = `passed`
+- `H` attempt 0: `tests/test_level1/test_link.py::TestLink::test_link` = `passed`
+- `H` attempt 0: `tests/test_level1/test_link.py::TestLink::test_tag_and_link` = `passed`
+- `H` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_double_comma` = `passed`
+- `H` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_end_comma` = `passed`
+- `H` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_start_comma` = `passed`
+- `H` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_multiple_tags` = `passed`
+- `H` attempt 0: `tests/test_level1/test_pseudo_class.py::TestPseudoClass::test_pseudo_class_not_implemented` = `passed`
+- `H` attempt 0: `tests/test_level1/test_pseudo_class.py::TestPseudoClass::test_unrecognized_pseudo` = `passed`
+- `H` attempt 0: `tests/test_level1/test_pseudo_element.py::TestPseudoElement::test_pseudo_element` = `passed`
+- `H` attempt 0: `tests/test_level1/test_type.py::TestType::test_basic_type` = `passed`
+- `H` attempt 0: `tests/test_level1/test_type.py::TestType::test_invalid_syntax` = `passed`
+- `H` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_html` = `passed`
+- `H` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_xhtml` = `passed`
+- `H` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_xml` = `passed`
+- `H` attempt 0: `tests/test_level1/test_visited.py::TestVisited::test_visited` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_bad` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_empty` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_escaped_spaces` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_spaces` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_end` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_middle` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_start` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_case_insensitive_attribute` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_escaped_null` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_literal_null` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_no_quotes` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_quotes_and_spaces` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_with_double_quotes` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_with_quotes` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_escaped_newline` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_start_dash` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_html` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_xhtml` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_xml` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_with_spaces` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_invalid_tag` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_malformed` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_multi_attribute` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_nested_sequences` = `passed`
+- `H` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_none_inputs` = `passed`
+- `H` attempt 0: `tests/test_level2/test_child.py::TestChild::test_direct_child` = `passed`
+- `H` attempt 0: `tests/test_level2/test_child.py::TestChild::test_direct_child_no_spaces` = `passed`
+- `H` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_combinator` = `passed`
+- `H` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_double_combinator` = `passed`
+- `H` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_trailing_combinator` = `passed`
+- `H` attempt 0: `tests/test_level2/test_first_child.py::TestFirstChild::test_first_child` = `passed`
+- `H` attempt 0: `tests/test_level2/test_focus.py::TestFocus::test_focus` = `passed`
+- `H` attempt 0: `tests/test_level2/test_focus.py::TestFocus::test_not_focus` = `passed`
+- `H` attempt 0: `tests/test_level2/test_hover.py::TestHover::test_hover` = `passed`
+- `H` attempt 0: `tests/test_level2/test_lang.py::TestLang::test_iframe` = `passed`
+- `H` attempt 0: `tests/test_level2/test_lang.py::TestLang::test_lang` = `passed`
+- `H` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_complex_direct_siblings` = `passed`
+- `H` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_direct_sibling` = `passed`
+- `H` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_direct_sibling_no_spaces` = `passed`
+- `H` attempt 0: `tests/test_level2/test_universal_type.py::TestUniversal::test_universal_type` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_begins` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_begins_cannot_have_empty` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_empty` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains_with_newlines` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_dash_list_with_newlines` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_end` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_end_cannot_have_empty` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_ends_with_newlines` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_space_list_with_newlines` = `passed`
+- `H` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_starts_with_newlines` = `passed`
+- `H` attempt 0: `tests/test_level3/test_checked.py::TestChecked::test_checked` = `passed`
+- `H` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_html5` = `passed`
+- `H` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_lxml` = `passed`
+- `H` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_python` = `passed`
+- `H` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_html5` = `passed`
+- `H` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_lxml` = `passed`
+- `H` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_python` = `passed`
+- `H` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_optgroup` = `passed`
+- `H` attempt 0: `tests/test_level3/test_empty.py::TestEmpty::test_empty` = `passed`
+- `H` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_html5` = `passed`
+- `H` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_lxml` = `passed`
+- `H` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_python` = `passed`
+- `H` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_html5` = `passed`
+- `H` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_lxml` = `passed`
+- `H` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_python` = `passed`
+- `H` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_any_first_of_type` = `passed`
+- `H` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_first_of_type_at_middle` = `passed`
+- `H` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_first_of_type_at_start` = `passed`
+- `H` attempt 0: `tests/test_level3/test_last_child.py::TestLastChild::test_last_child` = `passed`
+- `H` attempt 0: `tests/test_level3/test_last_child.py::TestLastChild::test_last_child_case` = `passed`
+- `H` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_any_last_of_type` = `passed`
+- `H` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_last_of_type_at_end` = `passed`
+- `H` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_last_of_type_at_middle` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_escapes` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_xhtml` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_xml` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_invalid_namespace_attribute` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_case` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_inherit` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_no_default` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_with_default` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_with_universal_tag` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_no_namespace` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_undefined_namespace` = `passed`
+- `H` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_universal_namespace` = `passed`
+- `H` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_empty` = `passed`
+- `H` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_leading_comma` = `passed`
+- `H` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_multi_comma` = `passed`
+- `H` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_trailing_comma` = `passed`
+- `H` attempt 0: `tests/test_level3/test_not.py::TestNot::test_none_inputs` = `passed`
+- `H` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not` = `passed`
+- `H` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not_and_type` = `passed`
+- `H` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not_case` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_an_plus_b_boundaries` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_complex` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_complex_no_cache` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_even` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_no_parent` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_odd` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_with_bad_parameters` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_last_child.py::TestNthLastChild::test_nth_last_child` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_last_child.py::TestNthLastChild::test_nth_last_child_complex` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_last_of_type.py::TestNthLastOfType::test_nth_last_of_type` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_last_of_type.py::TestNthLastOfType::test_nth_last_of_type_complex` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_of_type.py::TestNthOfType::test_nth_of_type` = `passed`
+- `H` attempt 0: `tests/test_level3/test_nth_of_type.py::TestNthOfType::test_nth_of_type_complex` = `passed`
+- `H` attempt 0: `tests/test_level3/test_only_child.py::TestOnlyChild::test_only_child` = `passed`
+- `H` attempt 0: `tests/test_level3/test_only_of_type.py::TestOnlyOfType::test_only_of_type` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_iframe` = `skipped`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_iframe` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_cdata` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_double_tag` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_text` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_complex` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_doctype` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_iframe` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_preprocess` = `passed`
+- `H` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_whitespace` = `passed`
+- `H` attempt 0: `tests/test_level3/test_subsequent_sibling.py::TestSubsequentSibling::test_subsequent_sibling` = `passed`
+- `H` attempt 0: `tests/test_level3/test_target.py::TestTarget::test_not_target` = `passed`
+- `H` attempt 0: `tests/test_level3/test_target.py::TestTarget::test_target` = `passed`
+- `H` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink` = `passed`
+- `H` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink_xhtml` = `passed`
+- `H` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink_xml` = `passed`
+- `H` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_not_anylink` = `passed`
+- `H` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_case_insensitive_flag_spacing` = `passed`
+- `H` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive` = `passed`
+- `H` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive_xhtml` = `passed`
+- `H` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive_xml` = `passed`
+- `H` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_needs_value` = `passed`
+- `H` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_type_case_sensitive` = `passed`
+- `H` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current` = `passed`
+- `H` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current_func` = `passed`
+- `H` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current_func_nested` = `passed`
+- `H` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_not_current` = `passed`
+- `H` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_default` = `passed`
+- `H` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_default_cached` = `passed`
+- `H` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_iframe` = `passed`
+- `H` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_nested_form` = `passed`
+- `H` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_nested_form_fail` = `passed`
+- `H` attempt 0: `tests/test_level4/test_defined.py::TestDefined::test_defined_html` = `passed`
+- `H` attempt 0: `tests/test_level4/test_defined.py::TestDefined::test_defined_xml` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_auto_root` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_bidi_detect` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_conflict` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_ltr` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_input` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_input_root` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_root` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_rtl` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_xml` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_iframe` = `passed`
+- `H` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_xml_in_html` = `passed`
+- `H` attempt 0: `tests/test_level4/test_focus_visible.py::TestFocusVisible::test_focus_visible` = `passed`
+- `H` attempt 0: `tests/test_level4/test_focus_visible.py::TestFocusVisible::test_not_focus_visible` = `passed`
+- `H` attempt 0: `tests/test_level4/test_focus_within.py::TestFocusWithin::test_focus_within` = `passed`
+- `H` attempt 0: `tests/test_level4/test_focus_within.py::TestFocusWithin::test_not_focus_within` = `passed`
+- `H` attempt 0: `tests/test_level4/test_future.py::TestFuture::test_future` = `passed`
+- `H` attempt 0: `tests/test_level4/test_future.py::TestFuture::test_not_future` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_case` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_child` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_descendant` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_empty` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_mixed` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_nested_pseudo` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_next_sibling` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_no_match` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_subsequent_sibling` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_has_double_combinator` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_has_trailing_combinator` = `passed`
+- `H` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_incomplete_has` = `passed`
+- `H` attempt 0: `tests/test_level4/test_host.py::TestHost::test_host` = `passed`
+- `H` attempt 0: `tests/test_level4/test_host.py::TestHost::test_host_func` = `passed`
+- `H` attempt 0: `tests/test_level4/test_host_context.py::TestHostContext::test_host_context` = `passed`
+- `H` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_date` = `passed`
+- `H` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_date_time` = `passed`
+- `H` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_month` = `passed`
+- `H` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_number` = `passed`
+- `H` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_range` = `passed`
+- `H` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_time` = `passed`
+- `H` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_week` = `passed`
+- `H` attempt 0: `tests/test_level4/test_indeterminate.py::TestIndeterminate::test_iframe` = `passed`
+- `H` attempt 0: `tests/test_level4/test_indeterminate.py::TestIndeterminate::test_indeterminate` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_class_start_combinator` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_open` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_orphan_close` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_empty` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_leading_comma` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_multi_comma` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_trailing_comma` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_with_other_pseudo` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_multiple_is` = `passed`
+- `H` attempt 0: `tests/test_level4/test_is.py::TestIs::test_nested_is` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_avoid_implicit_language` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_explicit_wildcard` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_lang` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_lang_missing_range` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_empty_string` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_header` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_xhtml` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_xhtml_without_html_style_lang` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_list` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_quoted` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_quoted_with_escaped_newline` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_und` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_only_wildcard` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_undetermined_language` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_at_start_escaped` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_at_start_quoted` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_start_collapse` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_start_no_match` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_xml_style_language` = `passed`
+- `H` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_xml_style_language_in_html5` = `passed`
+- `H` attempt 0: `tests/test_level4/test_local_link.py::TestLocalLink::test_local_link` = `passed`
+- `H` attempt 0: `tests/test_level4/test_local_link.py::TestLocalLink::test_not_local_link` = `passed`
+- `H` attempt 0: `tests/test_level4/test_matches.py::TestMatches::test_matches` = `passed`
+- `H` attempt 0: `tests/test_level4/test_matches.py::TestMatches::test_nested_matches` = `passed`
+- `H` attempt 0: `tests/test_level4/test_muted.py::TestPaused::test_muted` = `passed`
+- `H` attempt 0: `tests/test_level4/test_muted.py::TestPaused::test_not_muted` = `passed`
+- `H` attempt 0: `tests/test_level4/test_not.py::TestNot::test_multi_nested_not` = `passed`
+- `H` attempt 0: `tests/test_level4/test_nth_child.py::TestNthChild::test_nth_child_of_s_complex` = `passed`
+- `H` attempt 0: `tests/test_level4/test_nth_child.py::TestNthChild::test_nth_child_of_s_simple` = `passed`
+- `H` attempt 0: `tests/test_level4/test_nth_last_child.py::TestNthLastChild::test_nth_child_of_s_complex` = `passed`
+- `H` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_not_open` = `passed`
+- `H` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_open` = `passed`
+- `H` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_targted_open` = `passed`
+- `H` attempt 0: `tests/test_level4/test_optional.py::TestOptional::test_optional` = `passed`
+- `H` attempt 0: `tests/test_level4/test_optional.py::TestOptional::test_specific_optional` = `passed`
+- `H` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_date` = `passed`
+- `H` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_date_time` = `passed`
+- `H` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_month` = `passed`
+- `H` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_number` = `passed`
+- `H` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_range` = `passed`
+- `H` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_time` = `passed`
+- `H` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_week` = `passed`
+- `H` attempt 0: `tests/test_level4/test_past.py::TestPast::test_not_past` = `passed`
+- `H` attempt 0: `tests/test_level4/test_past.py::TestPast::test_past` = `passed`
+- `H` attempt 0: `tests/test_level4/test_paused.py::TestPaused::test_not_paused` = `passed`
+- `H` attempt 0: `tests/test_level4/test_paused.py::TestPaused::test_paused` = `passed`
+- `H` attempt 0: `tests/test_level4/test_placeholder_shown.py::TestPlaceholderShown::test_placeholder_shown` = `passed`
+- `H` attempt 0: `tests/test_level4/test_playing.py::TestPlaying::test_not_playing` = `passed`
+- `H` attempt 0: `tests/test_level4/test_playing.py::TestPlaying::test_playing` = `passed`
+- `H` attempt 0: `tests/test_level4/test_read_only.py::TestReadOnly::test_read_only` = `passed`
+- `H` attempt 0: `tests/test_level4/test_read_write.py::TestReadWrite::test_read_write` = `passed`
+- `H` attempt 0: `tests/test_level4/test_required.py::TestRequired::test_required` = `passed`
+- `H` attempt 0: `tests/test_level4/test_required.py::TestRequired::test_specific_required` = `passed`
+- `H` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_cannot_select_target` = `passed`
+- `H` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_is_root` = `passed`
+- `H` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_is_select_target` = `passed`
+- `H` attempt 0: `tests/test_level4/test_target_within.py::TestTargetWithin::test_not_target_within` = `passed`
+- `H` attempt 0: `tests/test_level4/test_target_within.py::TestTargetWithin::test_target_within` = `passed`
+- `H` attempt 0: `tests/test_level4/test_user_invalid.py::TestInvalid::test_user_invalid` = `passed`
+- `H` attempt 0: `tests/test_level4/test_where.py::TestWhere::test_nested_where` = `passed`
+- `H` attempt 0: `tests/test_level4/test_where.py::TestWhere::test_where` = `passed`
+- `H` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_cannot_select_target` = `passed`
+- `H` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_is_root` = `passed`
+- `H` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_is_select_target` = `passed`
+- `H` attempt 0: `tests/test_performance.py::TestPerformance::test_performance_caase` = `passed`
+- `H` attempt 0: `tests/test_versions.py::TestVersion::test_asserts` = `passed`
+- `H` attempt 0: `tests/test_versions.py::TestVersion::test_version_comparison` = `passed`
+- `H` attempt 0: `tests/test_versions.py::TestVersion::test_version_output` = `passed`
+- `H` attempt 0: `tests/test_versions.py::TestVersion::test_version_parsing` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_custom_and_normal_selectors` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_custom_selectors` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_group_selectors` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_excessive_selectors` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_key` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_value` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_hashable_value_dict` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_dict_read_only` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_immutable_object` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_hashable_key` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_hashable_value` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_custom_key` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_hashable_key` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_hashable_value` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_namespace_key` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_filter` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_match` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestInvalid::test_invalid_type_input_select` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_cache` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_complex_parent` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_parent` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_match_self` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_closest_must_be_parent` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_copy_pickle` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_ctrl` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_hyphen` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_null` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_numbers` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_special` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_escape_wide_unicode` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_list` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_tag` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_filter_tag_order` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_ignore` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_immutable_dict_size` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_iselect` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_iselect_order` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_match` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_recompile` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_select` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_limit` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_one` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_one_none` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSoupSieve::test_select_order` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_simple_syntax_error` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_has_text_and_position` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_on_third_line` = `passed`
+- `X` attempt 0: `tests/test_api.py::TestSyntaxErrorReporting::test_syntax_error_with_multiple_lines` = `passed`
+- `X` attempt 0: `tests/test_bs4_cases.py::SelectorNthOfTypeBugTest::test_parent_nth_of_type` = `passed`
+- `X` attempt 0: `tests/test_bs4_cases.py::SelectorNthOfTypeBugTest::test_parent_nth_of_type_preconditions` = `passed`
+- `X` attempt 0: `tests/test_bs4_cases.py::test_namespace_xml` = `passed`
+- `X` attempt 0: `tests/test_bs4_cases.py::test_namespace_xml_with_namespace` = `passed`
+- `X` attempt 0: `tests/test_bs4_cases.py::test_simple_xml` = `passed`
+- `X` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_double_quotes` = `passed`
+- `X` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_no_quotes` = `passed`
+- `X` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_attribute_not_equal_quotes` = `passed`
+- `X` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_bad_attribute` = `passed`
+- `X` attempt 0: `tests/test_extra/test_attribute.py::TestAttribute::test_bad_attribute_unclused` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_bad_custom` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_bad_custom_syntax` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_collision` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency_out_of_order` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_dependency_recursion` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_escapes` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_select` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_selectors` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_custom_selectors_exotic` = `passed`
+- `X` attempt 0: `tests/test_extra/test_custom.py::TestCustomSelectors::test_pseudo_class_collision` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_bad` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_html5` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_py_html` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_xhtml` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_cdata_xml` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_escapes` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_iframe` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_iframe_xml` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_list` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple_not_match` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_multiple_not_no_match` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_escaped_newline` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_escaped_newline_with_carriage_return` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_with_space` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_quoted_without_space` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_warn` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains.py::TestSoupContains::test_contains_with_descendants` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_html5` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_py_html` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_cdata_xml` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_descendants` = `passed`
+- `X` attempt 0: `tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_with_broken_text` = `passed`
+- `X` attempt 0: `tests/test_level1/test_active.py::TestActive::test_active` = `passed`
+- `X` attempt 0: `tests/test_level1/test_at_rule.py::TestAtRule::test_at_rule` = `passed`
+- `X` attempt 0: `tests/test_level1/test_class.py::TestClass::test_class` = `passed`
+- `X` attempt 0: `tests/test_level1/test_class.py::TestClass::test_class_xhtml` = `passed`
+- `X` attempt 0: `tests/test_level1/test_class.py::TestClass::test_malformed_class` = `passed`
+- `X` attempt 0: `tests/test_level1/test_class.py::TestClass::test_malformed_pseudo_class` = `passed`
+- `X` attempt 0: `tests/test_level1/test_class.py::TestClass::test_multiple_classes` = `passed`
+- `X` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class` = `passed`
+- `X` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class_escaped_eof` = `passed`
+- `X` attempt 0: `tests/test_level1/test_class.py::TestClass::test_type_and_class_escaped_null` = `passed`
+- `X` attempt 0: `tests/test_level1/test_comments.py::TestComments::test_comments` = `passed`
+- `X` attempt 0: `tests/test_level1/test_comments.py::TestComments::test_comments_in_pseudo_classes` = `passed`
+- `X` attempt 0: `tests/test_level1/test_descendant.py::TestDescendants::test_descendants` = `passed`
+- `X` attempt 0: `tests/test_level1/test_escapes.py::TestEscapes::test_escapes` = `passed`
+- `X` attempt 0: `tests/test_level1/test_id.py::TestId::test_id` = `passed`
+- `X` attempt 0: `tests/test_level1/test_id.py::TestId::test_malformed_id` = `passed`
+- `X` attempt 0: `tests/test_level1/test_id.py::TestId::test_tag_and_id` = `passed`
+- `X` attempt 0: `tests/test_level1/test_link.py::TestLink::test_link` = `passed`
+- `X` attempt 0: `tests/test_level1/test_link.py::TestLink::test_tag_and_link` = `passed`
+- `X` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_double_comma` = `passed`
+- `X` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_end_comma` = `passed`
+- `X` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_invalid_start_comma` = `passed`
+- `X` attempt 0: `tests/test_level1/test_list.py::TestSelectorLists::test_multiple_tags` = `passed`
+- `X` attempt 0: `tests/test_level1/test_pseudo_class.py::TestPseudoClass::test_pseudo_class_not_implemented` = `passed`
+- `X` attempt 0: `tests/test_level1/test_pseudo_class.py::TestPseudoClass::test_unrecognized_pseudo` = `passed`
+- `X` attempt 0: `tests/test_level1/test_pseudo_element.py::TestPseudoElement::test_pseudo_element` = `passed`
+- `X` attempt 0: `tests/test_level1/test_type.py::TestType::test_basic_type` = `passed`
+- `X` attempt 0: `tests/test_level1/test_type.py::TestType::test_invalid_syntax` = `passed`
+- `X` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_html` = `passed`
+- `X` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_xhtml` = `passed`
+- `X` attempt 0: `tests/test_level1/test_type.py::TestType::test_type_xml` = `passed`
+- `X` attempt 0: `tests/test_level1/test_visited.py::TestVisited::test_visited` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_bad` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_empty` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_escaped_spaces` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_spaces` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_end` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_middle` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_contains_space_start` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_case_insensitive_attribute` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_escaped_null` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_literal_null` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_no_quotes` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_quotes_and_spaces` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_with_double_quotes` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_equal_with_quotes` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_escaped_newline` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_start_dash` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_html` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_xhtml` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_type_xml` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_attribute_with_spaces` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_invalid_tag` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_malformed` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_multi_attribute` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_nested_sequences` = `passed`
+- `X` attempt 0: `tests/test_level2/test_attribute.py::TestAttribute::test_none_inputs` = `passed`
+- `X` attempt 0: `tests/test_level2/test_child.py::TestChild::test_direct_child` = `passed`
+- `X` attempt 0: `tests/test_level2/test_child.py::TestChild::test_direct_child_no_spaces` = `passed`
+- `X` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_combinator` = `passed`
+- `X` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_double_combinator` = `passed`
+- `X` attempt 0: `tests/test_level2/test_child.py::TestChild::test_invalid_trailing_combinator` = `passed`
+- `X` attempt 0: `tests/test_level2/test_first_child.py::TestFirstChild::test_first_child` = `passed`
+- `X` attempt 0: `tests/test_level2/test_focus.py::TestFocus::test_focus` = `passed`
+- `X` attempt 0: `tests/test_level2/test_focus.py::TestFocus::test_not_focus` = `passed`
+- `X` attempt 0: `tests/test_level2/test_hover.py::TestHover::test_hover` = `passed`
+- `X` attempt 0: `tests/test_level2/test_lang.py::TestLang::test_iframe` = `passed`
+- `X` attempt 0: `tests/test_level2/test_lang.py::TestLang::test_lang` = `passed`
+- `X` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_complex_direct_siblings` = `passed`
+- `X` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_direct_sibling` = `passed`
+- `X` attempt 0: `tests/test_level2/test_next_sibling.py::TestNextSibling::test_direct_sibling_no_spaces` = `passed`
+- `X` attempt 0: `tests/test_level2/test_universal_type.py::TestUniversal::test_universal_type` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_begins` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_begins_cannot_have_empty` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains_cannot_have_empty` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_contains_with_newlines` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_dash_list_with_newlines` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_end` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_end_cannot_have_empty` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_ends_with_newlines` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_space_list_with_newlines` = `passed`
+- `X` attempt 0: `tests/test_level3/test_attribute.py::TestAttribute::test_attribute_starts_with_newlines` = `passed`
+- `X` attempt 0: `tests/test_level3/test_checked.py::TestChecked::test_checked` = `passed`
+- `X` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_html5` = `passed`
+- `X` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_lxml` = `passed`
+- `X` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_python` = `passed`
+- `X` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_html5` = `passed`
+- `X` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_lxml` = `passed`
+- `X` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_disabled_form_python` = `passed`
+- `X` attempt 0: `tests/test_level3/test_disabled.py::TestDisabled::test_disabled_with_nested_optgroup` = `passed`
+- `X` attempt 0: `tests/test_level3/test_empty.py::TestEmpty::test_empty` = `passed`
+- `X` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_html5` = `passed`
+- `X` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_lxml` = `passed`
+- `X` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_python` = `passed`
+- `X` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_html5` = `passed`
+- `X` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_lxml` = `passed`
+- `X` attempt 0: `tests/test_level3/test_enabled.py::TestEnabled::test_enable_with_nested_disabled_form_python` = `passed`
+- `X` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_any_first_of_type` = `passed`
+- `X` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_first_of_type_at_middle` = `passed`
+- `X` attempt 0: `tests/test_level3/test_first_of_type.py::TestFirstOfType::test_first_of_type_at_start` = `passed`
+- `X` attempt 0: `tests/test_level3/test_last_child.py::TestLastChild::test_last_child` = `passed`
+- `X` attempt 0: `tests/test_level3/test_last_child.py::TestLastChild::test_last_child_case` = `passed`
+- `X` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_any_last_of_type` = `passed`
+- `X` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_last_of_type_at_end` = `passed`
+- `X` attempt 0: `tests/test_level3/test_last_of_type.py::TestLastOfType::test_last_of_type_at_middle` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_escapes` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_xhtml` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_attribute_namespace_xml` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_invalid_namespace_attribute` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_case` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_inherit` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_no_default` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_with_default` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_namespace_with_universal_tag` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_no_namespace` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_undefined_namespace` = `passed`
+- `X` attempt 0: `tests/test_level3/test_namespace.py::TestNamespace::test_universal_namespace` = `passed`
+- `X` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_empty` = `passed`
+- `X` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_leading_comma` = `passed`
+- `X` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_multi_comma` = `passed`
+- `X` attempt 0: `tests/test_level3/test_not.py::TestNot::test_invalid_pseudo_trailing_comma` = `passed`
+- `X` attempt 0: `tests/test_level3/test_not.py::TestNot::test_none_inputs` = `passed`
+- `X` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not` = `passed`
+- `X` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not_and_type` = `passed`
+- `X` attempt 0: `tests/test_level3/test_not.py::TestNot::test_not_case` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_an_plus_b_boundaries` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_complex` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_even` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_no_parent` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_odd` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_child.py::TestNthChild::test_nth_child_with_bad_parameters` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_last_child.py::TestNthLastChild::test_nth_last_child` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_last_child.py::TestNthLastChild::test_nth_last_child_complex` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_last_of_type.py::TestNthLastOfType::test_nth_last_of_type` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_last_of_type.py::TestNthLastOfType::test_nth_last_of_type_complex` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_of_type.py::TestNthOfType::test_nth_of_type` = `passed`
+- `X` attempt 0: `tests/test_level3/test_nth_of_type.py::TestNthOfType::test_nth_of_type_complex` = `passed`
+- `X` attempt 0: `tests/test_level3/test_only_child.py::TestOnlyChild::test_only_child` = `passed`
+- `X` attempt 0: `tests/test_level3/test_only_of_type.py::TestOnlyOfType::test_only_of_type` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_iframe` = `skipped`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_iframe` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_cdata` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_double_tag` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_no_root_text` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_complex` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_doctype` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_iframe` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_preprocess` = `passed`
+- `X` attempt 0: `tests/test_level3/test_root.py::TestRoot::test_root_whitespace` = `passed`
+- `X` attempt 0: `tests/test_level3/test_subsequent_sibling.py::TestSubsequentSibling::test_subsequent_sibling` = `passed`
+- `X` attempt 0: `tests/test_level3/test_target.py::TestTarget::test_not_target` = `passed`
+- `X` attempt 0: `tests/test_level3/test_target.py::TestTarget::test_target` = `passed`
+- `X` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink` = `passed`
+- `X` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink_xhtml` = `passed`
+- `X` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_anylink_xml` = `passed`
+- `X` attempt 0: `tests/test_level4/test_any_link.py::TestAnyLink::test_not_anylink` = `passed`
+- `X` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_case_insensitive_flag_spacing` = `passed`
+- `X` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive` = `passed`
+- `X` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive_xhtml` = `passed`
+- `X` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_insensitive_xml` = `passed`
+- `X` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_forced_case_needs_value` = `passed`
+- `X` attempt 0: `tests/test_level4/test_attribute.py::TestAttribute::test_attribute_type_case_sensitive` = `passed`
+- `X` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current` = `passed`
+- `X` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current_func` = `passed`
+- `X` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_current_func_nested` = `passed`
+- `X` attempt 0: `tests/test_level4/test_current.py::TestCurrent::test_not_current` = `passed`
+- `X` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_default` = `passed`
+- `X` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_default_cached` = `passed`
+- `X` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_iframe` = `passed`
+- `X` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_nested_form` = `passed`
+- `X` attempt 0: `tests/test_level4/test_default.py::TestDefault::test_nested_form_fail` = `passed`
+- `X` attempt 0: `tests/test_level4/test_defined.py::TestDefined::test_defined_html` = `passed`
+- `X` attempt 0: `tests/test_level4/test_defined.py::TestDefined::test_defined_xml` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_auto_root` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_bidi_detect` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_conflict` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_ltr` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_input` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_input_root` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_on_root` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_rtl` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_dir_xml` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_iframe` = `passed`
+- `X` attempt 0: `tests/test_level4/test_dir.py::TestDir::test_xml_in_html` = `passed`
+- `X` attempt 0: `tests/test_level4/test_focus_visible.py::TestFocusVisible::test_focus_visible` = `passed`
+- `X` attempt 0: `tests/test_level4/test_focus_visible.py::TestFocusVisible::test_not_focus_visible` = `passed`
+- `X` attempt 0: `tests/test_level4/test_focus_within.py::TestFocusWithin::test_focus_within` = `passed`
+- `X` attempt 0: `tests/test_level4/test_focus_within.py::TestFocusWithin::test_not_focus_within` = `passed`
+- `X` attempt 0: `tests/test_level4/test_future.py::TestFuture::test_future` = `passed`
+- `X` attempt 0: `tests/test_level4/test_future.py::TestFuture::test_not_future` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_case` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_child` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_descendant` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_empty` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_mixed` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_nested_pseudo` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_next_sibling` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_no_match` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_has_subsequent_sibling` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_has_double_combinator` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_has_trailing_combinator` = `passed`
+- `X` attempt 0: `tests/test_level4/test_has.py::TestHas::test_invalid_incomplete_has` = `passed`
+- `X` attempt 0: `tests/test_level4/test_host.py::TestHost::test_host` = `passed`
+- `X` attempt 0: `tests/test_level4/test_host.py::TestHost::test_host_func` = `passed`
+- `X` attempt 0: `tests/test_level4/test_host_context.py::TestHostContext::test_host_context` = `passed`
+- `X` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_date` = `passed`
+- `X` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_date_time` = `passed`
+- `X` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_month` = `passed`
+- `X` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_number` = `passed`
+- `X` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_range` = `passed`
+- `X` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_time` = `passed`
+- `X` attempt 0: `tests/test_level4/test_in_range.py::TestInRange::test_in_range_week` = `passed`
+- `X` attempt 0: `tests/test_level4/test_indeterminate.py::TestIndeterminate::test_iframe` = `passed`
+- `X` attempt 0: `tests/test_level4/test_indeterminate.py::TestIndeterminate::test_indeterminate` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_class_start_combinator` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_open` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_invalid_pseudo_orphan_close` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_empty` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_leading_comma` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_multi_comma` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_trailing_comma` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_is_with_other_pseudo` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_multiple_is` = `passed`
+- `X` attempt 0: `tests/test_level4/test_is.py::TestIs::test_nested_is` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_avoid_implicit_language` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_explicit_wildcard` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_lang` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_lang_missing_range` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_empty_string` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_header` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_xhtml` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_in_xhtml_without_html_style_lang` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_list` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_quoted` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_quoted_with_escaped_newline` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_language_und` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_only_wildcard` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_undetermined_language` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_at_start_escaped` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_at_start_quoted` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_start_collapse` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_wildcard_start_no_match` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_xml_style_language` = `passed`
+- `X` attempt 0: `tests/test_level4/test_lang.py::TestLang::test_xml_style_language_in_html5` = `passed`
+- `X` attempt 0: `tests/test_level4/test_local_link.py::TestLocalLink::test_local_link` = `passed`
+- `X` attempt 0: `tests/test_level4/test_local_link.py::TestLocalLink::test_not_local_link` = `passed`
+- `X` attempt 0: `tests/test_level4/test_matches.py::TestMatches::test_matches` = `passed`
+- `X` attempt 0: `tests/test_level4/test_matches.py::TestMatches::test_nested_matches` = `passed`
+- `X` attempt 0: `tests/test_level4/test_muted.py::TestPaused::test_muted` = `passed`
+- `X` attempt 0: `tests/test_level4/test_muted.py::TestPaused::test_not_muted` = `passed`
+- `X` attempt 0: `tests/test_level4/test_not.py::TestNot::test_multi_nested_not` = `passed`
+- `X` attempt 0: `tests/test_level4/test_nth_child.py::TestNthChild::test_nth_child_of_s_complex` = `passed`
+- `X` attempt 0: `tests/test_level4/test_nth_child.py::TestNthChild::test_nth_child_of_s_simple` = `passed`
+- `X` attempt 0: `tests/test_level4/test_nth_last_child.py::TestNthLastChild::test_nth_child_of_s_complex` = `passed`
+- `X` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_not_open` = `passed`
+- `X` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_open` = `passed`
+- `X` attempt 0: `tests/test_level4/test_open.py::TestOpen::test_targted_open` = `passed`
+- `X` attempt 0: `tests/test_level4/test_optional.py::TestOptional::test_optional` = `passed`
+- `X` attempt 0: `tests/test_level4/test_optional.py::TestOptional::test_specific_optional` = `passed`
+- `X` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_date` = `passed`
+- `X` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_date_time` = `passed`
+- `X` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_month` = `passed`
+- `X` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_number` = `passed`
+- `X` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_range` = `passed`
+- `X` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_time` = `passed`
+- `X` attempt 0: `tests/test_level4/test_out_of_range.py::TestOutOfRange::test_out_of_range_week` = `passed`
+- `X` attempt 0: `tests/test_level4/test_past.py::TestPast::test_not_past` = `passed`
+- `X` attempt 0: `tests/test_level4/test_past.py::TestPast::test_past` = `passed`
+- `X` attempt 0: `tests/test_level4/test_paused.py::TestPaused::test_not_paused` = `passed`
+- `X` attempt 0: `tests/test_level4/test_paused.py::TestPaused::test_paused` = `passed`
+- `X` attempt 0: `tests/test_level4/test_placeholder_shown.py::TestPlaceholderShown::test_placeholder_shown` = `passed`
+- `X` attempt 0: `tests/test_level4/test_playing.py::TestPlaying::test_not_playing` = `passed`
+- `X` attempt 0: `tests/test_level4/test_playing.py::TestPlaying::test_playing` = `passed`
+- `X` attempt 0: `tests/test_level4/test_read_only.py::TestReadOnly::test_read_only` = `passed`
+- `X` attempt 0: `tests/test_level4/test_read_write.py::TestReadWrite::test_read_write` = `passed`
+- `X` attempt 0: `tests/test_level4/test_required.py::TestRequired::test_required` = `passed`
+- `X` attempt 0: `tests/test_level4/test_required.py::TestRequired::test_specific_required` = `passed`
+- `X` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_cannot_select_target` = `passed`
+- `X` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_is_root` = `passed`
+- `X` attempt 0: `tests/test_level4/test_scope.py::TestScope::test_scope_is_select_target` = `passed`
+- `X` attempt 0: `tests/test_level4/test_target_within.py::TestTargetWithin::test_not_target_within` = `passed`
+- `X` attempt 0: `tests/test_level4/test_target_within.py::TestTargetWithin::test_target_within` = `passed`
+- `X` attempt 0: `tests/test_level4/test_user_invalid.py::TestInvalid::test_user_invalid` = `passed`
+- `X` attempt 0: `tests/test_level4/test_where.py::TestWhere::test_nested_where` = `passed`
+- `X` attempt 0: `tests/test_level4/test_where.py::TestWhere::test_where` = `passed`
+- `X` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_cannot_select_target` = `passed`
+- `X` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_is_root` = `passed`
+- `X` attempt 0: `tests/test_nesting_1/test_amp.py::TestAmp::test_amp_is_select_target` = `passed`
+- `X` attempt 0: `tests/test_performance.py::TestPerformance::test_performance_caase` = `passed`
+- `X` attempt 0: `tests/test_versions.py::TestVersion::test_asserts` = `passed`
+- `X` attempt 0: `tests/test_versions.py::TestVersion::test_version_comparison` = `passed`
+- `X` attempt 0: `tests/test_versions.py::TestVersion::test_version_output` = `passed`
+- `X` attempt 0: `tests/test_versions.py::TestVersion::test_version_parsing` = `passed`
+
+## Limitations
+
+Evidence is process-reported by the project's pytest run; valid only for trusted authors.
+
+Only selected tests and any recorded harness cases were evaluated. Untested behavior remains unknown.

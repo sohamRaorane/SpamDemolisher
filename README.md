@@ -1,8 +1,8 @@
 # SpecOracle
 
-**A CI gate that checks AI-written pull requests against the ticket, not against the PR's own tests.**
-
-SpecOracle ignores the tests an AI agent wrote, generates independent tests from the ticket alone, runs them against the PR, and fault-injects the changed code to see whether the PR's own tests would even notice a bug. The verdict comes from executed code, not from an LLM's opinion.
+SpecOracle checks trusted Python pull requests in Docker. Use `pr` for
+base and head test comparisons and reviewer-written rules. The separate
+`check` command evaluates structured requirements and test quality.
 
 ## Check a trusted Python pull request locally
 
@@ -39,7 +39,40 @@ Evidence is process-reported by the project's pytest run; valid only for trusted
 Passing tests cannot rule out untested bugs. For a local visual summary, follow
 the [React and Vite viewer instructions](ui/README.md) and open `report.md`.
 
+### Check an explicit reviewer rule
+
+Add `--harness /review/harness.py --expectations /review/expectations.json`
+to the command above. Keep both files outside the target repository. See
+the [sibling selector harness](validation/recovery/inputs/ss304/harness.py)
+and [matching rule](validation/recovery/inputs/ss304/expectations.json).
+
+Use schema version 1. Set `harness_digest` to `sha256:` followed by the
+lowercase SHA-256 of the exact harness bytes. Supply one entry per case with
+its `case_id`, exact JSON `input` and either `result` or `exception_type`.
+The file limit is 64 KiB. Review the rule before running either revision.
+
+The harness runs twice on each side. A base that meets the rule and a head
+that repeatedly breaks it gives FAIL. The Diagnostics section shows the
+expected value and both observations. A repaired rule leaves other warnings
+intact. A rule already broken on both sides gives at least WARN. Without
+rules a stable difference triggers a warning. Missing or inconsistent
+evidence cannot establish success. Independent line observations describe
+the harness only. They do not measure pytest coverage.
+
+Pytest subtests appear as child outcomes. The execution count counts each
+collected parent once, so the sum of individual outcomes can be larger.
+
 ## Version 1 readiness
+
+The [recovery candidate](validation/recovery/summary.md) met the scoped
+gate on ten fresh historical PRs from two repositories. All 30 runs
+produced line evidence and matched across three attempts per PR.
+One PR passed, eight raised warnings and one correctly failed the
+reviewer's sibling-selector rule. There were no false failures on the
+nine intended changes. Only one known regression was in this round.
+Run `python validation/recovery/verify.py` to audit the evidence offline.
+
+### Previous round
 
 The [ten-PR validation](validation/real-10/summary.md) **failed the release gate**.
 Three cases returned WARN and seven were INCOMPLETE. Neither historical

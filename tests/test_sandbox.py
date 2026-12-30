@@ -919,6 +919,33 @@ def test_run_sandbox_rejects_oversized_mode_manifest(
         )
 
 
+def test_interrupt_removes_container_and_surfaces_cleanup_failure(
+    tmp_path, monkeypatch
+):
+    class Interrupted(FakeProcess):
+        def wait(self, timeout=None):
+            if not self.killed:
+                raise KeyboardInterrupt
+            return super().wait(timeout)
+
+    process = Interrupted(times_out=False)
+    removed = []
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    monkeypatch.setattr(sandbox_module.tempfile, "mkdtemp", lambda **kwargs: str(stage))
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", lambda *a, **kw: process)
+
+    def remove(executable, name, *args):
+        removed.append(name)
+        return "removal denied"
+
+    monkeypatch.setattr(sandbox_module, "_force_remove", remove)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        run_sandbox(["python", "-V"])
+    assert process.killed and len(removed) == 1 and not stage.exists()
+    assert "removal denied" in " ".join(caught.value.__notes__)
+
+
 def test_timeout_force_removes_container_and_cleans_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

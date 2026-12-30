@@ -372,6 +372,74 @@ def test_compare_report_lists_non_executable_lines_and_line_evidence_limits() ->
     assert "import-time lines, subprocesses, or already-running threads" in report
 
 
+@pytest.mark.parametrize("bits", [None, "02", "", "0000", "gg", 1])
+def test_reject_incomplete_classification(bits):
+    payload = {
+        "schema_version": 1,
+        "cases": [_case(1)],
+        "executed_changed_bits": "00",
+        "import_origins": [],
+    }
+    if bits is not None:
+        payload["non_executable_bits"] = bits
+    with pytest.raises(module.CompareError):
+        module._parse_output(json.dumps(payload), (("pkg.py", 1),), non_executable=[])
+
+
+def test_compare_classifies_only_in_head_sandbox(tmp_path, monkeypatch):
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setattr(module, "_resolve_image_id", lambda *_: "sha256:" + "a" * 64)
+    monkeypatch.setattr(
+        module, "executable_lines", lambda *_: pytest.fail("host compiled PR source")
+    )
+
+    def fake(command, **kwargs):
+        wrapper = kwargs["files"]["__specoracle__/runner.py"].read_text()
+        payload = {
+            "schema_version": 1,
+            "cases": [_case(1)],
+            "executed_changed_bits": "00",
+            "import_origins": [["pkg", "pkg.py"]],
+        }
+        if "classify = True" in wrapper:
+            payload["non_executable_bits"] = "01"
+        return SandboxResult(0, False, json.dumps(payload), "", 0.01, "test")
+
+    monkeypatch.setattr(module, "run_sandbox", fake)
+    result = module.compare_revisions(
+        repo,
+        base,
+        head,
+        _harness(tmp_path),
+        "trusted:image",
+        1,
+        SandboxLimits(memory="512m"),
+        expected_imports=("pkg",),
+    )
+    assert result.status == "NO DIFFERENCE OBSERVED", result.incomplete_reason
+    assert result.non_executable_changed_head_lines == (("pkg.py", 2),)
+    assert not result.unexecuted_changed_head_lines
+
+
+def test_omitted_changes_and_non_utf8_python(tmp_path, git_identity):
+    repo, _, base = _repo(tmp_path)
+    subprocess.run(["git", "mv", "pkg.py", "renamed.py"], cwd=repo, check=True)
+    (repo / "latin.py").write_bytes(b"# coding: latin-1\nx='\xe9'\n")
+    (repo / "binary.dat").write_bytes(b"\x00")
+    (repo / "notes.md").write_text("notes")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "rename"], cwd=repo, check=True)
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
+    assert ("latin.py", 2) in module._changed_lines(repo, base, head)
+    assert module._omitted_changes(repo, base, head) == (
+        ("binary.dat", "binary diff"),
+        ("notes.md", "non-Python file"),
+        ("pkg.py", "deletion only"),
+    )
+
+
 def test_compare_revisions_reports_stable_difference_and_unexecuted_lines(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -497,10 +565,18 @@ def test_compare_src_layout_in_docker(
     repo = tmp_path / "src-repo"
     repo.mkdir()
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    (repo / "script").write_text("hello")
+    subprocess.run(["git", "add", "script"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "update-index", "--chmod=+x", "script"], cwd=repo, check=True
+    )
     base = _commit(repo, f"{root}/pkg/__init__.py", "def value(): return 'base'\n")
-    head = _commit(repo, f"{root}/pkg/__init__.py", "def value(): return 'head'\n")
+    head = _commit(
+        repo, f"{root}/pkg/__init__.py", "def value(): return 'head'\n# comment\n\n"
+    )
     harness = tmp_path / "harness.py"
     harness.write_text(
+        "from pathlib import Path\nassert Path('script').stat().st_mode & 0o111\nassert not Path(__file__).stat().st_mode & 0o111\n"
         "import json, pkg\nprint(json.dumps({'schema_version':1,'cases':[{'case_id':'value','input':{},'result':pkg.value(),'exception_type':None,'visible_state':None}]}))\n",
         encoding="utf-8",
     )
@@ -517,6 +593,10 @@ def test_compare_src_layout_in_docker(
     )
     assert result.status == "DIFFERENT"
     assert result.base_runs and result.head_runs
+    assert result.non_executable_changed_head_lines == (
+        (f"{root}/pkg/__init__.py", 2),
+        (f"{root}/pkg/__init__.py", 3),
+    )
     assert all(
         run.import_origins == (("pkg", f"{root}/pkg/__init__.py"),)
         for run in (*result.base_runs, *result.head_runs)

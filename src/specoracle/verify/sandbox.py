@@ -880,6 +880,8 @@ def _execute(
             errors.append("output reader threads did not stop")
         _close_streams(streams)
         if not isinstance(exc, Exception):
+            for error in errors:
+                exc.add_note(f"Sandbox cleanup failed: {error}")
             raise
         if isinstance(exc, SandboxError):
             if errors:
@@ -922,11 +924,16 @@ def _execute(
                 error for error in (cleanup_error, *reader_errors) if error
             )
         _close_streams(streams)
-    except BaseException:
-        _stop_process(process)
-        _force_remove(docker_executable, container_name, output_bytes)
+    except BaseException as exc:
+        for cleanup_issue in (
+            _stop_process(process),
+            _force_remove(docker_executable, container_name, output_bytes),
+        ):
+            if cleanup_issue:
+                exc.add_note(f"Sandbox cleanup failed: {cleanup_issue}")
         cancel_readers.set()
-        _finish_streams(threads, cancel_readers)
+        if _finish_streams(threads, cancel_readers):
+            exc.add_note("Sandbox output readers did not stop")
         _close_streams(streams)
         raise
 
@@ -1102,4 +1109,10 @@ def _run_sandbox_impl(
             limits.output_bytes,
         )
     finally:
-        shutil.rmtree(stage_root, ignore_errors=True)
+        primary = sys.exception()
+        try:
+            shutil.rmtree(stage_root)
+        except OSError as exc:
+            if primary is None:
+                raise SandboxError(f"Sandbox staging cleanup failed: {exc}") from exc
+            primary.add_note(f"Sandbox staging cleanup failed: {exc}")

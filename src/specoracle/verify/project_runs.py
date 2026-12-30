@@ -902,6 +902,8 @@ def _image_lock_digest(image: str, docker_executable: str) -> str | None:
     if not isinstance(labels, dict):
         return None
     value = labels.get("org.specoracle.requirements-lock-sha256")
+    if isinstance(value, str):
+        value = value.removeprefix("sha256:")
     if (
         not isinstance(value, str)
         or len(value) != 64
@@ -1565,6 +1567,7 @@ def run_differential(
     *,
     image: str,
     external_lockfile: Path,
+    expected_lock_digest: str | None = None,
     expected_imports: Sequence[str],
     source_roots: Sequence[str] = (),
     test_path: str = "tests",
@@ -1612,6 +1615,8 @@ def run_differential(
         if len(data) > MAX_LOCKFILE_BYTES:
             raise ProjectRunError("reviewer lock exceeds size limit")
         lock_digest = "sha256:" + sha256(data).hexdigest()
+        if expected_lock_digest is not None and lock_digest != expected_lock_digest:
+            raise ProjectRunError("reviewer lock changed after preflight")
         digest = _run_digest(image, docker_executable)
         if not digest:
             raise ProjectRunError("reviewer image unavailable")

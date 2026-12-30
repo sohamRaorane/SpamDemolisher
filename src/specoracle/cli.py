@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import secrets
+import re
 import stat
 import subprocess
 import sys
@@ -51,6 +52,7 @@ from .report import (
     render_adapter_markdown,
     render_compare_error,
     render_compare_markdown,
+    render_pr_markdown,
     render_markdown,
 )
 from .requirements import (
@@ -72,6 +74,12 @@ from .verify.adapter_result import (
 from .verify.api_adapter import run_wsgi_plan
 from .verify.database_adapter import run_sqlite_plan
 from .verify.compare import compare_revisions
+from .verify.pr_preflight import preflight
+from .verify.project_runs import (
+    run_differential,
+    _image_lock_digest,
+    MAX_LOCKFILE_BYTES,
+)
 from .verify.mutation_runner import MutationReport, evaluate_mutants
 from .verify.sandbox import (
     DEFAULT_IMAGE,
@@ -1091,13 +1099,13 @@ def _write_report_windows_locked(
     root_handle = locks[-1]
     temporary_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
     temporary_handle: int | None = None
-    temporary_created = False
+    created_handle: int | None = None
     cleanup_temporary = False
     primary_error: BaseException | None = None
     file_fd: int | None = None
     try:
         temporary_handle = _create_windows_file_relative(root_handle, temporary_name)
-        temporary_created = True
+        created_handle = temporary_handle
         cleanup_temporary = True
         file_fd = _open_windows_os_handle(temporary_handle)
         temporary_handle = None  # ownership transferred to the CRT descriptor
@@ -1114,24 +1122,17 @@ def _write_report_windows_locked(
         primary_error = exc
         raise
     finally:
-        if temporary_created and cleanup_temporary:
-            handle = (
-                temporary_handle
-                if temporary_handle is not None
-                else _windows_os_handle(file_fd)
-                if file_fd is not None
-                else None
-            )
-            if handle is not None:
-                try:
-                    _delete_windows_file_handle(handle)
-                except OSError as cleanup_error:
-                    if primary_error is not None:
-                        primary_error.add_note(
-                            f"temporary report cleanup failed: {cleanup_error}"
-                        )
-                    else:
-                        raise
+        if created_handle is not None and cleanup_temporary:
+            # The CRT owns this handle until close. Avoid another fallible lookup.
+            try:
+                _delete_windows_file_handle(created_handle)
+            except OSError as cleanup_error:
+                if primary_error is not None:
+                    primary_error.add_note(
+                        f"temporary report cleanup failed: {cleanup_error}"
+                    )
+                else:
+                    raise
         if temporary_handle is not None:
             _close_windows_directory_chain((temporary_handle,))
         if file_fd is not None:
@@ -2524,9 +2525,240 @@ def _run_compare(args: argparse.Namespace) -> int:
     return 2
 
 
+_PR_EXITS = {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2, "WARN": 3, "NOT CHECKED": 4}
+_PR_ERRORS = (
+    OSError,
+    ValueError,
+    subprocess.SubprocessError,
+    SandboxError,
+    KeyboardInterrupt,
+)
+
+
+def _pr_input(path: Path, repo: Path, limit: int) -> str:
+    # The report validator also excludes the shared Git directory.
+    _validate_local_report_path(
+        repo=repo,
+        raw_report=str(path),
+        base_dir=Path.cwd(),
+        protected_paths=(),
+        forbid_inside_repo=True,
+    )
+    if not path.is_file():
+        raise ValueError(f"Reviewer input must be a regular file: {path}")
+    with path.open("rb") as stream:
+        content = stream.read(limit + 1)
+    if not content or len(content) > limit:
+        raise ValueError(f"Reviewer input is empty or too large: {path}")
+    return "sha256:" + hashlib.sha256(content).hexdigest()
+
+
+def _run_pr(args: argparse.Namespace) -> int:
+    cwd = Path.cwd()
+    try:
+        repo = _resolve_git_root(cwd / args.repo)
+        paths = [cwd / args.lock]
+        if args.harness is not None:
+            paths.append(cwd / args.harness)
+        for path in [*paths, cwd / args.report]:
+            if any(_is_path_redirect(part) for part in (path, *path.parents)):
+                raise ValueError(
+                    "Reviewer inputs and output cannot traverse links or junctions"
+                )
+        protected = tuple(
+            (Path(os.path.abspath(p)), p.resolve(strict=False)) for p in paths
+        )
+        output = _validate_local_report_path(
+            repo=repo,
+            raw_report=args.report,
+            base_dir=cwd,
+            protected_paths=protected,
+            forbid_inside_repo=True,
+        )
+    except _PR_ERRORS as exc:
+        print("INCOMPLETE")
+        print(f"Cannot validate PR paths: {exc}", file=sys.stderr)
+        return 2
+    status = "NOT CHECKED"
+    reason = "Only trusted authors in the same repository are supported."
+    effective = image = lock_digest = None
+    changed: tuple[str, ...] = ()
+    notes: list[str] = []
+    replay: list[str] = []
+    run = None
+    comparison = None
+    try:
+        if args.trusted_author and not args.fork:
+            plan = preflight(repo, args.base, args.head, args.approved_base)
+            effective, changed = plan.effective_base, plan.changed
+            notes.extend(plan.notes)
+            if plan.status:
+                status, reason = plan.status, plan.reason
+            else:
+                if not effective:
+                    raise ValueError("No approved base revision")
+                lock = protected[0][1]
+                lock_digest = _pr_input(lock, repo, MAX_LOCKFILE_BYTES)
+                harness = protected[1][1] if args.harness is not None else None
+                harness_digest = _pr_input(harness, repo, 65536) if harness else None
+                if not re.fullmatch(
+                    r"(?:[^\s@-][^\s@]*@)?sha256:[0-9a-f]{64}", args.image
+                ):
+                    raise ValueError("Provide an immutable Docker image ID or digest")
+                image = _resolve_image_id(args.image)
+                if not image or _image_lock_digest(image, "docker") != lock_digest:
+                    raise ValueError(
+                        "Docker image unavailable or its lock label does not match the reviewed lock"
+                    )
+                imports = tuple(args.expected_import)
+                roots = tuple(args.source_root)
+                replay = [
+                    "specoracle",
+                    "pr",
+                    "--repo",
+                    str(repo),
+                    "--base",
+                    args.base,
+                    "--head",
+                    args.head,
+                    "--image",
+                    image,
+                    "--lock",
+                    str(lock),
+                    "--python",
+                    args.python,
+                    "--test-path",
+                    args.test_path,
+                    "--trusted-author",
+                    "--report",
+                    str(output),
+                ]
+                if effective != args.base:
+                    replay.extend(["--approved-base", effective])
+                for name in imports:
+                    replay.extend(["--expected-import", name])
+                for root in roots:
+                    replay.extend(["--source-root", root])
+                if harness:
+                    replay.extend(["--harness", str(harness), "--seed", str(args.seed)])
+                run = run_differential(
+                    repo,
+                    effective,
+                    args.head,
+                    image=image,
+                    external_lockfile=lock,
+                    expected_lock_digest=lock_digest,
+                    expected_imports=imports,
+                    source_roots=roots,
+                    test_path=args.test_path,
+                    python_version=args.python,
+                )
+                status = run.result.status
+                reason = {
+                    "PASS": "No regression was observed in the tests that ran.",
+                    "FAIL": "A new failure repeated in all three runs.",
+                    "WARN": "Test coverage or expectations changed. Review the warnings.",
+                    "INCOMPLETE": "Some required evidence was unavailable.",
+                }[status]
+                if harness and status != "INCOMPLETE":
+                    comparison = compare_revisions(
+                        repo,
+                        effective,
+                        args.head,
+                        harness,
+                        image,
+                        args.seed,
+                        run.limits,
+                        imports,
+                        source_roots=roots,
+                        expected_harness_digest=harness_digest,
+                    )
+                    if comparison.status == "DIFFERENT" and status == "PASS":
+                        status, reason = (
+                            "WARN",
+                            "The reviewer harness observed different behavior.",
+                        )
+                    elif comparison.status == "INCOMPLETE" and status != "FAIL":
+                        status, reason = (
+                            "INCOMPLETE",
+                            "The reviewer harness could not finish.",
+                        )
+                elif harness:
+                    notes.append(
+                        "Harness skipped because the project run was incomplete."
+                    )
+    except _PR_ERRORS as exc:
+        detail = (
+            "Check interrupted." if isinstance(exc, KeyboardInterrupt) else str(exc)
+        )
+        notes.extend(getattr(exc, "__notes__", ()))
+        if status == "FAIL":
+            notes.append("Additional check incomplete: " + detail)
+        else:
+            status, reason = "INCOMPLETE", detail
+    print(status)
+    try:
+        report = render_pr_markdown(
+            status=status,
+            reason=reason,
+            base=args.base,
+            head=args.head,
+            effective_base=effective,
+            changed=changed,
+            run=run,
+            comparison=comparison,
+            replay=tuple(replay),
+            notes=tuple(notes),
+            image_digest=image,
+            lock_digest=lock_digest,
+        )
+        _write_local_report_atomic(
+            repo=repo,
+            raw_report=args.report,
+            content=report,
+            base_dir=cwd,
+            protected_paths=protected,
+            forbid_inside_repo=True,
+        )
+    except _PR_ERRORS as exc:
+        print(
+            f"Cannot publish PR report: {exc}"
+            + (" Try WSL2." if os.name == "nt" else ""),
+            file=sys.stderr,
+        )
+        return 2
+    return _PR_EXITS[status]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="specoracle")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    pr = subparsers.add_parser(
+        "pr",
+        help="Compare tests for a trusted same-repository Python PR",
+        allow_abbrev=False,
+    )
+    pr.add_argument("--repo", default=".")
+    for option in ("base", "head", "image", "lock", "report"):
+        pr.add_argument("--" + option, required=True)
+    pr.add_argument(
+        "--trusted-author",
+        action="store_true",
+        help="Confirm trusted authorship and same-repository origin",
+    )
+    pr.add_argument(
+        "--fork", action="store_true", help="Mark a known fork as unsupported"
+    )
+    pr.add_argument(
+        "--approved-base",
+        help="Explicitly approve a divergent history's merge base SHA",
+    )
+    pr.add_argument("--python", default="3.12")
+    pr.add_argument("--test-path", default="tests")
+    pr.add_argument("--expected-import", action="append", required=True)
+    pr.add_argument("--source-root", action="append", default=[])
+    pr.add_argument("--harness")
+    pr.add_argument("--seed", type=int, default=0)
     adapter_check = subparsers.add_parser(
         "check-adapter", help="run a validated WSGI or SQLite adapter plan"
     )
@@ -2615,6 +2847,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     check.add_argument("--report", required=True, help="Markdown report path")
     args = parser.parse_args(argv)
+    if args.command == "pr":
+        return _run_pr(args)
     if args.command == "check-adapter":
         return _run_adapter_check(args)
     if args.command == "compare":

@@ -73,6 +73,7 @@ class CompareRun:
     executed_lines: tuple[tuple[str, int], ...]
     import_origins: tuple[tuple[str, str], ...]
     reason: str | None = None
+    non_executable: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,7 @@ class CompareResult:
     limits: SandboxLimits | None = None
     run_observations: tuple[tuple[str, int, dict[str, dict[str, Any]]], ...] = ()
     non_executable_changed_head_lines: tuple[tuple[str, int], ...] = ()
+    omitted_changes: tuple[tuple[str, str], ...] = ()
 
 
 def _git(repo: Path, *args: str) -> bytes:
@@ -317,7 +319,10 @@ def _canonical_records(records: dict[str, dict[str, Any]]) -> dict[str, str]:
 
 
 def _parse_output(
-    output: str, tracked_lines: Sequence[tuple[str, int]] = ()
+    output: str,
+    tracked_lines: Sequence[tuple[str, int]] = (),
+    *,
+    non_executable: list[tuple[str, int]] | None = None,
 ) -> tuple[
     dict[str, dict[str, Any]], tuple[tuple[str, int], ...], tuple[tuple[str, str], ...]
 ]:
@@ -333,10 +338,12 @@ def _parse_output(
         )
     except (json.JSONDecodeError, ValueError, RecursionError, UnicodeError) as exc:
         raise CompareError("harness output is not valid JSON") from exc
+    fields = {"schema_version", "cases", "executed_changed_bits", "import_origins"}
+    if non_executable is not None:
+        fields.add("non_executable_bits")
     if (
         type(payload) is not dict
-        or set(payload)
-        != {"schema_version", "cases", "executed_changed_bits", "import_origins"}
+        or set(payload) != fields
         or type(payload["schema_version"]) is not int
         or payload["schema_version"] != 1
     ):
@@ -381,6 +388,26 @@ def _parse_output(
     ):
         raise CompareError("execution evidence is invalid")
     bits = bytes.fromhex(encoded_lines)
+    if int.from_bytes(bits, "little") >> len(tracked_lines):
+        raise CompareError("execution evidence outside changed lines")
+    if non_executable is not None:
+        encoded = payload["non_executable_bits"]
+        if (
+            type(encoded) is not str
+            or len(encoded) != expected_bytes * 2
+            or any(c not in "0123456789abcdef" for c in encoded)
+        ):
+            raise CompareError("line classification is invalid")
+        omitted = bytes.fromhex(encoded)
+        if int.from_bytes(omitted, "little") >> len(tracked_lines) or any(
+            a & b for a, b in zip(bits, omitted)
+        ):
+            raise CompareError("line classification conflicts with execution evidence")
+        non_executable.extend(
+            item
+            for index, item in enumerate(tracked_lines)
+            if omitted[index // 8] & (1 << (index % 8))
+        )
     lines = [
         item
         for index, item in enumerate(tracked_lines)
@@ -412,6 +439,7 @@ def _runner_source(
     seed: int,
     expected_imports: Sequence[str],
     tracked_lines: Sequence[tuple[str, int]],
+    classify: bool = False,
 ) -> str:
     return """import contextlib, io, json, os, runpy, sys, threading
 from decimal import Decimal, InvalidOperation
@@ -427,6 +455,18 @@ search = [str(snapshot / root) for root in source_roots] + [str(snapshot)]
 sys.path[:0] = search
 os.environ['PYTHONPATH'] = os.pathsep.join(search)
 tracked = {item: index for index, item in enumerate(%r)}
+classify = %r
+if classify:
+    classifier = runpy.run_path(str(snapshot / '__specoracle__/executable_lines.py'))['executable_lines']
+    by_path = {}
+    for (path, line), index in tracked.items():
+        by_path.setdefault(path, []).append((line, index))
+    omitted = bytearray((len(tracked) + 7) // 8)
+    for path, coordinates in by_path.items():
+        executable = classifier((snapshot / path).read_bytes(), path)
+        for line, index in coordinates:
+            if line not in executable:
+                omitted[index // 8] |= 1 << (index %% 8)
 seen = set()
 def trace(frame, event, arg):
     if event == 'line' and frame.f_code.co_filename.startswith(prefix):
@@ -539,6 +579,8 @@ bits = bytearray((len(tracked) + 7) // 8)
 for index in seen:
     bits[index // 8] |= 1 << (index %% 8)
 harness_payload['executed_changed_bits'] = bits.hex()
+if classify:
+    harness_payload['non_executable_bits'] = omitted.hex()
 harness_payload['import_origins'] = origins
 print(dumps_json(harness_payload))
 """ % (
@@ -546,7 +588,39 @@ print(dumps_json(harness_payload))
         seed,
         tuple(expected_imports),
         tuple(tracked_lines),
+        classify,
     )
+
+
+def _omitted_changes(repo: Path, base: str, head: str) -> tuple[tuple[str, str], ...]:
+    """List changes for which a changed-head Python trace cannot supply evidence."""
+    data = _git(
+        repo,
+        "diff",
+        "--numstat",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        base,
+        head,
+        "--",
+    )
+    skipped = []
+    for record in data.split(b"\0"):
+        if not record:
+            continue
+        added, removed, raw_path = record.split(b"\t", 2)
+        path = raw_path.decode("utf-8")
+        if added == b"-" or removed == b"-":
+            skipped.append((path, "binary diff"))
+        elif added == b"0" and removed != b"0":
+            skipped.append((path, "deletion only"))
+        elif not path.endswith(".py"):
+            skipped.append((path, "non-Python file"))
+        elif added == b"0":
+            skipped.append((path, "no added lines"))
+    return tuple(sorted(skipped))
 
 
 def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], ...]:
@@ -597,7 +671,7 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
         head,
         "--",
         ":(glob)**/*.py",
-    ).decode("utf-8", errors="strict")
+    ).decode("utf-8", errors="surrogateescape")
     active_path: str | None = None
     hunk_remaining = 0
     for line in text.split("\n"):
@@ -676,6 +750,7 @@ def _execute_side(
     limits: SandboxLimits,
     docker_executable: str,
     source_roots: Sequence[str] = (),
+    classify: bool = False,
 ) -> tuple[CompareRun, dict[str, dict[str, Any]] | None]:
     try:
         files = _tree_entries(repo, revision)
@@ -703,7 +778,9 @@ def _execute_side(
                     raise CompareError(
                         f"could not preserve executable mode for {path}"
                     ) from exc
-                if actual_executable != (mode == "100755"):
+                # Windows stat has no POSIX execute bit. The sandbox launcher
+                # restores and verifies every Git mode before invoking Python.
+                if os.name != "nt" and actual_executable != (mode == "100755"):
                     raise CompareError(f"could not preserve executable mode for {path}")
             harness_path = "__specoracle__/harness.py"
             harness = root.joinpath(*harness_path.split("/"))
@@ -712,12 +789,20 @@ def _execute_side(
             wrapper_path = "__specoracle__/runner.py"
             wrapper = harness.parent / "runner.py"
             wrapper.write_text(
-                _runner_source(harness_path, seed, expected_imports, tracked_lines),
+                _runner_source(
+                    harness_path, seed, expected_imports, tracked_lines, classify
+                ),
                 encoding="utf-8",
             )
             sources = {path: root.joinpath(*path.split("/")) for path in files}
             sources[harness_path] = harness
             sources[wrapper_path] = wrapper
+            if classify:
+                classifier = harness.parent / "executable_lines.py"
+                classifier.write_bytes(
+                    Path(__file__).with_name("executable_lines.py").read_bytes()
+                )
+                sources["__specoracle__/executable_lines.py"] = classifier
             roots_file = harness.parent / "roots.json"
             roots_file.write_text(json.dumps(source_roots), encoding="utf-8")
             sources["__specoracle__/roots.json"] = roots_file
@@ -755,7 +840,10 @@ def _execute_side(
             if detail:
                 reason += f": {detail}"
             return CompareRun("INCOMPLETE", 0, None, (), (), reason), None
-        records, lines, origins = _parse_output(result.stdout, tracked_lines)
+        excluded: list[tuple[str, int]] = []
+        records, lines, origins = _parse_output(
+            result.stdout, tracked_lines, non_executable=excluded if classify else None
+        )
         expected = set(expected_imports)
         if len(origins) != len(expected) or {name for name, _ in origins} != expected:
             raise CompareError("expected import-origin evidence is missing")
@@ -768,6 +856,7 @@ def _execute_side(
             "sha256:" + sha256(result.stdout.encode()).hexdigest(),
             lines,
             origins,
+            non_executable=tuple(excluded),
         ), records
     except (
         CompareError,
@@ -791,6 +880,7 @@ def compare_revisions(
     expected_imports: Sequence[str] = (),
     *,
     source_roots: Sequence[str] = (),
+    expected_harness_digest: str | None = None,
     docker_executable: str = "docker",
 ) -> CompareResult:
     """Run one trusted harness twice on each exact committed Git snapshot."""
@@ -834,10 +924,16 @@ def compare_revisions(
         )
     if not harness_path.is_file():
         raise CompareError("harness must be a regular file")
-    harness_bytes = harness_path.read_bytes()
+    with harness_path.open("rb") as stream:
+        harness_bytes = stream.read(64 * 1024 + 1)
     if len(harness_bytes) > 64 * 1024:
         raise CompareError("reviewer-owned harness exceeds the 64 KiB limit")
     harness_digest = "sha256:" + sha256(harness_bytes).hexdigest()
+    if (
+        expected_harness_digest is not None
+        and harness_digest != expected_harness_digest
+    ):
+        raise CompareError("reviewer harness changed after preflight")
     empty_runs: tuple[CompareRun, ...] = ()
     try:
         changed = _changed_lines(worktree_root, base_sha, head_sha)
@@ -858,25 +954,6 @@ def compare_revisions(
                 limits=limits,
             )
         raise
-    try:
-        changed, non_executable_changed = _classify_changed_lines(
-            _tree(worktree_root, head_sha), changed
-        )
-    except CompareError as exc:
-        return CompareResult(
-            "INCOMPLETE",
-            base_sha,
-            head_sha,
-            None,
-            harness_digest,
-            seed,
-            empty_runs,
-            empty_runs,
-            (),
-            (),
-            str(exc),
-            limits=limits,
-        )
     if len(changed) > _MAX_TRACKED_CHANGED_LINES:
         return CompareResult(
             "INCOMPLETE",
@@ -929,6 +1006,7 @@ def compare_revisions(
                 limits,
                 docker_executable,
                 normalized_roots,
+                side == "head",
             )
             runs.append(run)
             if records is not None:
@@ -956,6 +1034,7 @@ def compare_revisions(
         or _canonical_records(head_records[0]) != _canonical_records(head_records[1])
         or base_runs_list[0].executed_lines != base_runs_list[1].executed_lines
         or head_runs_list[0].executed_lines != head_runs_list[1].executed_lines
+        or head_runs_list[0].non_executable != head_runs_list[1].non_executable
         or base_runs_list[0].import_origins != base_runs_list[1].import_origins
         or head_runs_list[0].import_origins != head_runs_list[1].import_origins
     ):
@@ -1018,7 +1097,11 @@ def compare_revisions(
     exercised = set(head_runs_list[0].executed_lines) | set(
         head_runs_list[1].executed_lines
     )
-    unexecuted = tuple(item for item in changed if item not in exercised)
+    non_executable_changed = head_runs_list[0].non_executable
+    excluded = set(non_executable_changed)
+    unexecuted = tuple(
+        item for item in changed if item not in exercised and item not in excluded
+    )
     return CompareResult(
         "DIFFERENT" if differences else "NO DIFFERENCE OBSERVED",
         base_sha,
@@ -1040,4 +1123,5 @@ def compare_revisions(
         ),
         limits=limits,
         non_executable_changed_head_lines=non_executable_changed,
+        omitted_changes=_omitted_changes(worktree_root, base_sha, head_sha),
     )

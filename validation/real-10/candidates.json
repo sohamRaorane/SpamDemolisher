@@ -1,0 +1,266 @@
+{
+  "candidates": [
+    {
+      "api": "https://api.github.com/repos/more-itertools/more-itertools/pulls/1383",
+      "author": "bbayles",
+      "base": "b891e1ff2f13d33dad577a6c99f17044712e6db3",
+      "evidence_links": [
+        "https://github.com/more-itertools/more-itertools/pull/1383",
+        "https://github.com/more-itertools/more-itertools/pull/1389",
+        "https://github.com/more-itertools/more-itertools/pull/1392"
+      ],
+      "head": "9b2f584333716a1e3b6b545e82f76ab1568b3094",
+      "head_repo": "more-itertools/more-itertools",
+      "merged": "2026-12-01T16:52:35Z",
+      "number": 1383,
+      "origin": "historical",
+      "paths": [
+        "more_itertools/more.py",
+        "tests/test_more.py"
+      ],
+      "repo": "more-itertools/more-itertools",
+      "review_focus": "SequenceView slicing regression on str and range",
+      "role": "COLLABORATOR",
+      "title": "Issue 1374: Support slicing for more types",
+      "url": "https://github.com/more-itertools/more-itertools/pull/1383"
+    },
+    {
+      "api": "https://api.github.com/repos/more-itertools/more-itertools/pulls/1392",
+      "author": "bbayles",
+      "base": "2fcba76555fe5dec0ccccc6b30e6dda584b288d2",
+      "evidence_links": [
+        "https://github.com/more-itertools/more-itertools/pull/1392"
+      ],
+      "head": "a59ba81be87f92e6b75067837da1e21d8f5dd15e",
+      "head_repo": "more-itertools/more-itertools",
+      "merged": "2026-12-07T17:21:12Z",
+      "number": 1392,
+      "origin": "historical",
+      "paths": [
+        "more_itertools/more.py",
+        "tests/test_more.py"
+      ],
+      "repo": "more-itertools/more-itertools",
+      "review_focus": "Revert slicing change and restore native slicing",
+      "role": "COLLABORATOR",
+      "title": "Revert \"Issue 1374: Support slicing for more types\"",
+      "url": "https://github.com/more-itertools/more-itertools/pull/1392"
+    },
+    {
+      "api": "https://api.github.com/repos/more-itertools/more-itertools/pulls/1393",
+      "author": "bbayles",
+      "base": "a6df84dc0cc1ba03a7e54f8e6c5a5450b1bfffe5",
+      "evidence_links": [
+        "https://github.com/more-itertools/more-itertools/pull/1393"
+      ],
+      "head": "4348a0ec0bae76c537765599e2229d6272daabb0",
+      "head_repo": "more-itertools/more-itertools",
+      "merged": "2026-12-07T20:59:57Z",
+      "number": 1393,
+      "origin": "historical",
+      "paths": [
+        "more_itertools/more.py",
+        "tests/test_more.py"
+      ],
+      "repo": "more-itertools/more-itertools",
+      "review_focus": "Slicing non-sliceable targets while preserving native slice types",
+      "role": "COLLABORATOR",
+      "title": "Issue 1374: Support slicing for more types, take 2",
+      "url": "https://github.com/more-itertools/more-itertools/pull/1393"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/306",
+      "author": "facelessuser",
+      "base": "934fa322d4d1a4f696603057f84651a75ca713f3",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/306",
+        "https://github.com/facelessuser/soupsieve/issues/309",
+        "https://github.com/facelessuser/soupsieve/pull/310"
+      ],
+      "head": "ba8e923dc4371f3d982d3fc2dcb064dd7031ef57",
+      "head_repo": "facelessuser/soupsieve",
+      "merged": "2026-09-26T19:48:15Z",
+      "number": 306,
+      "origin": "historical",
+      "paths": [
+        "docs/src/dictionary/en-custom.txt",
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/api.md",
+        "docs/src/markdown/selectors/basic.md",
+        "docs/src/markdown/selectors/pseudo-classes.md",
+        "soupsieve/__init__.py",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "soupsieve/css_parser.py",
+        "soupsieve/css_types.py",
+        "soupsieve/util.py",
+        "tests/test_api.py",
+        "tests/test_extra/test_custom.py",
+        "tests/test_level4/test_has.py",
+        "tests/util.py",
+        "tools/pycon.py"
+      ],
+      "repo": "facelessuser/soupsieve",
+      "review_focus": "Recursion removal and possible missing-attribute regression",
+      "role": "OWNER",
+      "title": "Recursion elimination",
+      "url": "https://github.com/facelessuser/soupsieve/pull/306"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/310",
+      "author": "facelessuser",
+      "base": "e39e4e7fa57d693da8d1f2422a7c9a9c7a6d5cc7",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/310"
+      ],
+      "head": "dd8accad83e30e022f8bc20c7b52449225273eed",
+      "head_repo": "facelessuser/soupsieve",
+      "merged": "2026-10-10T16:41:25Z",
+      "number": 310,
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "soupsieve/css_parser.py",
+        "soupsieve/css_types.py",
+        "tests/test_extra/test_attribute.py"
+      ],
+      "repo": "facelessuser/soupsieve",
+      "review_focus": "Inverse matching for missing attributes",
+      "role": "OWNER",
+      "title": "Fix regression with inverse attribute matching",
+      "url": "https://github.com/facelessuser/soupsieve/pull/310"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/316",
+      "author": "facelessuser",
+      "base": "3012f6d6af1a93b0a53a64a29ddd18f36d62744f",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/316"
+      ],
+      "head": "fe982cec40c823747c15913a2b4f7a94fff2c986",
+      "head_repo": "facelessuser/soupsieve",
+      "merged": "2026-10-12T12:29:19Z",
+      "number": 316,
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/css_match.py",
+        "tests/test_level4/test_has.py"
+      ],
+      "repo": "facelessuser/soupsieve",
+      "review_focus": "Following versus preceding siblings under :has(~)",
+      "role": "OWNER",
+      "title": "Fix relative sibling logic under `:has(~)`",
+      "url": "https://github.com/facelessuser/soupsieve/pull/316"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/347",
+      "author": "facelessuser",
+      "base": "b7bc7d78ae5db77335ca39cc164daffe10ae3d32",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/347"
+      ],
+      "head": "ede6e95d744347318e5be6bcee0fbaff5e4b3f85",
+      "head_repo": "facelessuser/soupsieve",
+      "merged": "2026-11-01T22:40:06Z",
+      "number": 347,
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/about/development.md",
+        "docs/src/markdown/selectors/pseudo-classes.md",
+        "soupsieve/bidi.py",
+        "soupsieve/css_match.py",
+        "soupsieve/css_parser.py",
+        "tests/test_level4/test_dir.py",
+        "tools/gen_bidi.py"
+      ],
+      "repo": "facelessuser/soupsieve",
+      "review_focus": "Directionality of auto inputs and non-HTML content",
+      "role": "OWNER",
+      "title": "Various `:dir` fixes",
+      "url": "https://github.com/facelessuser/soupsieve/pull/347"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/348",
+      "author": "facelessuser",
+      "base": "d0e5402eb70f1885a1101a8fbec0102fd9523e63",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/348"
+      ],
+      "head": "331a67ab9f5838e6ae89dbe404b292691d9b9f9f",
+      "head_repo": "facelessuser/soupsieve",
+      "merged": "2026-11-01T23:00:18Z",
+      "number": 348,
+      "origin": "historical",
+      "paths": [
+        "docs/src/dictionary/en-custom.txt",
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/css_match.py",
+        "tests/test_level3/test_namespace.py",
+        "tests/test_level4/test_dir.py"
+      ],
+      "repo": "facelessuser/soupsieve",
+      "review_focus": "Namespaces in documents without an HTML root",
+      "role": "OWNER",
+      "title": "Respect namespaces provided by the parser when root is not HTML element",
+      "url": "https://github.com/facelessuser/soupsieve/pull/348"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/349",
+      "author": "facelessuser",
+      "base": "cedc978fccf6f18a502eb5ef8c7ead59c97c9d9a",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/349"
+      ],
+      "head": "cb523804cf4868142d86e6072205ac878931e181",
+      "head_repo": "facelessuser/soupsieve",
+      "merged": "2026-11-01T23:46:11Z",
+      "number": 349,
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/faq.md",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "tests/test_extra/test_template.py",
+        "tests/test_level3/test_subsequent_sibling.py",
+        "tests/test_level4/test_dir.py",
+        "tests/test_level4/test_indeterminate.py"
+      ],
+      "repo": "facelessuser/soupsieve",
+      "review_focus": "Template content and traversal",
+      "role": "OWNER",
+      "title": "Generally fix template handling",
+      "url": "https://github.com/facelessuser/soupsieve/pull/349"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/360",
+      "author": "facelessuser",
+      "base": "cb33de61856183b921b197aff2bb64997d0345e2",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/360"
+      ],
+      "head": "58bad9662c4db4e945c0c51b32333fe6ef5b75d1",
+      "head_repo": "facelessuser/soupsieve",
+      "merged": "2026-11-09T20:48:04Z",
+      "number": 360,
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/selectors/pseudo-classes.md",
+        "soupsieve/css_match.py",
+        "tests/test_level4/test_lang.py"
+      ],
+      "repo": "facelessuser/soupsieve",
+      "review_focus": "Malformed language tags and wildcard ranges",
+      "role": "OWNER",
+      "title": "Fixes for ill-formed tags and wildcard ranges",
+      "url": "https://github.com/facelessuser/soupsieve/pull/360"
+    }
+  ],
+  "status": "screened, not frozen",
+  "tool_sha": "eb065dbb1a353990148a0e9e01692a496df91268"
+}

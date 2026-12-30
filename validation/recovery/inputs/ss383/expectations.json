@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {
+      "case_id": "custom",
+      "input": [
+        "<div id=\"a\"><p><span></span></p></div>",
+        "div:has(> p:has(> span))"
+      ],
+      "result": [
+        "a"
+      ]
+    }
+  ],
+  "harness_digest": "sha256:016152f0a00808c8f8052e9a5d3b01dedb27317f1cf75ae02d76cb848419595e",
+  "schema_version": 1
+}

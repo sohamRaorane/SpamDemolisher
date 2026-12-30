@@ -1,0 +1,1 @@
+{"schema_version": 1, "harness_digest": "sha256:36553ac9b5c465b8c89413884c4b496f15049f9e811531a7679530ad22e300ce", "cases": [{"case_id": "inverse", "input": ["<div id=\"a\"></div><div id=\"b\" class=\"x\"></div>", "div[class!=\"x\"]"], "result": ["a"]}]}

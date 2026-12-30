@@ -1,0 +1,103 @@
+{
+  "mi1383": {
+    "details": [
+      "- `B` attempt 0: executed=774, passed=21977, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=775, passed=21978, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=774, passed=21977, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `harness results were nondeterministic`"
+    ],
+    "sha256": "f649fb6dcb9d157a8bba28947767a757cfc2c2b8579893a0e0f5eeb775f41ac8",
+    "verdict": "**Verdict:** INCOMPLETE"
+  },
+  "mi1392": {
+    "details": [
+      "- `B` attempt 0: executed=776, passed=21984, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=775, passed=21983, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=776, passed=21983, failed=1, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `harness results were nondeterministic`"
+    ],
+    "sha256": "099b8e19200af6bd08543a62b410d0216f7b8be52b51531f8f6f0d4b845881a2",
+    "verdict": "**Verdict:** INCOMPLETE"
+  },
+  "mi1393": {
+    "details": [
+      "- `B` attempt 0: executed=775, passed=21983, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=776, passed=21990, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=775, passed=21983, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "- `range (met): expected {\\\"result\\\":[\\\"range\\\",[1,2]]}, base {\\\"result\\\":[\\\"range\\\",[1,2]]}, head {\\\"result\\\":[\\\"range\\\",[1,2]]}`",
+      "- `string (met): expected {\\\"result\\\":[\\\"str\\\",[\\\"b\\\",\\\"c\\\"]]}, base {\\\"result\\\":[\\\"str\\\",[\\\"b\\\",\\\"c\\\"]]}, head {\\\"result\\\":[\\\"str\\\",[\\\"b\\\",\\\"c\\\"]]}`"
+    ],
+    "sha256": "f6ad3af52a77cb2583fa60569ca89b75cbd490bc8252286915e41f51fde500ce",
+    "verdict": "**Verdict:** WARN"
+  },
+  "ss306": {
+    "details": [
+      "- `B` attempt 0: executed=398, passed=398, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=405, passed=405, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=398, passed=392, failed=6, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `inverse (regression): expected {\\\"result\\\":[\\\"a\\\"]}, base {\\\"result\\\":[\\\"a\\\"]}, head {\\\"result\\\":[]}`"
+    ],
+    "sha256": "3c3707b3f773427388d8f28a3f84ae4a9efd0516f0c38d0bcd81d0da35de6e22",
+    "verdict": "**Verdict:** FAIL"
+  },
+  "ss310": {
+    "details": [
+      "- `B` attempt 0: executed=406, passed=406, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=407, passed=407, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=406, passed=406, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `inverse (fixed): expected {\\\"result\\\":[\\\"a\\\"]}, base {\\\"result\\\":[]}, head {\\\"result\\\":[\\\"a\\\"]}`"
+    ],
+    "sha256": "6b302069adefef6ca5333becf19ca90b2c4f8a6371253c6affcd6b05fb1f7031",
+    "verdict": "**Verdict:** WARN"
+  },
+  "ss316": {
+    "details": [
+      "- `B` attempt 0: executed=408, passed=408, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=411, passed=411, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=408, passed=408, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `inverse (met): expected {\\\"result\\\":[\\\"a\\\"]}, base {\\\"result\\\":[\\\"a\\\"]}, head {\\\"result\\\":[\\\"a\\\"]}`"
+    ],
+    "sha256": "bf103bf3bf262b443f0137889592fce54bebc4f24dbfb55d36ef6e8241324577",
+    "verdict": "**Verdict:** WARN"
+  },
+  "ss347": {
+    "details": [
+      "- `B` attempt 0: executed=517, passed=529, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=533, passed=545, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=517, passed=528, failed=1, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `inverse (met): expected {\\\"result\\\":[\\\"a\\\"]}, base {\\\"result\\\":[\\\"a\\\"]}, head {\\\"result\\\":[\\\"a\\\"]}`"
+    ],
+    "sha256": "55547c6bf2828e44383794e3f10d6232f1aaa70e7c2a1a4a17beb2b075206509",
+    "verdict": "**Verdict:** WARN"
+  },
+  "ss348": {
+    "details": [
+      "- `B` attempt 0: executed=533, passed=545, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=536, passed=548, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=533, passed=545, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `inverse (met): expected {\\\"result\\\":[\\\"a\\\"]}, base {\\\"result\\\":[\\\"a\\\"]}, head {\\\"result\\\":[\\\"a\\\"]}`"
+    ],
+    "sha256": "f75422f32f779a2f54680f01d86205c7d159f91d4275e81085ac454771adacfb",
+    "verdict": "**Verdict:** WARN"
+  },
+  "ss349": {
+    "details": [
+      "- `B` attempt 0: executed=536, passed=548, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=564, passed=576, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=536, passed=547, failed=1, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `inverse (met): expected {\\\"result\\\":[\\\"a\\\"]}, base {\\\"result\\\":[\\\"a\\\"]}, head {\\\"result\\\":[\\\"a\\\"]}`"
+    ],
+    "sha256": "0515cf4be2c21d244f116e94f9fca93a12d5e4efa8f0622f763d21dcfd204481",
+    "verdict": "**Verdict:** WARN"
+  },
+  "ss360": {
+    "details": [
+      "- `B` attempt 0: executed=686, passed=697, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `H` attempt 0: executed=693, passed=704, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `X` attempt 0: executed=686, passed=697, failed=0, error=0, skipped=1, xfail=0, xpass=0, deselected=0",
+      "- `inverse (met): expected {\\\"result\\\":[\\\"a\\\"]}, base {\\\"result\\\":[\\\"a\\\"]}, head {\\\"result\\\":[\\\"a\\\"]}`"
+    ],
+    "sha256": "05cbab97dbcd5c4acde588a9b4b518f6129f7919ee7151e7d5656f08bdaf14e1",
+    "verdict": "**Verdict:** WARN"
+  }
+}

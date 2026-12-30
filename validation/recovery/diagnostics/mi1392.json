@@ -1,0 +1,1 @@
+["DIFFERENT", null, ["PASS", ["range (fixed): expected {\"result\":[\"range\",[1,2]]}, base {\"exception_type\":\"TypeError\"}, head {\"result\":[\"range\",[1,2]]}", "string (fixed): expected {\"result\":[\"str\",[\"b\",\"c\"]]}, base {\"result\":[\"str\",[\"<overlong string>\"]]}, head {\"result\":[\"str\",[\"b\",\"c\"]]}"]]]

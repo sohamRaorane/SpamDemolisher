@@ -1,0 +1,107 @@
+{
+  "mi1383": {
+    "details": [
+      "- `B` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `H` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `X` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `base: invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `cross: invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `head: invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`"
+    ],
+    "sha256": "2183014bee451ddebb063da8dd7c1c6b622ded6972b53689ec3ff60db9017ac1",
+    "verdict": "**Verdict:** INCOMPLETE"
+  },
+  "mi1392": {
+    "details": [
+      "- `B` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `H` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `X` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `base: invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `cross: invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `head: invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`"
+    ],
+    "sha256": "2b78434f08f42634aeaf87e96745a887a82ffd6256e2bf00d5f14c91ed04d3e0",
+    "verdict": "**Verdict:** INCOMPLETE"
+  },
+  "mi1393": {
+    "details": [
+      "- `B` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `H` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `X` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `base: invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `cross: invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`",
+      "- `head: invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_more.py::LastTests::test_basic: setup,call,call,call,call,call,call,call,call,teardown`"
+    ],
+    "sha256": "0f0d6350d0ec5d4fb0b01d8f2979452e3b22c497ec4b950421d9755c2f71d428",
+    "verdict": "**Verdict:** INCOMPLETE"
+  },
+  "ss347": {
+    "details": [
+      "- `B` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `H` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `X` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `base: invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `cross: invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `head: invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`"
+    ],
+    "sha256": "7d6a8e6f6502ff9814aa97fa8fab377977fcc877ee89c115b47ddd7b7d3df71a",
+    "verdict": "**Verdict:** INCOMPLETE"
+  },
+  "ss348": {
+    "details": [
+      "- `B` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `H` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `X` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `base: invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `cross: invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `head: invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`"
+    ],
+    "sha256": "69a530ad3b99f3806216eba71619dfbe80d413d64372a05506164fd02a6c9a62",
+    "verdict": "**Verdict:** INCOMPLETE"
+  },
+  "ss349": {
+    "details": [
+      "- `B` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `H` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `X` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `base: invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `cross: invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `head: invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`"
+    ],
+    "sha256": "12fc3ff633335b13ca6efa017e59625be1c28614f2971a6a6d0f75c6b13912a5",
+    "verdict": "**Verdict:** INCOMPLETE"
+  },
+  "ss360": {
+    "details": [
+      "- `B` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `H` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `X` attempt 0: executed=unavailable, passed=0, failed=0, error=0, skipped=0, xfail=0, xpass=0, deselected=0",
+      "  - `invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `base: invalid pytest evidence (B attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `cross: invalid pytest evidence (X attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`",
+      "- `head: invalid pytest evidence (H attempt 0): PHASE_SEQUENCE tests/test_extra/test_soup_contains_own.py::TestSoupContainsOwn::test_contains_own_mixed: setup,call,call,call,call,call,call,teardown`"
+    ],
+    "sha256": "301e1e3cab8227b7f828b0a1d7c112b926783634fc534f1e60a2e55e80c6b616",
+    "verdict": "**Verdict:** INCOMPLETE"
+  }
+}

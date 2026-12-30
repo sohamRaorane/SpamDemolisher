@@ -1,0 +1,17 @@
+{
+  "cases": [
+    {
+      "case_id": "odd",
+      "input": [
+        "<div><b id=\"a\"></b><b id=\"b\"></b><b id=\"c\"></b></div>",
+        "b:nth-child(odd)"
+      ],
+      "result": [
+        "a",
+        "c"
+      ]
+    }
+  ],
+  "harness_digest": "sha256:e937f794c575501c06d2f38a3e81f7b33cf39e19275e1919ffd1a5ff65994d35",
+  "schema_version": 1
+}

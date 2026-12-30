@@ -1,0 +1,1 @@
+{"schema_version": 1, "harness_digest": "sha256:4dabc0a99ff9b06eb7ef02626e26ed6d5fff376362059cb31b81da99bb92e7b4", "cases": [{"case_id": "string", "input": ["string", 1, 3], "result": ["str", ["b", "c"]]}, {"case_id": "range", "input": ["range", 1, 3], "result": ["range", [1, 2]]}]}

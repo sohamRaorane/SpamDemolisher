@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "case_id": "combination",
+      "input": [
+        "adf",
+        "abcdefg"
+      ],
+      "result": 20
+    }
+  ],
+  "harness_digest": "sha256:3ebafc006eaefcff1e5a715e0fc5dcb20e05393f5ad6d83268bae0f7019b2618",
+  "schema_version": 1
+}

@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {
+      "case_id": "muted",
+      "input": [
+        "<video id=\"a\" muted></video><video id=\"b\"></video>",
+        "video:muted"
+      ],
+      "result": [
+        "a"
+      ]
+    }
+  ],
+  "harness_digest": "sha256:bcb42e8e7ecd7cce4fae8ce9cc9ea897a023cdaccf1008bd532d676d4261abed",
+  "schema_version": 1
+}

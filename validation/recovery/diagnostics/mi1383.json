@@ -1,0 +1,1 @@
+["DIFFERENT", null, ["FAIL", ["range (regression): expected {\"result\":[\"range\",[1,2]]}, base {\"result\":[\"range\",[1,2]]}, head {\"exception_type\":\"TypeError\"}", "string (regression): expected {\"result\":[\"str\",[\"b\",\"c\"]]}, base {\"result\":[\"str\",[\"b\",\"c\"]]}, head {\"result\":[\"str\",[\"<overlong string>\"]]}"]]]

@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "case_id": "namespace-key",
+      "exception_type": "TypeError",
+      "input": [
+        3,
+        "example"
+      ]
+    }
+  ],
+  "harness_digest": "sha256:43a82d40f58ca6a183a2ceaa0215e974602a300f5fecbd6a325460a274d3395e",
+  "schema_version": 1
+}

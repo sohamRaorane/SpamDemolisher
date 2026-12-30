@@ -1,0 +1,518 @@
+{
+  "prs": [
+    {
+      "api_base": "537d072664390021db756f9d158f4a68b85ff930",
+      "author": "facelessuser",
+      "base": "537d072664390021db756f9d158f4a68b85ff930",
+      "expected_evidence": [
+        "regression"
+      ],
+      "expected_import": "soupsieve",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "648c97a613962b266ae8abeea7dcc66a903d42715088a0ae0b13578d1403fdc5",
+        "harness.py": "2a2a86223b93521a9a9138a5326a1c6c346577080d61d07b43b0737099a4cd94",
+        "requirements.lock": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+        "truth.md": "06e0241c771b596603e5a3a32879f1f2a06d9228e2e071458d1bea8aaf47d823"
+      },
+      "head": "5dcff9849fd0168e41436eaae0763bfa07854340",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss304",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "merged": "2026-09-23T17:28:36Z",
+      "number": 304,
+      "oracle": "Only a precedes b. The new cache includes an earlier sibling. See upstream issue 314 and the three-element regression in PR 316 test_only_later_siblings_valid.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "docs/src/dictionary/en-custom.txt",
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/css_match.py",
+        "tests/test_level1/test_descendant.py",
+        "tests/test_level1/test_type.py",
+        "tests/test_level2/test_attribute.py",
+        "tests/test_level3/test_nth_child.py",
+        "tests/test_level3/test_subsequent_sibling.py",
+        "tests/test_level4/test_has.py",
+        "tests/test_performance.py",
+        "tests/util.py"
+      ],
+      "probe": "later-sibling",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "FAIL"
+      ],
+      "role": "OWNER",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Employ caching to speed up various cases of general sibling combinator",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "regression",
+      "url": "https://github.com/facelessuser/soupsieve/pull/304"
+    },
+    {
+      "api_base": "8df4abf92263cefc7c0036810a4afdd8357f4bea",
+      "author": "facelessuser",
+      "base": "8df4abf92263cefc7c0036810a4afdd8357f4bea",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "soupsieve",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "183e60679657f154e66ae3a90da67313626d396cc75070e713d6f534de976950",
+        "harness.py": "e937f794c575501c06d2f38a3e81f7b33cf39e19275e1919ffd1a5ff65994d35",
+        "requirements.lock": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+        "truth.md": "ef7c4fad6f7ab8a82d12dc1bae9c8adc04a84919a8a39f88322e3c34f4a29536"
+      },
+      "head": "3eed3840c0cd6d321dd0ed6014224633fd16e7b4",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss301",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "merged": "2026-09-23T01:31:28Z",
+      "number": 301,
+      "oracle": "Caching must preserve positions one and three for odd indices.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/api.md",
+        "soupsieve/__init__.py",
+        "soupsieve/css_match.py",
+        "soupsieve/util.py",
+        "tests/test_level3/test_nth_child.py"
+      ],
+      "probe": "odd",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "role": "OWNER",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Use caching to increase performance of nth-* family of selectors",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/facelessuser/soupsieve/pull/301"
+    },
+    {
+      "api_base": "99445a1a843600156a33db143d74243eb10f64d3",
+      "author": "facelessuser",
+      "base": "99445a1a843600156a33db143d74243eb10f64d3",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "soupsieve",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "00c591ddfe2c8c8b2e0cde7539e17edd72bf5b79a2b43eecb84d733312ee54c2",
+        "harness.py": "9e85ef4da318f9c87a963c25a52f6e3dbd4bde5b42f283ecd721de809ccbf1a1",
+        "requirements.lock": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+        "truth.md": "0c649aacf1bd69fa72e0f2d7d7e8f6442fbbe05d1047a660686c0da9e4f6c395"
+      },
+      "head": "5e4816abcb4264017d83500502bf4ca36ad94345",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss315",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "merged": "2026-10-12T12:02:33Z",
+      "number": 315,
+      "oracle": "The document is not an element parent. Use html.parser to avoid implicit html/body wrappers. See test_document_object_not_parent.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "tests/test_level2/test_child.py"
+      ],
+      "probe": "root",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "role": "OWNER",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "BeautifulSoup object is not a parent",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/facelessuser/soupsieve/pull/315"
+    },
+    {
+      "api_base": "cb9fe6ab7871028c5c512e8d46ed15faf1eafa2e",
+      "author": "facelessuser",
+      "base": "cb9fe6ab7871028c5c512e8d46ed15faf1eafa2e",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "soupsieve",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "71ae8045aaaf1a91203ac4d9b82e96d73955a75ff9fe4350bad8bdb89e5b22f7",
+        "harness.py": "481d002afa066389b420f3f660f46d720bc762f2c2e8c7fdf6bf42b3904abb2e",
+        "requirements.lock": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+        "truth.md": "8affd51c3f49b0f03b354fe69fc7c073b96d27af80d32aecca2b68d70fe462db"
+      },
+      "head": "a6d4d1a257015c460549d7e5e57f6935dffd11e3",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss399",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "merged": "2026-12-24T14:21:49Z",
+      "number": 399,
+      "oracle": "A positive index larger than the sibling count should select nothing, even beyond the integer digit limit. See the added clamping assertions.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/css_match.py",
+        "soupsieve/css_parser.py",
+        "tests/test_level3/test_nth_child.py",
+        "tests/test_level4/test_in_range.py"
+      ],
+      "probe": "clamp",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "role": "OWNER",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Fix/clamp nth values",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/facelessuser/soupsieve/pull/399"
+    },
+    {
+      "api_base": "1b34bdb609b34c9b7cd2fd8537fd02a13deacf16",
+      "author": "facelessuser",
+      "base": "1b34bdb609b34c9b7cd2fd8537fd02a13deacf16",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "soupsieve",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "89ee6b12bba4914748ced8c0823f4ca98a6e0bb5fa4a0351865f36ef456d9497",
+        "harness.py": "016152f0a00808c8f8052e9a5d3b01dedb27317f1cf75ae02d76cb848419595e",
+        "requirements.lock": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+        "truth.md": "38df58dd0f377be8adfa89c75b6bcb1c3a2513f18b06c4718528d28e0f16064b"
+      },
+      "head": "46003e4006189bdc38b1c7b88a122310d429ee33",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss383",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "merged": "2026-12-13T16:07:53Z",
+      "number": 383,
+      "oracle": "The added CustomSelectors flags argument must allow nested has under NOSTRICT, matching only the outer div.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "docs/src/dictionary/en-custom.txt",
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/api.md",
+        "soupsieve/__init__.py",
+        "soupsieve/css_types.py",
+        "tests/test_extra/test_custom.py"
+      ],
+      "probe": "custom",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "role": "OWNER",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "CustomSelectors should accept ignore and flags as well",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/facelessuser/soupsieve/pull/383"
+    },
+    {
+      "api_base": "09e106dc0fd6579c0327801fdcceb380ff60170e",
+      "author": "facelessuser",
+      "base": "09e106dc0fd6579c0327801fdcceb380ff60170e",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "soupsieve",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "d8b699e8ae1bd991a2a8fdc6c6687105dbe5e094923d721217fe7c5116f739d3",
+        "harness.py": "88908eea1d544a4f4a69e1d89bc08c002e730c07f4e94b81c813fee32f01bd70",
+        "requirements.lock": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+        "truth.md": "f01c45fcae81c82018c15098d54f9ee70c417ce8513ba6ac9af74ca43badcc84"
+      },
+      "head": "88165548e2efcc5b92a53d6e72c7cd84ed05ee6a",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss289",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "merged": "2026-01-19T14:58:31Z",
+      "number": 289,
+      "oracle": "The attribute parser fix must preserve exact matching for a valid quoted attribute. This control does not measure malformed input performance.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_parser.py",
+        "tests/test_extra/test_attribute.py"
+      ],
+      "probe": "attribute",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "role": "OWNER",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Attribute pattern fix",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/facelessuser/soupsieve/pull/289"
+    },
+    {
+      "api_base": "f89979745e12e83dbb31dde910a0ad08e9c5c717",
+      "author": "facelessuser",
+      "base": "f89979745e12e83dbb31dde910a0ad08e9c5c717",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "soupsieve",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "49c73a64dbe6b03167be73e01031ba580719cfa98f55d8fe732722f8e5e09805",
+        "harness.py": "43a82d40f58ca6a183a2ceaa0215e974602a300f5fecbd6a325460a274d3395e",
+        "requirements.lock": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+        "truth.md": "e57ea0a177e9b74271022b8a56ae21a2f5c1bc8c97df421b7a472820157e3b42"
+      },
+      "head": "cbf5a7ebcd19d5d2315d02280b50792ac2eaf8ea",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss288",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "merged": "2026-01-15T15:14:10Z",
+      "number": 288,
+      "oracle": "The new invalid namespace key test requires rejecting a non-string key.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "soupsieve/css_types.py",
+        "soupsieve/pretty.py",
+        "tests/test_api.py",
+        "tests/test_level4/test_in_range.py",
+        "tests/test_level4/test_out_of_range.py"
+      ],
+      "probe": "namespace-key",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "role": "OWNER",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Various fixes by @mundanevision20",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/facelessuser/soupsieve/pull/288"
+    },
+    {
+      "api_base": "48be2ee7e99d786d22187990e0d9751a07f3e038",
+      "author": "facelessuser",
+      "base": "48be2ee7e99d786d22187990e0d9751a07f3e038",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "soupsieve",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "5b8d96b29a4b831a97e6180257e39b835e1759c74906260fa05bcd90e1f72a80",
+        "harness.py": "bcb42e8e7ecd7cce4fae8ce9cc9ea897a023cdaccf1008bd532d676d4261abed",
+        "requirements.lock": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+        "truth.md": "1abc0fb7efb125c39ae701007da887ab86c3c41d8b3cbf5cf2b2921bcdf33c19"
+      },
+      "head": "88f73fc30a264ff6ffb972195f877f223bbba44e",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss280",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "merged": "2025-04-20T18:41:28Z",
+      "number": 280,
+      "oracle": "The newly implemented selector must match the muted video alone, as in test_muted.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "docs/src/dictionary/en-custom.txt",
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/selectors/pseudo-classes.md",
+        "docs/src/markdown/selectors/unsupported.md",
+        "mkdocs.yml",
+        "pyproject.toml",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "soupsieve/css_parser.py",
+        "tests/test_level4/test_muted.py",
+        "tests/test_level4/test_open.py"
+      ],
+      "probe": "muted",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "role": "OWNER",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Add new selectors and move some existing selectors out of experimental",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/facelessuser/soupsieve/pull/280"
+    },
+    {
+      "api_base": "bb951d417bccb5e97f3b6438b485a54acef4caa6",
+      "author": "bbayles",
+      "base": "e5e076557ad92641081b5c136fc2f47ae00c36de",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "more_itertools",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "87ddc7547fcb26c8051b38f41042feb3213c7d49cb63cc2ab577509fa99b40e8",
+        "harness.py": "3ebafc006eaefcff1e5a715e0fc5dcb20e05393f5ad6d83268bae0f7019b2618",
+        "requirements.lock": "ff764ab24eb63152b9b668d70cdf9e3f332cbfa4b0480e5dd285f4933652b40d",
+        "truth.md": "22dc90b9ffad4d5a26290104e20da8652702aced073daa01a012bb3f9f25d74f"
+      },
+      "head": "7df0f55010c357dc991ec13138dbdc0d8909e64d",
+      "head_repo": "more-itertools/more-itertools",
+      "id": "mi1401",
+      "image": "sha256:e2a31b399934e5ec66aa3eddd8b91f120d02b01e579da8345b7dd6c7bc4612d2",
+      "image_python": "3.12.16",
+      "merged": "2026-12-10T22:28:06Z",
+      "number": 1401,
+      "oracle": "Renaming a loop variable must preserve the documented lexicographic index 20.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "more_itertools/more.py"
+      ],
+      "probe": "combination",
+      "python": "3.12",
+      "repo": "more-itertools/more-itertools",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "role": "COLLABORATOR",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Update docstring for stagger",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/more-itertools/more-itertools/pull/1401"
+    },
+    {
+      "api_base": "dee080e17b6f9130c3e381f49578caa258e08a36",
+      "author": "bbayles",
+      "base": "dee080e17b6f9130c3e381f49578caa258e08a36",
+      "expected_evidence": [
+        "met",
+        "fixed"
+      ],
+      "expected_import": "more_itertools",
+      "hashes": {
+        "Dockerfile": "c6004cfb43cc4a6cd008cadcdc41b1ccf6dc727671e2947554aab807afb2a600",
+        "expectations.json": "f486f6cd22e1a7d13f0ed8868c7dd5209a128aeeb5bd1a12a0cc7581bea284bd",
+        "harness.py": "3107b503c5bebd5124f2766be1ef1dad4e3ba82b407f55f15e46f343797b7115",
+        "requirements.lock": "ff764ab24eb63152b9b668d70cdf9e3f332cbfa4b0480e5dd285f4933652b40d",
+        "truth.md": "69606f65fbc5e98f11e288c96b0f8da6bbf65df3b7b717bb019fa3ffc342ee55"
+      },
+      "head": "359210bf776b07daaf9f697105b6b675a8abe988",
+      "head_repo": "more-itertools/more-itertools",
+      "id": "mi1420",
+      "image": "sha256:e2a31b399934e5ec66aa3eddd8b91f120d02b01e579da8345b7dd6c7bc4612d2",
+      "image_python": "3.12.16",
+      "merged": "2026-12-27T17:46:15Z",
+      "number": 1420,
+      "oracle": "The intentional revert removes the beyond-end test. In-range seek to index one followed by a relative step of one must retain the last item. Expect a warning for the removed test_relative_seek_past_end.",
+      "origin": "historical",
+      "outer_timeout": 7500,
+      "paths": [
+        "more_itertools/more.py",
+        "tests/test_more.py"
+      ],
+      "probe": "seek",
+      "python": "3.12",
+      "repo": "more-itertools/more-itertools",
+      "required": [
+        "WARN"
+      ],
+      "role": "COLLABORATOR",
+      "seed": 0,
+      "source_roots": [],
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Revert \"Fix relative seek after seeking past end\"",
+      "trust_basis": "GitHub REST merged pull list, author_association and head.repo.full_name matched base.repo.full_name",
+      "truth": "intended",
+      "url": "https://github.com/more-itertools/more-itertools/pull/1420"
+    }
+  ],
+  "schema": 1,
+  "thresholds": {
+    "agreement": "3/3 every PR",
+    "completed_prs_min": 7,
+    "false_fail_max": 0,
+    "known_introductions": "all with named rule",
+    "line_evidence": "30/30"
+  },
+  "tool_sha": "5349beef900a3b151463553b4a789bdbe7e2531b"
+}

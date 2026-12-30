@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "case_id": "root",
+      "input": [
+        "<r id=\"r\"><c></c></r>",
+        "* > r"
+      ],
+      "result": []
+    }
+  ],
+  "harness_digest": "sha256:9e85ef4da318f9c87a963c25a52f6e3dbd4bde5b42f283ecd721de809ccbf1a1",
+  "schema_version": 1
+}

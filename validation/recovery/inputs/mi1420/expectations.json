@@ -1,0 +1,21 @@
+{
+  "cases": [
+    {
+      "case_id": "seek",
+      "input": [
+        [
+          0,
+          1,
+          2
+        ],
+        1,
+        1
+      ],
+      "result": [
+        2
+      ]
+    }
+  ],
+  "harness_digest": "sha256:3107b503c5bebd5124f2766be1ef1dad4e3ba82b407f55f15e46f343797b7115",
+  "schema_version": 1
+}

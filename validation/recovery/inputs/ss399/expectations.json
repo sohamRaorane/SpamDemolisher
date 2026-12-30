@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "case_id": "clamp",
+      "input": [
+        "<p id=\"p\"></p>",
+        4600
+      ],
+      "result": []
+    }
+  ],
+  "harness_digest": "sha256:481d002afa066389b420f3f660f46d720bc762f2c2e8c7fdf6bf42b3904abb2e",
+  "schema_version": 1
+}

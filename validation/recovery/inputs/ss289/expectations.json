@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {
+      "case_id": "attribute",
+      "input": [
+        "<p id=\"a\" data-x=\"v\"></p><p id=\"b\"></p>",
+        "p[data-x=\"v\"]"
+      ],
+      "result": [
+        "a"
+      ]
+    }
+  ],
+  "harness_digest": "sha256:88908eea1d544a4f4a69e1d89bc08c002e730c07f4e94b81c813fee32f01bd70",
+  "schema_version": 1
+}

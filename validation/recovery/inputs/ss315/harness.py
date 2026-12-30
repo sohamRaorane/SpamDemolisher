@@ -1,0 +1,15 @@
+import json
+import soupsieve as sv
+from bs4 import BeautifulSoup
+
+inputs = ['<r id="r"><c></c></r>', '* > r']
+result = error = None
+try:
+    doc = BeautifulSoup(inputs[0], 'html.parser')
+    tags = sv.select(inputs[1], doc)
+    result = [tag.get('id') for tag in tags]
+except Exception as exc:
+    error = type(exc).__name__
+
+case = dict(case_id='root', input=inputs, result=result, exception_type=error, visible_state={})
+print(json.dumps(dict(schema_version=1, cases=[case]), sort_keys=True))

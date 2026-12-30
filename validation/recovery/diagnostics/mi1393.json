@@ -1,0 +1,1 @@
+["NO DIFFERENCE OBSERVED", null, ["PASS", ["range (met): expected {\"result\":[\"range\",[1,2]]}, base {\"result\":[\"range\",[1,2]]}, head {\"result\":[\"range\",[1,2]]}", "string (met): expected {\"result\":[\"str\",[\"b\",\"c\"]]}, base {\"result\":[\"str\",[\"b\",\"c\"]]}, head {\"result\":[\"str\",[\"b\",\"c\"]]}"]]]

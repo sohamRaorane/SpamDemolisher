@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {
+      "case_id": "later-sibling",
+      "input": [
+        "<div id=\"1\"><a id=\"2\"></a><b id=\"3\"></b><c id=\"4\"></c></div>",
+        "div > :has(~ b)"
+      ],
+      "result": [
+        "2"
+      ]
+    }
+  ],
+  "harness_digest": "sha256:2a2a86223b93521a9a9138a5326a1c6c346577080d61d07b43b0737099a4cd94",
+  "schema_version": 1
+}

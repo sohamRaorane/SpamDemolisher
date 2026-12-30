@@ -1,5 +1,31 @@
 # Current handoff
 
+## WP6 differential verdicts
+
+Implemented on work/wp1-wp2-integrated from 91c94170. The internal
+`run_differential` entry point is for trusted authors only. It compares
+base, head and head with base tests. Candidates share two fresh repeat
+pairs. The legacy project runner continues to report INCOMPLETE.
+WP7 must enforce the trust decision and publish the verdict and caveat.
+
+The entry-point test initially exited 1 on a missing import. Review found
+pytest argument-file expansion, missing collection skips and overbroad
+hexadecimal normalization. Regression tests reproduced the issues. Independent
+recheck cleared all three after fixes. The eight staged Python files matched
+the Linux checkout by Git object hash.
+
+- Windows `python -m pytest -q --tb=line -rs tests/test_project_differential.py tests/test_cross_snapshot.py tests/test_pytest_evidence.py tests/test_differential.py`
+  exited 0 with 117 passed, including all 11 Docker scenarios using the
+  reviewed HTTPX environment and artifacts/phase-2/httpx-test-requirements.lock.
+  These are synthetic commits, not HTTPX PR validation.
+- Linux `python -m pytest -q -rs --tb=line` exited 0 with 1,292 passed
+  and 46 platform or Docker skips. Earlier focused project, reducer, overlay
+  and evidence tests exited 0 with 287 passed before the review fixes.
+- Linux `ruff check src tests`, `ruff format --check src tests`,
+  `python -m mypy src`, `python -m mypy --platform win32 src`,
+  `python -m compileall -q src` and staged `git diff --cached --check`
+  all exited 0. Release verification remains open.
+
 ## WP3–WP5 integration and later work in progress
 
 On the combined branch based on `34bbbcf3`, the pip parser, dependency views,

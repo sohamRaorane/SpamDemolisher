@@ -172,3 +172,95 @@ def test_collection_and_test_candidates_are_independent() -> None:
     assert result.regressions == ("target",)
     assert result.warnings == ("flaky head collection error",)
     assert result.collection_failure is None
+
+
+def observed(outcome: Outcome, identity: str = "") -> RunObservation:
+    return RunObservation(
+        tests=suite(outcome).tests,
+        executed=1 if outcome == "skipped" else 2,
+        failure_ids=(("target", identity),) if identity else (),
+    )
+
+
+@pytest.mark.parametrize("old", ["skipped", "xfail", "xpass"])
+def test_previously_nonfailing_test_requires_confirmation(old: Outcome) -> None:
+    from specoracle.verify.differential import needs_reruns
+
+    pair = observed(old), observed("failed", "assert a")
+    assert needs_reruns(*pair)
+    result = reduce_differential(*pair, PASS, reruns=(pair, pair))
+    assert result.status == "FAIL"
+    assert result.regressions == ("target",)
+    mixed = reduce_differential(*pair, PASS, reruns=(pair, (PASS, pair[1])))
+    assert mixed.status == "WARN"
+
+
+@pytest.mark.parametrize("outcome", ["skipped", "xfail", "xpass"])
+def test_partial_execution_warns(outcome: Outcome) -> None:
+    run = observed(outcome)
+    result = reduce_differential(run, run, run)
+    assert result.status == "WARN"
+    if outcome != "xpass":
+        assert "target" in result.unchecked
+
+
+@pytest.mark.parametrize("outcome", ["skipped", "xfail"])
+def test_no_comparison_on_head(outcome: Outcome) -> None:
+    head = RunObservation((("target", outcome),), executed=0)
+    assert reduce_differential(PASS, head, PASS).status == "INCOMPLETE"
+
+
+def test_failed_tests_must_match_identity() -> None:
+    first = observed("failed", "assert a")
+    assert reduce_differential(first, first, first).preexisting == ("target",)
+    for other in (
+        observed("error", "assert a"),
+        observed("failed", "b"),
+        observed("failed"),
+    ):
+        result = reduce_differential(first, other, PASS)
+        assert result.status == "WARN"
+        assert not result.preexisting
+        result = reduce_differential(
+            PASS, first, PASS, reruns=((PASS, first), (PASS, other))
+        )
+        assert result.status == "WARN"
+        assert not result.regressions
+
+
+def test_deselections_and_instability_outside_candidate() -> None:
+    from dataclasses import replace
+
+    head = replace(observed("failed", "assert a"), deselected=("disabled",))
+    changed = replace(head, tests=(*head.tests, ("extra", "passed")), executed=3)
+    result = reduce_differential(
+        PASS, head, PASS, reruns=((PASS, changed), (PASS, head))
+    )
+    assert result.status == "FAIL"
+    assert "disabled" in result.unchecked
+    assert any("extra" in msg for msg in result.warnings)
+    assert result.caveat == (
+        "Evidence is process-reported by the project's pytest run; valid only for trusted authors."
+    )
+
+
+def test_structured_observations_require_cross_evidence() -> None:
+    run = observed("passed")
+    missing = reduce_differential(run, run)
+    assert missing.status == "INCOMPLETE"
+    assert missing.incomplete_reasons == ("cross: missing observation",)
+    narrower = reduce_differential(
+        run, run, RunObservation((("anchor", "passed"),), executed=1)
+    )
+    assert narrower.status == "WARN"
+    assert "target" in narrower.unchecked
+
+
+def test_invalid_deselection_is_not_a_new_failure() -> None:
+    from dataclasses import replace
+
+    base = replace(observed("passed"), deselected=("target",))
+    head = observed("failed", "assert a")
+    result = reduce_differential(base, head, PASS, reruns=((base, head), (base, head)))
+    assert result.status == "INCOMPLETE"
+    assert not result.regressions

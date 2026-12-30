@@ -7,6 +7,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import shlex
 import signal
 import subprocess
@@ -14,12 +15,14 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Any, Sequence
 
+from .differential import DifferentialResult, RunObservation
+from .source_layout import _module_path
 from .sandbox import (
     DEFAULT_IMAGE,
     MAX_MANIFEST_BYTES,
@@ -285,6 +288,8 @@ class ProjectRun:
     status: str
     reason: str | None
     result: SandboxResult | None
+    observation: RunObservation | None = None
+    diagnostics: tuple[str, ...] = ()
 
 
 def _git(repo: Path, *args: str) -> bytes:
@@ -1031,6 +1036,26 @@ def _unique_json_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+@dataclass(frozen=True)
+class _Attempt:
+    side: str
+    index: int
+    test_path: str
+
+
+# Probe the trusted interpreter before enabling the staged PYTHONPATH.
+_START_PYTEST = """
+import importlib.util, os, sys
+args = [sys.executable, '-P', '-m', 'pytest']
+if importlib.util.find_spec('xdist'):
+    args.extend(['-n', '0'])
+if importlib.util.find_spec('pytest_randomly'):
+    args.extend(['-p', 'no:randomly'])
+os.environ['PYTHONHASHSEED'] = '0'
+os.execv(sys.executable, args + sys.argv[1:])
+"""
+
+
 def run_project_tests(
     repo: Path,
     revision: str,
@@ -1052,6 +1077,7 @@ def run_project_tests(
         output_bytes=8 * 1024 * 1024,
     ),
     docker_executable: str = "docker",
+    _attempt: _Attempt | None = None,
 ) -> ProjectRun:
     """Run the whole project test command from a pinned committed snapshot.
 
@@ -1126,7 +1152,12 @@ def run_project_tests(
             "project snapshot uses the reserved __specoracle__ namespace",
             None,
         )
-    trusted_files = _tree(repo_path, trusted)
+    base_modes: set[str] = set()
+    trusted_files = (
+        _tree(repo_path, trusted, base_modes)
+        if _attempt and _attempt.side == "X"
+        else _tree(repo_path, trusted)
+    )
     diagnostics: list[str] = []
     if pytest_config_changed(trusted_files, files):
         diagnostics.append("pytest configuration changed")
@@ -1297,6 +1328,26 @@ def run_project_tests(
             )
     except SourceLayoutError as exc:
         return incomplete(f"project source layout could not be verified: {exc}", digest)
+    nonce = secrets.token_hex(16)
+    if _attempt is not None:
+        from . import pytest_evidence
+        from .cross_snapshot import cross_snapshot
+
+        if _attempt.side == "X":
+            production = {
+                path
+                for name in expected_imports
+                if (path := _module_path(name, files, normalized_roots))
+            }
+            files, modes = cross_snapshot(
+                trusted_files,
+                files,
+                base_modes,
+                executable_paths,
+                _attempt.test_path,
+                production,
+            )
+            executable_paths = set(modes)
     result: SandboxResult | None = None
     try:
         with tempfile.TemporaryDirectory(prefix="specoracle-project-") as temporary:
@@ -1310,8 +1361,12 @@ def run_project_tests(
             plugin_path = "__specoracle__/project_run_evidence.py"
             plugin_source = root / plugin_path
             plugin_source.parent.mkdir(parents=True, exist_ok=True)
-            plugin_bytes = _pytest_evidence_plugin(
-                expected_imports, files, source_roots=normalized_roots
+            plugin_bytes = (
+                pytest_evidence.plugin(nonce, tuple(expected_imports))
+                if _attempt
+                else _pytest_evidence_plugin(
+                    expected_imports, files, source_roots=normalized_roots
+                )
             ).encode("utf-8")
             source_roots_path = "__specoracle__/source-roots.json"
             source_roots_bytes = json.dumps(
@@ -1349,6 +1404,8 @@ def run_project_tests(
                 *(("--import-mode=append",) if normalized_roots else ()),
                 *command[3:],
             )
+            if _attempt:
+                run_command = ("python", "-I", "-c", _START_PYTEST, *run_command[4:])
             effective_limits = project_limits(
                 limits, [len(content) for content in staged_files.values()]
             )
@@ -1378,6 +1435,70 @@ def run_project_tests(
         return incomplete("sandbox cleanup failed", digest, result)
     if result.exit_code is None:
         return incomplete("sandbox returned no test exit status", digest, result)
+    if _attempt:
+        try:
+            evidence = pytest_evidence.decode(result.stdout, nonce, result.exit_code)
+            if not _python_version_matches(python_version, evidence.python_version):
+                raise ProjectRunError("sandbox Python version mismatch")
+            syntax = evidence.syntax_path
+            if syntax and (syntax not in files or not syntax.endswith(".py")):
+                raise ProjectRunError("syntax failure outside staged Python source")
+            if evidence.collection_error and not syntax and _attempt.side != "X":
+                raise ProjectRunError(
+                    "unverified collection failure: " + evidence.collection_error
+                )
+            origins = dict(evidence.origins)
+            if set(origins) - set(expected_imports):
+                raise ProjectRunError("unexpected import origin")
+            for name in expected_imports:
+                expected = _module_path(name, files, normalized_roots)
+                if (
+                    name not in origins
+                    and syntax
+                    and syntax == expected
+                    and evidence.collection_error
+                ):
+                    continue
+                if not expected or origins.get(name) != expected:
+                    raise ProjectRunError(f"missing or invalid staged import: {name}")
+        except ValueError as exc:
+            return incomplete(f"invalid pytest evidence: {exc}", digest, result)
+        environment = sha256(
+            repr(
+                (
+                    digest,
+                    lock_digest,
+                    evidence.python_version,
+                    run_command,
+                    normalized_roots,
+                    effective_limits,
+                )
+            ).encode()
+        ).hexdigest()
+        observation = RunObservation(
+            tests=evidence.tests,
+            collection_error=evidence.collection_error,
+            failure_ids=evidence.failure_ids,
+            deselected=evidence.deselected,
+            executed=evidence.executed,
+            side=_attempt.side,
+            attempt=_attempt.index,
+            source_sha=commit,
+            test_sha=trusted if _attempt.side == "X" else commit,
+            environment_digest=environment,
+            origins=evidence.origins,
+            python_version=evidence.python_version,
+        )
+        return replace(
+            incomplete(
+                "process-reported evidence requires trusted comparison", digest, result
+            ),
+            observation=observation,
+            diagnostics=tuple(diagnostics),
+            limits=effective_limits,
+            import_origins=evidence.origins,
+            python_version=evidence.python_version,
+        )
     named_import_failure = import_failure_reason(result.stderr + "\n" + result.stdout)
     if named_import_failure is not None:
         return incomplete(named_import_failure, digest, result)
@@ -1423,4 +1544,156 @@ def run_project_tests(
         status,
         reason,
         result,
+    )
+
+
+@dataclass(frozen=True)
+class DifferentialReport:
+    result: DifferentialResult
+    observations: tuple[RunObservation, ...]
+    diagnostics: tuple[str, ...]
+    image_digest: str | None
+    lock_digest: str | None
+    limits: SandboxLimits
+    command: tuple[str, ...]
+
+
+def run_differential(
+    repo: Path,
+    base: str,
+    head: str,
+    *,
+    image: str,
+    external_lockfile: Path,
+    expected_imports: Sequence[str],
+    source_roots: Sequence[str] = (),
+    test_path: str = "tests",
+    python_version: str = "3.12",
+    limits: SandboxLimits = SandboxLimits(
+        timeout_seconds=600, cpus=2, memory="2g", pids=256, output_bytes=8 * 1024 * 1024
+    ),
+    docker_executable: str = "docker",
+) -> DifferentialReport:
+    """Compare a trusted author's committed suites using fresh sandbox attempts."""
+    from .cross_snapshot import CrossUnavailable
+    from .differential import needs_reruns, reduce_differential
+
+    command = ("python", "-m", "pytest", "-q", test_path)
+    observations: list[RunObservation] = []
+    diagnostics: list[str] = []
+    digest = lock_digest = None
+    effective = limits
+    try:
+        if not all(
+            re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha) for sha in (base, head)
+        ):
+            raise ProjectRunError("full commit SHAs are required")
+        if (
+            test_path.startswith(("-", "@"))
+            or _validate_staged_path(test_path).as_posix() != test_path
+        ):
+            raise ProjectRunError("invalid test selection")
+        if (
+            isinstance(expected_imports, str)
+            or not expected_imports
+            or any(
+                not all(p.isidentifier() for p in name.split("."))
+                for name in expected_imports
+            )
+            or len(set(expected_imports)) != len(expected_imports)
+        ):
+            raise ProjectRunError("unique expected imports required")
+        if external_lockfile.is_symlink() or external_lockfile.resolve().is_relative_to(
+            repo.resolve()
+        ):
+            raise ProjectRunError("reviewer lock must be outside the project")
+        with external_lockfile.open("rb") as stream:
+            data = stream.read(MAX_LOCKFILE_BYTES + 1)
+        if len(data) > MAX_LOCKFILE_BYTES:
+            raise ProjectRunError("reviewer lock exceeds size limit")
+        lock_digest = "sha256:" + sha256(data).hexdigest()
+        digest = _run_digest(image, docker_executable)
+        if not digest:
+            raise ProjectRunError("reviewer image unavailable")
+    except (OSError, ValueError, SandboxError) as error:
+        invalid = RunObservation(incomplete_reason=str(error))
+        return DifferentialReport(
+            reduce_differential(invalid, invalid),
+            (),
+            (),
+            digest,
+            lock_digest,
+            limits,
+            command,
+        )
+    pinned_image = digest
+
+    def observe(side: str, index: int = 0) -> RunObservation:
+        nonlocal effective
+        source = base if side == "B" else head
+        missing = RunObservation(
+            side=side,
+            attempt=index,
+            source_sha=source,
+            test_sha=head if side == "H" else base,
+        )
+        try:
+            run = run_project_tests(
+                repo,
+                source,
+                command=command,
+                trusted_revision=base,
+                image=pinned_image,
+                external_lockfile=external_lockfile,
+                image_lock_digest=lock_digest,
+                expected_imports=expected_imports,
+                source_roots=source_roots,
+                python_version=python_version,
+                limits=limits,
+                docker_executable=docker_executable,
+                _attempt=_Attempt(side, index, test_path),
+            )
+            diagnostics.extend(run.diagnostics)
+            obs = run.observation or replace(
+                missing, incomplete_reason=run.reason or "missing evidence"
+            )
+            if not observations:
+                effective = run.limits
+            elif (
+                run.observation
+                and observations[0].environment_digest != obs.environment_digest
+            ):
+                obs = replace(
+                    obs, incomplete_reason="environment changed between attempts"
+                )
+        except CrossUnavailable as exc:
+            obs = replace(missing, collection_error=f"cross unavailable: {exc}")
+        except (ValueError, OSError, SandboxError) as exc:
+            obs = replace(missing, incomplete_reason=str(exc))
+        observations.append(obs)
+        return obs
+
+    b = observe("B")
+    h = observe("H")
+    x = observe("X")
+    repeats = (
+        tuple((observe("B", i), observe("H", i)) for i in (1, 2))
+        if needs_reruns(b, h)
+        else ()
+    )
+    decision = reduce_differential(b, h, x, reruns=repeats)
+    if "pytest configuration changed" in diagnostics:
+        decision = replace(
+            decision,
+            status="WARN" if decision.status == "PASS" else decision.status,
+            warnings=(*decision.warnings, "test configuration changed"),
+        )
+    return DifferentialReport(
+        decision,
+        tuple(observations),
+        tuple(dict.fromkeys(diagnostics)),
+        digest,
+        lock_digest,
+        effective,
+        command,
     )

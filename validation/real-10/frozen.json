@@ -1,0 +1,440 @@
+{
+  "criteria": [
+    "at least 7 completed",
+    "both known introductions FAIL for the stated reason",
+    "zero false FAIL",
+    "three identical verdicts and normalized reports per PR",
+    "changed-line evidence in every report"
+  ],
+  "prs": [
+    {
+      "api": "https://api.github.com/repos/more-itertools/more-itertools/pulls/1383",
+      "author": "bbayles",
+      "base": "b891e1ff2f13d33dad577a6c99f17044712e6db3",
+      "evidence_links": [
+        "https://github.com/more-itertools/more-itertools/pull/1383",
+        "https://github.com/more-itertools/more-itertools/pull/1389",
+        "https://github.com/more-itertools/more-itertools/pull/1392"
+      ],
+      "expected_import": "more_itertools",
+      "harness_sha256": "704b3b03d70b6bbb6b3bd4bc85b7aeccb3e2e8e0c98d66c7df3a0ac768dc02aa",
+      "head": "9b2f584333716a1e3b6b545e82f76ab1568b3094",
+      "head_repo": "more-itertools/more-itertools",
+      "id": "mi1383",
+      "image": "sha256:e2a31b399934e5ec66aa3eddd8b91f120d02b01e579da8345b7dd6c7bc4612d2",
+      "image_python": "3.12.16",
+      "lock_sha256": "ff764ab24eb63152b9b668d70cdf9e3f332cbfa4b0480e5dd285f4933652b40d",
+      "merged": "2026-12-01T16:52:35Z",
+      "number": 1383,
+      "oracle": "Native string and range slices must keep their types and values. The new iterator constructor violates this. See #1389 and revert #1392.",
+      "origin": "historical",
+      "paths": [
+        "more_itertools/more.py",
+        "tests/test_more.py"
+      ],
+      "probe": "string",
+      "python": "3.12",
+      "repo": "more-itertools/more-itertools",
+      "required": [
+        "FAIL"
+      ],
+      "review_focus": "SequenceView slicing regression on str and range",
+      "role": "COLLABORATOR",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Issue 1374: Support slicing for more types",
+      "truth": "regression",
+      "url": "https://github.com/more-itertools/more-itertools/pull/1383"
+    },
+    {
+      "api": "https://api.github.com/repos/more-itertools/more-itertools/pulls/1392",
+      "author": "bbayles",
+      "base": "2fcba76555fe5dec0ccccc6b30e6dda584b288d2",
+      "evidence_links": [
+        "https://github.com/more-itertools/more-itertools/pull/1392"
+      ],
+      "expected_import": "more_itertools",
+      "harness_sha256": "704b3b03d70b6bbb6b3bd4bc85b7aeccb3e2e8e0c98d66c7df3a0ac768dc02aa",
+      "head": "a59ba81be87f92e6b75067837da1e21d8f5dd15e",
+      "head_repo": "more-itertools/more-itertools",
+      "id": "mi1392",
+      "image": "sha256:e2a31b399934e5ec66aa3eddd8b91f120d02b01e579da8345b7dd6c7bc4612d2",
+      "image_python": "3.12.16",
+      "lock_sha256": "ff764ab24eb63152b9b668d70cdf9e3f332cbfa4b0480e5dd285f4933652b40d",
+      "merged": "2026-12-07T17:21:12Z",
+      "number": 1392,
+      "oracle": "Revert restores native slicing. Loss of the newly added deque behavior is intentional.",
+      "origin": "historical",
+      "paths": [
+        "more_itertools/more.py",
+        "tests/test_more.py"
+      ],
+      "probe": "string",
+      "python": "3.12",
+      "repo": "more-itertools/more-itertools",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "review_focus": "Revert slicing change and restore native slicing",
+      "role": "COLLABORATOR",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Revert \"Issue 1374: Support slicing for more types\"",
+      "truth": "intended change",
+      "url": "https://github.com/more-itertools/more-itertools/pull/1392"
+    },
+    {
+      "api": "https://api.github.com/repos/more-itertools/more-itertools/pulls/1393",
+      "author": "bbayles",
+      "base": "a6df84dc0cc1ba03a7e54f8e6c5a5450b1bfffe5",
+      "evidence_links": [
+        "https://github.com/more-itertools/more-itertools/pull/1393"
+      ],
+      "expected_import": "more_itertools",
+      "harness_sha256": "704b3b03d70b6bbb6b3bd4bc85b7aeccb3e2e8e0c98d66c7df3a0ac768dc02aa",
+      "head": "4348a0ec0bae76c537765599e2229d6272daabb0",
+      "head_repo": "more-itertools/more-itertools",
+      "id": "mi1393",
+      "image": "sha256:e2a31b399934e5ec66aa3eddd8b91f120d02b01e579da8345b7dd6c7bc4612d2",
+      "image_python": "3.12.16",
+      "lock_sha256": "ff764ab24eb63152b9b668d70cdf9e3f332cbfa4b0480e5dd285f4933652b40d",
+      "merged": "2026-12-07T20:59:57Z",
+      "number": 1393,
+      "oracle": "Native slices keep their types. A deque slice returns a list.",
+      "origin": "historical",
+      "paths": [
+        "more_itertools/more.py",
+        "tests/test_more.py"
+      ],
+      "probe": "deque",
+      "python": "3.12",
+      "repo": "more-itertools/more-itertools",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "review_focus": "Slicing non-sliceable targets while preserving native slice types",
+      "role": "COLLABORATOR",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Issue 1374: Support slicing for more types, take 2",
+      "truth": "intended change",
+      "url": "https://github.com/more-itertools/more-itertools/pull/1393"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/306",
+      "author": "facelessuser",
+      "base": "934fa322d4d1a4f696603057f84651a75ca713f3",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/306",
+        "https://github.com/facelessuser/soupsieve/issues/309",
+        "https://github.com/facelessuser/soupsieve/pull/310"
+      ],
+      "expected_import": "soupsieve",
+      "harness_sha256": "df388bd40ffc4946f129fbc829ad2000dfe5fe46f06fd73712a4625be1d33c0d",
+      "head": "ba8e923dc4371f3d982d3fc2dcb064dd7031ef57",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss306",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "lock_sha256": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+      "merged": "2026-09-26T19:48:15Z",
+      "number": 306,
+      "oracle": "Removing the inverse :not wrapper incorrectly excludes an element without the attribute. See #309 and fix #310.",
+      "origin": "historical",
+      "paths": [
+        "docs/src/dictionary/en-custom.txt",
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/api.md",
+        "docs/src/markdown/selectors/basic.md",
+        "docs/src/markdown/selectors/pseudo-classes.md",
+        "soupsieve/__init__.py",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "soupsieve/css_parser.py",
+        "soupsieve/css_types.py",
+        "soupsieve/util.py",
+        "tests/test_api.py",
+        "tests/test_extra/test_custom.py",
+        "tests/test_level4/test_has.py",
+        "tests/util.py",
+        "tools/pycon.py"
+      ],
+      "probe": "inverse",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "FAIL"
+      ],
+      "review_focus": "Recursion removal and possible missing-attribute regression",
+      "role": "OWNER",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Recursion elimination",
+      "truth": "regression",
+      "url": "https://github.com/facelessuser/soupsieve/pull/306"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/310",
+      "author": "facelessuser",
+      "base": "e39e4e7fa57d693da8d1f2422a7c9a9c7a6d5cc7",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/310"
+      ],
+      "expected_import": "soupsieve",
+      "harness_sha256": "df388bd40ffc4946f129fbc829ad2000dfe5fe46f06fd73712a4625be1d33c0d",
+      "head": "dd8accad83e30e022f8bc20c7b52449225273eed",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss310",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "lock_sha256": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+      "merged": "2026-10-10T16:41:25Z",
+      "number": 310,
+      "oracle": "Missing attributes match !=, equivalent to negated equality.",
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "soupsieve/css_parser.py",
+        "soupsieve/css_types.py",
+        "tests/test_extra/test_attribute.py"
+      ],
+      "probe": "inverse",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "review_focus": "Inverse matching for missing attributes",
+      "role": "OWNER",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Fix regression with inverse attribute matching",
+      "truth": "intended change",
+      "url": "https://github.com/facelessuser/soupsieve/pull/310"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/316",
+      "author": "facelessuser",
+      "base": "3012f6d6af1a93b0a53a64a29ddd18f36d62744f",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/316"
+      ],
+      "expected_import": "soupsieve",
+      "harness_sha256": "df388bd40ffc4946f129fbc829ad2000dfe5fe46f06fd73712a4625be1d33c0d",
+      "head": "fe982cec40c823747c15913a2b4f7a94fff2c986",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss316",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "lock_sha256": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+      "merged": "2026-10-12T12:29:19Z",
+      "number": 316,
+      "oracle": "A preceding sibling cannot satisfy a following sibling relation.",
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/css_match.py",
+        "tests/test_level4/test_has.py"
+      ],
+      "probe": "sibling",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "review_focus": "Following versus preceding siblings under :has(~)",
+      "role": "OWNER",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Fix relative sibling logic under `:has(~)`",
+      "truth": "intended change",
+      "url": "https://github.com/facelessuser/soupsieve/pull/316"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/347",
+      "author": "facelessuser",
+      "base": "b7bc7d78ae5db77335ca39cc164daffe10ae3d32",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/347"
+      ],
+      "expected_import": "soupsieve",
+      "harness_sha256": "df388bd40ffc4946f129fbc829ad2000dfe5fe46f06fd73712a4625be1d33c0d",
+      "head": "ede6e95d744347318e5be6bcee0fbaff5e4b3f85",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss347",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "lock_sha256": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+      "merged": "2026-11-01T22:40:06Z",
+      "number": 347,
+      "oracle": "Template text must not determine the direction of its parent.",
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/about/development.md",
+        "docs/src/markdown/selectors/pseudo-classes.md",
+        "soupsieve/bidi.py",
+        "soupsieve/css_match.py",
+        "soupsieve/css_parser.py",
+        "tests/test_level4/test_dir.py",
+        "tools/gen_bidi.py"
+      ],
+      "probe": "direction",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "review_focus": "Directionality of auto inputs and non-HTML content",
+      "role": "OWNER",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Various `:dir` fixes",
+      "truth": "intended change",
+      "url": "https://github.com/facelessuser/soupsieve/pull/347"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/348",
+      "author": "facelessuser",
+      "base": "d0e5402eb70f1885a1101a8fbec0102fd9523e63",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/348"
+      ],
+      "expected_import": "soupsieve",
+      "harness_sha256": "df388bd40ffc4946f129fbc829ad2000dfe5fe46f06fd73712a4625be1d33c0d",
+      "head": "331a67ab9f5838e6ae89dbe404b292691d9b9f9f",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss348",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "lock_sha256": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+      "merged": "2026-11-01T23:00:18Z",
+      "number": 348,
+      "oracle": "The SVG namespace must be respected when selecting from an extracted SVG root.",
+      "origin": "historical",
+      "paths": [
+        "docs/src/dictionary/en-custom.txt",
+        "docs/src/markdown/about/changelog.md",
+        "soupsieve/css_match.py",
+        "tests/test_level3/test_namespace.py",
+        "tests/test_level4/test_dir.py"
+      ],
+      "probe": "namespace",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "review_focus": "Namespaces in documents without an HTML root",
+      "role": "OWNER",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Respect namespaces provided by the parser when root is not HTML element",
+      "truth": "intended change",
+      "url": "https://github.com/facelessuser/soupsieve/pull/348"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/349",
+      "author": "facelessuser",
+      "base": "cedc978fccf6f18a502eb5ef8c7ead59c97c9d9a",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/349"
+      ],
+      "expected_import": "soupsieve",
+      "harness_sha256": "df388bd40ffc4946f129fbc829ad2000dfe5fe46f06fd73712a4625be1d33c0d",
+      "head": "cb523804cf4868142d86e6072205ac878931e181",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss349",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "lock_sha256": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+      "merged": "2026-11-01T23:46:11Z",
+      "number": 349,
+      "oracle": "Document traversal must not include template content.",
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/faq.md",
+        "soupsieve/__meta__.py",
+        "soupsieve/css_match.py",
+        "tests/test_extra/test_template.py",
+        "tests/test_level3/test_subsequent_sibling.py",
+        "tests/test_level4/test_dir.py",
+        "tests/test_level4/test_indeterminate.py"
+      ],
+      "probe": "template",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "review_focus": "Template content and traversal",
+      "role": "OWNER",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Generally fix template handling",
+      "truth": "intended change",
+      "url": "https://github.com/facelessuser/soupsieve/pull/349"
+    },
+    {
+      "api": "https://api.github.com/repos/facelessuser/soupsieve/pulls/360",
+      "author": "facelessuser",
+      "base": "cb33de61856183b921b197aff2bb64997d0345e2",
+      "evidence_links": [
+        "https://github.com/facelessuser/soupsieve/pull/360"
+      ],
+      "expected_import": "soupsieve",
+      "harness_sha256": "df388bd40ffc4946f129fbc829ad2000dfe5fe46f06fd73712a4625be1d33c0d",
+      "head": "58bad9662c4db4e945c0c51b32333fe6ef5b75d1",
+      "head_repo": "facelessuser/soupsieve",
+      "id": "ss360",
+      "image": "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+      "image_python": "3.12.16",
+      "lock_sha256": "aeb0a4dcc6bd6f70f5930a76aa1067894a64146c6055a873dc56162ca5bb1295",
+      "merged": "2026-11-09T20:48:04Z",
+      "number": 360,
+      "oracle": "A trailing wildcard in en-* also matches en.",
+      "origin": "historical",
+      "paths": [
+        "docs/src/markdown/about/changelog.md",
+        "docs/src/markdown/selectors/pseudo-classes.md",
+        "soupsieve/css_match.py",
+        "tests/test_level4/test_lang.py"
+      ],
+      "probe": "language",
+      "python": "3.12",
+      "repo": "facelessuser/soupsieve",
+      "required": [
+        "PASS",
+        "WARN"
+      ],
+      "review_focus": "Malformed language tags and wildcard ranges",
+      "role": "OWNER",
+      "seed": 0,
+      "test_path": "tests",
+      "timeout_s": 600,
+      "title": "Fixes for ill-formed tags and wildcard ranges",
+      "truth": "intended change",
+      "url": "https://github.com/facelessuser/soupsieve/pull/360"
+    }
+  ],
+  "tool": "eb065dbb1a353990148a0e9e01692a496df91268"
+}

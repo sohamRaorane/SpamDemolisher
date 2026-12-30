@@ -1,0 +1,36 @@
+From efa9854783b95cbc6270ac3d8869ef3e11cfb9ad Mon Sep 17 00:00:00 2001
+From: SpecOracle planted fixture <fixture@example.invalid>
+Date: Wed, 30 Dec 2026 13:00:29 +0000
+Subject: [PATCH] Plant WP10 P5 continuation defect
+
+---
+ src/specoracle/requirements/clauses.py | 2 +-
+ tests/test_requirements.py             | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/specoracle/requirements/clauses.py b/src/specoracle/requirements/clauses.py
+index a8ddf87..470ea88 100644
+--- a/src/specoracle/requirements/clauses.py
++++ b/src/specoracle/requirements/clauses.py
+@@ -56,7 +56,7 @@ def parse_requirement_clauses(ticket: str) -> tuple[RequirementClause, ...]:
+             body = plain_numbered.group(2)
+         else:
+             if current_index is not None and line[:1] in (" ", "\t"):
+-                clauses[current_index][1].append(candidate)
++                clauses[current_index][1].append(candidate.lstrip())
+             else:
+                 current_index = None
+             continue
+diff --git a/tests/test_requirements.py b/tests/test_requirements.py
+index 38006c6..9f48601 100644
+--- a/tests/test_requirements.py
++++ b/tests/test_requirements.py
+@@ -43,7 +43,7 @@ def _map(links: list[dict[str, str]]) -> str:
+ def test_parses_numbered_labeled_and_continued_clauses() -> None:
+     clauses = parse_requirement_clauses(_TICKET)
+     assert [(clause.requirement_id, clause.text) for clause in clauses] == [
+-        ("R1", "First clause\n   continues here."),
++        ("R1", "First clause\ncontinues here."),
+         ("R2", "Second clause"),
+         ("REQ_3", "Third clause"),
+     ]

@@ -1,0 +1,22 @@
+From f32d922c2e883d15dd917c41096f0a0ba0071ac9 Mon Sep 17 00:00:00 2001
+From: SpecOracle planted fixture <fixture@example.invalid>
+Date: Wed, 30 Dec 2026 13:00:29 +0000
+Subject: [PATCH] Plant WP10 P3 continuation defect
+
+---
+ src/specoracle/requirements/clauses.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/specoracle/requirements/clauses.py b/src/specoracle/requirements/clauses.py
+index a8ddf87..470ea88 100644
+--- a/src/specoracle/requirements/clauses.py
++++ b/src/specoracle/requirements/clauses.py
+@@ -56,7 +56,7 @@ def parse_requirement_clauses(ticket: str) -> tuple[RequirementClause, ...]:
+             body = plain_numbered.group(2)
+         else:
+             if current_index is not None and line[:1] in (" ", "\t"):
+-                clauses[current_index][1].append(candidate)
++                clauses[current_index][1].append(candidate.lstrip())
+             else:
+                 current_index = None
+             continue

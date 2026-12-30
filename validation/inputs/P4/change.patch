@@ -1,0 +1,35 @@
+From 241652004c29092e4168ba0e8b8c6137d5ffee29 Mon Sep 17 00:00:00 2001
+From: SpecOracle planted fixture <fixture@example.invalid>
+Date: Wed, 30 Dec 2026 13:00:29 +0000
+Subject: [PATCH] Plant WP10 P4 continuation defect
+
+---
+ src/specoracle/requirements/clauses.py | 2 +-
+ tests/test_requirements.py             | 4 ++++
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/specoracle/requirements/clauses.py b/src/specoracle/requirements/clauses.py
+index a8ddf87..33a2ec1 100644
+--- a/src/specoracle/requirements/clauses.py
++++ b/src/specoracle/requirements/clauses.py
+@@ -55,7 +55,7 @@ def parse_requirement_clauses(ticket: str) -> tuple[RequirementClause, ...]:
+             requirement_id = f"R{plain_numbered.group(1)}"
+             body = plain_numbered.group(2)
+         else:
+-            if current_index is not None and line[:1] in (" ", "\t"):
++            if current_index is not None and line[:1] == " ":
+                 clauses[current_index][1].append(candidate)
+             else:
+                 current_index = None
+diff --git a/tests/test_requirements.py b/tests/test_requirements.py
+index 38006c6..34e09e2 100644
+--- a/tests/test_requirements.py
++++ b/tests/test_requirements.py
+@@ -211,3 +211,7 @@ def test_compiler_declares_identities_matching_generated_source() -> None:
+         "test_qualifies_true_from_boundary",
+         "test_qualifies_false_below_boundary",
+     )
++
++
++def test_tab_continuation():
++    assert parse_requirement_clauses("1. A\n\tB")[0].text == "A\n\tB"

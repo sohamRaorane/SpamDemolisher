@@ -1,0 +1,10 @@
+{
+  "association": "OWNER",
+  "author": "sohamRaorane",
+  "base": "d643c89bb75ced1cc601ec7173d0de590e95ca6f",
+  "base_repo": "sohamRaorane/SpamDemolisher",
+  "head": "49e23689211e8a252fda18ea36e775c12921a5c0",
+  "head_repo": "sohamRaorane/SpamDemolisher",
+  "title": "feat(t8): meter generation usage and cache validated plans",
+  "url": "https://github.com/sohamRaorane/SpamDemolisher/pull/6"
+}

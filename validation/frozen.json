@@ -1,0 +1,162 @@
+{
+  "prs": [
+    {
+      "base": "73712728c9d66727a1faeb76f820e60ada92710f",
+      "category": "H passed",
+      "expected_evidence": [
+        "tests/test_requirements.py::test_assessment_scopes_execution_to_clause_callable_pairs"
+      ],
+      "expected_imports": [
+        "src.specoracle.requirements"
+      ],
+      "expected_verdict": "PASS",
+      "harness_sha256": null,
+      "head": "cc7bef0a855488b1662e9d243f8a721224e64041",
+      "id": "P1",
+      "image_id": "sha256:dc9319f409d7634492b9edefa7d53efa95fedfca095423f54fbe8f18138b17b8",
+      "image_python": "3.12.16",
+      "label": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "lock_sha256": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "origin": "historical",
+      "python": "3.12",
+      "ref": "https://github.com/sohamRaorane/SpamDemolisher/pull/13",
+      "repo": "https://github.com/sohamRaorane/SpamDemolisher",
+      "source_roots": [
+        "src"
+      ],
+      "test_paths": [
+        "tests/test_requirements.py"
+      ],
+      "timeout_s": 600,
+      "trust_basis": "GitHub API OWNER and identical head and base repositories"
+    },
+    {
+      "base": "d643c89bb75ced1cc601ec7173d0de590e95ca6f",
+      "category": "H passed",
+      "expected_evidence": [
+        "tests/test_generation.py::test_provider_generation_settings_are_part_of_cache_identity"
+      ],
+      "expected_imports": [
+        "src.specoracle.generate.generator"
+      ],
+      "expected_verdict": "PASS",
+      "harness_sha256": null,
+      "head": "49e23689211e8a252fda18ea36e775c12921a5c0",
+      "id": "P2",
+      "image_id": "sha256:dc9319f409d7634492b9edefa7d53efa95fedfca095423f54fbe8f18138b17b8",
+      "image_python": "3.12.16",
+      "label": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "lock_sha256": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "origin": "historical",
+      "python": "3.12",
+      "ref": "https://github.com/sohamRaorane/SpamDemolisher/pull/6",
+      "repo": "https://github.com/sohamRaorane/SpamDemolisher",
+      "source_roots": [
+        "src"
+      ],
+      "test_paths": [
+        "tests/test_generation.py"
+      ],
+      "timeout_s": 600,
+      "trust_basis": "GitHub API OWNER and identical head and base repositories"
+    },
+    {
+      "base": "73712728c9d66727a1faeb76f820e60ada92710f",
+      "category": "Regressions",
+      "expected_evidence": [
+        "tests/test_requirements.py::test_parses_numbered_labeled_and_continued_clauses"
+      ],
+      "expected_imports": [
+        "src.specoracle.requirements"
+      ],
+      "expected_verdict": "FAIL",
+      "harness_sha256": null,
+      "head": "f32d922c2e883d15dd917c41096f0a0ba0071ac9",
+      "id": "P3",
+      "image_id": "sha256:dc9319f409d7634492b9edefa7d53efa95fedfca095423f54fbe8f18138b17b8",
+      "image_python": "3.12.16",
+      "label": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "lock_sha256": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "origin": "planted",
+      "python": "3.12",
+      "ref": "planted/wp10-p3",
+      "repo": "https://github.com/sohamRaorane/SpamDemolisher",
+      "source_roots": [
+        "src"
+      ],
+      "test_paths": [
+        "tests/test_requirements.py"
+      ],
+      "timeout_s": 600,
+      "trust_basis": "Locally authored controlled branch in the same external clone of the owner repository. No outside code added."
+    },
+    {
+      "base": "73712728c9d66727a1faeb76f820e60ada92710f",
+      "category": "New test failures",
+      "expected_evidence": [
+        "tests/test_requirements.py::test_tab_continuation"
+      ],
+      "expected_imports": [
+        "src.specoracle.requirements"
+      ],
+      "expected_verdict": "FAIL",
+      "harness_sha256": null,
+      "head": "241652004c29092e4168ba0e8b8c6137d5ffee29",
+      "id": "P4",
+      "image_id": "sha256:dc9319f409d7634492b9edefa7d53efa95fedfca095423f54fbe8f18138b17b8",
+      "image_python": "3.12.16",
+      "label": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "lock_sha256": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "origin": "planted",
+      "python": "3.12",
+      "ref": "planted/wp10-p4",
+      "repo": "https://github.com/sohamRaorane/SpamDemolisher",
+      "source_roots": [
+        "src"
+      ],
+      "test_paths": [
+        "tests/test_requirements.py"
+      ],
+      "timeout_s": 600,
+      "trust_basis": "Locally authored controlled branch in the same external clone of the owner repository. No outside code added."
+    },
+    {
+      "base": "73712728c9d66727a1faeb76f820e60ada92710f",
+      "category": "base expectation changed",
+      "expected_evidence": [
+        "tests/test_requirements.py::test_parses_numbered_labeled_and_continued_clauses"
+      ],
+      "expected_imports": [
+        "src.specoracle.requirements"
+      ],
+      "expected_verdict": "WARN",
+      "harness_sha256": null,
+      "head": "efa9854783b95cbc6270ac3d8869ef3e11cfb9ad",
+      "id": "P5",
+      "image_id": "sha256:dc9319f409d7634492b9edefa7d53efa95fedfca095423f54fbe8f18138b17b8",
+      "image_python": "3.12.16",
+      "label": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "lock_sha256": "e503091cc8bd878d12435dfc68c969ef7ab22b0e61c75168ad08f7f235c91770",
+      "origin": "planted",
+      "python": "3.12",
+      "ref": "planted/wp10-p5",
+      "repo": "https://github.com/sohamRaorane/SpamDemolisher",
+      "source_roots": [
+        "src"
+      ],
+      "test_paths": [
+        "tests/test_requirements.py"
+      ],
+      "timeout_s": 600,
+      "trust_basis": "Locally authored controlled branch in the same external clone of the owner repository. No outside code added."
+    }
+  ],
+  "schema": 1,
+  "thresholds": {
+    "completed_prs_min": 4,
+    "good_pr_fail_max": 0,
+    "known_bug_detected": "all",
+    "repeat_agreement": "3 of 3 for every PR"
+  },
+  "tool_sha": "0218637965a8f4cfbb3198c3dda032c442a61c1a"
+}

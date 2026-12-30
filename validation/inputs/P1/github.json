@@ -1,0 +1,10 @@
+{
+  "association": "OWNER",
+  "author": "sohamRaorane",
+  "base": "73712728c9d66727a1faeb76f820e60ada92710f",
+  "base_repo": "sohamRaorane/SpamDemolisher",
+  "head": "cc7bef0a855488b1662e9d243f8a721224e64041",
+  "head_repo": "sohamRaorane/SpamDemolisher",
+  "title": "fix(stage-3): close per-callable evidence gaps",
+  "url": "https://github.com/sohamRaorane/SpamDemolisher/pull/13"
+}

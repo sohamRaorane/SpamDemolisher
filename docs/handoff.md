@@ -1,5 +1,35 @@
 # Current handoff
 
+## WP7, WP8, WP9 and the report viewer
+
+Local branch `work/wp1-wp2-integrated`. The [React and Vite viewer](../ui/README.md)
+is in `885ac80c`. Candidate `41b9eac3` adds the [PR command](../README.md),
+sandboxed line classification and Windows publication fixes. WP10 remains open.
+The HTTPX run below is a comparison, not a frozen PR release trial.
+
+- Linux `python -m pytest -q -rs --tb=line` exited 0 with 1,340 passed and
+  50 Windows or Docker skips. All 12 changed Python files matched the staged
+  candidate by Git object hash. `ruff check src tests`, `ruff format --check src tests`,
+  `python -m mypy src`, `python -m mypy --platform win32 src`,
+  `python -m compileall -q src` and `git diff --cached --check` exited 0.
+  The first mypy check exited 1 for a reused cleanup variable, fixed before the gate.
+- Windows `python -m pytest -q -rs --tb=line tests/test_cli_pr.py tests/test_pr_preflight.py tests/test_pr_report.py tests/test_cli_compare.py tests/test_cli_report.py tests/test_sandbox.py tests/test_pr_docker.py`
+  exited 0 with 190 passed and three POSIX skips. No Windows probe was denied.
+  On the committed candidate, `python -m pytest -q -rs tests/test_pr_docker.py`
+  exited 0 with four passes. Both flat and src projects produced PASS for
+  equivalent code and FAIL for the age-18 bug. No test containers remained.
+- Initial tests exited 1 for missing PR support and the prefixed image label.
+  New regressions also exited 1 for an empty harness yielding PASS, a cleanup
+  lookup masking a Windows write error and discarded interruption diagnostics.
+  Independent rechecks cleared the corrections and the WP8 sandbox changes.
+  See [Docker acceptance](../artifacts/phase-3/acceptance.md) for commands,
+  inputs, planted defect and HTTPX results.
+- `npm --prefix ui test` (six passed) and `npm --prefix ui run build` exited 0.
+  The viewer parsed all four real Docker reports. A headless Edge smoke check
+  at 390 and 1300 pixels loaded the failure report, showed seven attempts and
+  the failing test, captured the replay command via a mock clipboard and closed
+  the report. Both widths passed without horizontal page overflow.
+
 ## WP6 differential verdicts
 
 Implemented on work/wp1-wp2-integrated from 91c94170. The internal

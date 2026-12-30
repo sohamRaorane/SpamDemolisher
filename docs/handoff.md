@@ -1,5 +1,28 @@
 # Current handoff
 
+## WP10 controlled validation
+
+The [summary](../validation/summary.md) records the approved thresholds and all 15 reports. Tool SHA `0218637965a8f4cfbb3198c3dda032c442a61c1a`. FREEZE_COMMIT `898f77722a3a5f209cc969ebcb9d2b43b2e5f1aa`. The original main candidate lost passing IDs in Markdown. The approved fix adds sorted per-attempt outcomes. A focused regression failed first (exit 1), then all four report tests passed (exit 0).
+
+Both fresh WSL2 clones used Python 3.12.14 and Docker Desktop 29.10.2. The system Python lacked ensurepip (exit 1). Docker Desktop was initially offline (exit 1), started with `docker desktop start --detach` (exit 0). Native Ubuntu Docker integration and UNC mounts failed. A venv-local launcher forwarded Docker arguments to docker.exe and translated only the shared WSL staging path to its Docker Desktop mount. The read-only mount probe exited 0.
+
+| Command | Exit and evidence |
+|---|---|
+| Python 3.12 venv, pip install -e . -r requirements.txt ruff==0.17.8 mypy==2.5.0 | 0 each |
+| Import path probe, specoracle pr --help | 0 each, correct clone |
+| python -m pytest -q -rs | 0 both. [Original](../validation/original.log) 1376 passed. [Corrected](../validation/corrected.log) 1377 passed. Each skipped 14 Windows tests, zero Docker skips. |
+| ruff check src tests, ruff format --check src tests | 0 each |
+| python -m mypy src, python -m mypy --platform win32 src | 0 each |
+| python -m compileall -q src, git diff --check | 0 each |
+| pip download --only-binary=:all: from base requirements, Docker build from lock and Dockerfile, image inspection, sandbox Python version | 0 each |
+| sha256sum -c validation/frozen.sha256 | 0 |
+| specoracle pr | Six exit 0, six exit 1, three exit 3. Exact argv and times in each meta.json. |
+| Full Markdown and category comparison | 0. Only the output path was normalized. |
+
+The freeze preparation initially flagged Git email patch footers in the whitespace check (exit 2). Footers were removed before freezing and the check passed. The target clone was outside the tool checkout. Original candidate code was never used for a scored run. No results were replaced. Linux was tested. Native Windows, HTTPX #4002, entire target suites, optional harnesses and the larger multi-repository gate remain unverified in this round.
+
+Independent review verified the freeze, all 15 verdicts and exit codes, expected evidence, normalized agreement and empty round inventories. The summary now attributes the HTTPX exclusion to the operator and omits an unsupported publication claim.
+
 ## WP7, WP8, WP9 and the report viewer
 
 Local branch `work/wp1-wp2-integrated`. The [React and Vite viewer](../ui/README.md)

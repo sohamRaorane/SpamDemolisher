@@ -1,0 +1,30 @@
+{
+  "argv": [
+    "specoracle",
+    "pr",
+    "--repo",
+    "/home/soham/wp10-target",
+    "--base",
+    "73712728c9d66727a1faeb76f820e60ada92710f",
+    "--head",
+    "f32d922c2e883d15dd917c41096f0a0ba0071ac9",
+    "--image",
+    "sha256:dc9319f409d7634492b9edefa7d53efa95fedfca095423f54fbe8f18138b17b8",
+    "--lock",
+    "/home/soham/wp10-0218637/validation/inputs/P3/requirements.lock",
+    "--report",
+    "/home/soham/wp10-0218637/validation/results/P3/run-3/report.md",
+    "--trusted-author",
+    "--python",
+    "3.12",
+    "--test-path",
+    "tests/test_requirements.py",
+    "--source-root",
+    "src",
+    "--expected-import",
+    "src.specoracle.requirements"
+  ],
+  "freeze": "898f77722a3a5f209cc969ebcb9d2b43b2e5f1aa",
+  "start": "2026-12-30T13:02:52.575647+00:00",
+  "timeout": 4800
+}

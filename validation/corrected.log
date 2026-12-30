@@ -1,0 +1,36 @@
+................................................sssssss....s............ [  5%]
+..................................................s..................... [ 10%]
+.................................................................ssss... [ 15%]
+........................................................................ [ 20%]
+........................................................................ [ 25%]
+........................................................................ [ 31%]
+........................................................................ [ 36%]
+........................................................................ [ 41%]
+........................................................................ [ 46%]
+........................................................................ [ 51%]
+........................................................................ [ 56%]
+........................................................................ [ 62%]
+........................................................................ [ 67%]
+........................................................................ [ 72%]
+........................................................................ [ 77%]
+........................................................................ [ 82%]
+........................................................................ [ 87%]
+........................................................................ [ 93%]
+...............s........................................................ [ 98%]
+.......................                                                  [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_cli_compare.py:403: NT relative creates are Windows-only
+SKIPPED [1] tests/test_cli_compare.py:429: NT relative creates are Windows-only
+SKIPPED [1] tests/test_cli_compare.py:453: Windows directory sharing semantics
+SKIPPED [1] tests/test_cli_compare.py:514: Windows directory creation and handles
+SKIPPED [1] tests/test_cli_compare.py:560: NT relative opens are Windows-only
+SKIPPED [2] tests/test_cli_compare.py:593: Windows rename information layout
+SKIPPED [1] tests/test_cli_compare.py:788: Windows handle-relative publication
+SKIPPED [1] tests/test_cli_local.py:1106: Windows junction semantics
+SKIPPED [1] tests/test_cli_report.py:332: Windows directory-handle locking is platform-specific
+SKIPPED [1] tests/test_cli_report.py:350: Windows directory-handle identity is platform-specific
+SKIPPED [1] tests/test_cli_report.py:371: Windows junction semantics
+SKIPPED [1] tests/test_cli_report.py:403: Windows junction semantics
+SKIPPED [1] tests/test_sandbox.py:328: NTFS short-name aliases are Windows-only
+1377 passed, 14 skipped in 316.60s (0:05:16)
+pytest exit 0

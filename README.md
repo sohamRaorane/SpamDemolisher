@@ -39,17 +39,23 @@ Evidence is process-reported by the project's pytest run; valid only for trusted
 Passing tests cannot rule out untested bugs. For a local visual summary, follow
 the [React and Vite viewer instructions](ui/README.md) and open `report.md`.
 
-The rest of this README describes the original project specification and roadmap.
-
 ## WP10 validation and support boundaries
 
-WP10 is not complete until the frozen 15-run validation round passes. Follow
-the [WP10 runbook](docs/wp10-runbook.md) one step at a time. It records the
-preflight, trust checks, freeze rules, result retention, thresholds, PR support
-limits, product stages after release, and resume guidance. Current supported
-scope remains trusted same-repository Python PRs with committed revisions,
-pytest, a reviewed offline lock and matching Docker image. Results apply only
-to observed tests and harness cases. A passing result can miss untested bugs.
+The [WP10 smoke test](validation/summary.md) met its thresholds in 15 runs.
+Two historical changes passed their selected tests. Three planted cases
+produced two repeatable failures and one warning about a weakened test.
+All five cases agreed across three runs each. The sample covers one repository
+and one test file per case. The [runbook](docs/wp10-runbook.md) describes
+the broader validation still needed.
+
+| Supported by this check | Outside this check |
+|---|---|
+| Trusted authors in the same repository | Forks and hostile authors |
+| Committed Python revisions, flat or src layout | Other languages, symlinks and submodules |
+| Offline pytest with a reviewed lock and pinned image | New dependencies or live services requiring another environment |
+| Behavior covered by selected tests or an optional harness | Untested behavior or automatic proof of ticket compliance |
+
+The rest of this README describes the original project specification and roadmap.
 
 ---
 

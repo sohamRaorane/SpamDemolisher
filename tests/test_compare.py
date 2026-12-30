@@ -10,7 +10,64 @@ from pathlib import Path
 import pytest
 
 from specoracle.verify import compare as module
-from specoracle.verify.sandbox import SandboxLimits
+from specoracle.verify.sandbox import SandboxLimits, SandboxResult
+from specoracle.verify.source_layout import (
+    SourceLayoutError,
+    infer_source_roots,
+    resolve_source_roots,
+)
+
+
+def test_source_layout_infers_flat_and_src_and_rejects_ambiguity() -> None:
+    assert resolve_source_roots(("pkg",), ("pkg.py",)) == ()
+    assert infer_source_roots(
+        ("pkg", "pkg.sub"), ("src/pkg/__init__.py", "src/pkg/sub.py")
+    ) == ("src",)
+    with pytest.raises(SourceLayoutError, match="no staged source"):
+        resolve_source_roots(("pkg",), ("src/pkg.py",))
+    with pytest.raises(SourceLayoutError, match="ambiguous source"):
+        resolve_source_roots(("pkg",), ("pkg.py", "src/pkg/__init__.py"))
+    assert resolve_source_roots(("pkg",), ("custom/pkg.py",), ("custom",)) == (
+        "custom",
+    )
+
+
+def test_source_layout_checks_all_roots_and_resolves_mixed_layouts() -> None:
+    paths = ("pkg.py", "src/other/__init__.py")
+    assert resolve_source_roots(("pkg", "other"), paths) == ("src",)
+    with pytest.raises(SourceLayoutError, match="directory"):
+        resolve_source_roots(("pkg",), paths, ("missing",))
+    with pytest.raises(SourceLayoutError):
+        resolve_source_roots(("pkg",), paths, ("../src",))
+    with pytest.raises(SourceLayoutError, match="ambiguous"):
+        resolve_source_roots(
+            ("pkg.sub",), ("pkg/__init__.py", "src/pkg/__init__.py", "src/pkg/sub.py")
+        )
+
+
+@pytest.mark.parametrize(
+    ("message", "reason"),
+    [
+        ("ModuleNotFoundError: No module named 'pkg._version'", "_version.py"),
+        (
+            "importlib.metadata.PackageNotFoundError: No package metadata was found for pkg",
+            "metadata",
+        ),
+        (
+            "ImportError: dynamic module does not define module export function (PyInit_pkg)",
+            "extension",
+        ),
+        ("ModuleNotFoundError: No module named 'unrelated'", None),
+    ],
+)
+def test_import_failure_reasons(message: str, reason: str | None) -> None:
+    from specoracle.verify.source_layout import import_failure_reason
+
+    result = import_failure_reason(message)
+    if reason is None:
+        assert result is None
+    else:
+        assert reason in (result or "")
 
 
 def _commit(repo: Path, name: str, content: str) -> str:
@@ -54,6 +111,7 @@ def _harness(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.mark.usefixtures("git_identity")
 def test_tree_keeps_executable_mode_for_sandbox_staging(tmp_path: Path) -> None:
     repo, _base, head = _repo(tmp_path)
     subprocess.run(
@@ -65,10 +123,6 @@ def test_tree_keeps_executable_mode_for_sandbox_staging(tmp_path: Path) -> None:
             "git",
             "-C",
             str(repo),
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
             "commit",
             "-m",
             "executable",
@@ -114,6 +168,7 @@ def test_git_environment_drops_config_and_replace_ref_injection(
     assert captured[0]["GIT_NO_REPLACE_OBJECTS"] == "1"
 
 
+@pytest.mark.usefixtures("git_identity")
 def test_compare_fails_closed_when_staged_executable_mode_cannot_be_preserved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -162,6 +217,41 @@ def _case(result: int) -> dict[str, object]:
         "exception_type": None,
         "visible_state": None,
     }
+
+
+def test_compare_rejects_installed_copy_even_after_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        module, "_tree_entries", lambda *_: {"src/pkg/__init__.py": (b"", "100644")}
+    )
+
+    def fake_sandbox(command, *, files, **kwargs):
+        assert command == ["python", "-I", "__specoracle__/runner.py"]
+        assert json.loads(files["__specoracle__/roots.json"].read_text()) == ["src"]
+        payload = {
+            "schema_version": 1,
+            "cases": [_case(1)],
+            "executed_changed_bits": "",
+            "import_origins": [["pkg", "site-packages/pkg/__init__.py"]],
+        }
+        return SandboxResult(0, False, json.dumps(payload), "", 0.1, "test")
+
+    monkeypatch.setattr(module, "run_sandbox", fake_sandbox)
+    run, records = module._execute_side(
+        tmp_path,
+        "a" * 40,
+        b"",
+        1,
+        "sha256:" + "b" * 64,
+        ("pkg",),
+        (),
+        SandboxLimits(memory="2g"),
+        "docker",
+    )
+    assert run.status == "INCOMPLETE"
+    assert "wrong import origin" in (run.reason or "")
+    assert records is None
 
 
 def test_parse_output_accepts_bounded_protocol_with_internal_evidence() -> None:
@@ -224,6 +314,130 @@ def test_runner_source_caps_raw_harness_output_before_json_parse() -> None:
     assert "self.size + size > 65536" in source
     assert "object_pairs_hook=unique_object" in source
     assert "threading.settrace(trace)" in source
+
+
+def test_changed_line_classification_omits_comments_and_blank_lines() -> None:
+    source = b"# changed comment\n\nvalue = 2\n# trailing comment\n"
+
+    executable, non_executable = module._classify_changed_lines(
+        {"pkg.py": source}, (("pkg.py", 1), ("pkg.py", 3), ("pkg.py", 4))
+    )
+
+    assert executable == (("pkg.py", 3),)
+    assert non_executable == (("pkg.py", 1), ("pkg.py", 4))
+
+
+def test_changed_line_classification_rejects_syntax_error() -> None:
+    with pytest.raises(module.CompareError, match="cannot be compiled"):
+        module._classify_changed_lines({"pkg.py": b"def broken(:\n"}, (("pkg.py", 1),))
+
+
+def test_changed_line_classification_turns_compile_recursion_into_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    # Compiler recursion thresholds differ between Python builds.
+    compiler = Mock(side_effect=RecursionError)
+    monkeypatch.setattr(
+        "specoracle.verify.executable_lines.compile", compiler, raising=False
+    )
+    source = b"x=" + b"1+" * 4000 + b"1"
+    with pytest.raises(module.CompareError, match="cannot be compiled") as caught:
+        module._classify_changed_lines({"pkg.py": source}, (("pkg.py", 1),))
+    compiler.assert_called_once_with(source, "pkg.py", "exec", dont_inherit=True)
+    assert isinstance(caught.value.__cause__, RecursionError)
+
+
+def test_compare_report_lists_non_executable_lines_and_line_evidence_limits() -> None:
+    from specoracle.report import render_compare_markdown
+
+    result = module.CompareResult(
+        status="NO DIFFERENCE OBSERVED",
+        base_revision="a" * 40,
+        head_revision="b" * 40,
+        image_digest="sha256:" + "c" * 64,
+        harness_digest="sha256:" + "d" * 64,
+        seed=1,
+        base_runs=(),
+        head_runs=(),
+        differences=(),
+        unexecuted_changed_head_lines=(("pkg.py", 3),),
+        non_executable_changed_head_lines=(("pkg.py", 1),),
+    )
+
+    report = render_compare_markdown(result)
+    assert "Changed head lines without executable bytecode" in report
+    assert "`pkg.py:1`" in report
+    assert "import-time lines, subprocesses, or already-running threads" in report
+
+
+@pytest.mark.parametrize("bits", [None, "02", "", "0000", "gg", 1])
+def test_reject_incomplete_classification(bits):
+    payload = {
+        "schema_version": 1,
+        "cases": [_case(1)],
+        "executed_changed_bits": "00",
+        "import_origins": [],
+    }
+    if bits is not None:
+        payload["non_executable_bits"] = bits
+    with pytest.raises(module.CompareError):
+        module._parse_output(json.dumps(payload), (("pkg.py", 1),), non_executable=[])
+
+
+def test_compare_classifies_only_in_head_sandbox(tmp_path, monkeypatch):
+    repo, base, head = _repo(tmp_path)
+    monkeypatch.setattr(module, "_resolve_image_id", lambda *_: "sha256:" + "a" * 64)
+    monkeypatch.setattr(
+        module, "executable_lines", lambda *_: pytest.fail("host compiled PR source")
+    )
+
+    def fake(command, **kwargs):
+        wrapper = kwargs["files"]["__specoracle__/runner.py"].read_text()
+        payload = {
+            "schema_version": 1,
+            "cases": [_case(1)],
+            "executed_changed_bits": "00",
+            "import_origins": [["pkg", "pkg.py"]],
+        }
+        if "classify = True" in wrapper:
+            payload["non_executable_bits"] = "01"
+        return SandboxResult(0, False, json.dumps(payload), "", 0.01, "test")
+
+    monkeypatch.setattr(module, "run_sandbox", fake)
+    result = module.compare_revisions(
+        repo,
+        base,
+        head,
+        _harness(tmp_path),
+        "trusted:image",
+        1,
+        SandboxLimits(memory="512m"),
+        expected_imports=("pkg",),
+    )
+    assert result.status == "NO DIFFERENCE OBSERVED", result.incomplete_reason
+    assert result.non_executable_changed_head_lines == (("pkg.py", 2),)
+    assert not result.unexecuted_changed_head_lines
+
+
+def test_omitted_changes_and_non_utf8_python(tmp_path, git_identity):
+    repo, _, base = _repo(tmp_path)
+    subprocess.run(["git", "mv", "pkg.py", "renamed.py"], cwd=repo, check=True)
+    (repo / "latin.py").write_bytes(b"# coding: latin-1\nx='\xe9'\n")
+    (repo / "binary.dat").write_bytes(b"\x00")
+    (repo / "notes.md").write_text("notes")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "rename"], cwd=repo, check=True)
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
+    assert ("latin.py", 2) in module._changed_lines(repo, base, head)
+    assert module._omitted_changes(repo, base, head) == (
+        ("binary.dat", "binary diff"),
+        ("notes.md", "non-Python file"),
+        ("pkg.py", "deletion only"),
+    )
 
 
 def test_compare_revisions_reports_stable_difference_and_unexecuted_lines(
@@ -298,7 +512,7 @@ def test_planted_defect_and_corrected_revisions_in_docker(
         "print(json.dumps({'schema_version': 1, 'cases': [{'case_id': 'value/default', 'input': {}, 'result': pkg.value(), 'exception_type': None, 'visible_state': None}]}))\n",
         encoding="utf-8",
     )
-    limits = SandboxLimits(timeout_seconds=20)
+    limits = SandboxLimits(timeout_seconds=20, memory="512m")
 
     difference = module.compare_revisions(
         repo,
@@ -328,6 +542,66 @@ def test_planted_defect_and_corrected_revisions_in_docker(
     assert all(
         run.status == "PASS" for run in (*agreement.base_runs, *agreement.head_runs)
     )
+
+
+@pytest.mark.usefixtures("git_identity")
+@pytest.mark.parametrize(
+    ("root", "roots"), [("src", ()), ("lib/python", ("lib/python",))]
+)
+def test_compare_src_layout_in_docker(
+    tmp_path: Path, root: str, roots: tuple[str, ...]
+) -> None:
+    docker = shutil.which("docker")
+    if (
+        docker is None
+        or subprocess.run([docker, "info"], capture_output=True).returncode
+    ):
+        pytest.skip("Docker engine is unavailable")
+    image = "specoracle-boundary-eligibility:latest"
+    if subprocess.run(
+        [docker, "image", "inspect", image], capture_output=True
+    ).returncode:
+        pytest.skip("Phase 3 replay image is unavailable")
+    repo = tmp_path / "src-repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    (repo / "script").write_text("hello")
+    subprocess.run(["git", "add", "script"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "update-index", "--chmod=+x", "script"], cwd=repo, check=True
+    )
+    base = _commit(repo, f"{root}/pkg/__init__.py", "def value(): return 'base'\n")
+    head = _commit(
+        repo, f"{root}/pkg/__init__.py", "def value(): return 'head'\n# comment\n\n"
+    )
+    harness = tmp_path / "harness.py"
+    harness.write_text(
+        "from pathlib import Path\nassert Path('script').stat().st_mode & 0o111\nassert not Path(__file__).stat().st_mode & 0o111\n"
+        "import json, pkg\nprint(json.dumps({'schema_version':1,'cases':[{'case_id':'value','input':{},'result':pkg.value(),'exception_type':None,'visible_state':None}]}))\n",
+        encoding="utf-8",
+    )
+    result = module.compare_revisions(
+        repo,
+        base,
+        head,
+        harness,
+        image,
+        9,
+        SandboxLimits(timeout_seconds=20, memory="512m"),
+        expected_imports=("pkg",),
+        source_roots=roots,
+    )
+    assert result.status == "DIFFERENT"
+    assert result.base_runs and result.head_runs
+    assert result.non_executable_changed_head_lines == (
+        (f"{root}/pkg/__init__.py", 2),
+        (f"{root}/pkg/__init__.py", 3),
+    )
+    assert all(
+        run.import_origins == (("pkg", f"{root}/pkg/__init__.py"),)
+        for run in (*result.base_runs, *result.head_runs)
+    )
+    assert all(run.status == "PASS" for run in (*result.base_runs, *result.head_runs))
 
 
 def test_compare_revisions_returns_incomplete_for_nondeterminism(
@@ -568,9 +842,11 @@ def test_changed_lines_does_not_read_added_source_as_a_file_header(
     monkeypatch.setattr(
         module,
         "_git",
-        lambda _repo, *args: b"pkg.py\0"
-        if "--name-only" in args
-        else b"+++ pkg.py\n@@ -1 +1 @@\n-old\n+++ source text\n",
+        lambda _repo, *args: (
+            b"pkg.py\0"
+            if "--name-only" in args
+            else b"+++ pkg.py\n@@ -1 +1 @@\n-old\n+++ source text\n"
+        ),
     )
     monkeypatch.setattr(module, "_tree", lambda *_: {"pkg.py": b"+++ source text\n"})
 
@@ -592,9 +868,11 @@ def test_changed_lines_rejects_evidence_outside_head_snapshot(
     monkeypatch.setattr(
         module,
         "_git",
-        lambda _repo, *args: b"missing.py\0"
-        if "--name-only" in args
-        else b"+++ missing.py\n@@ -0,0 +1 @@\n+value = 1\n",
+        lambda _repo, *args: (
+            b"missing.py\0"
+            if "--name-only" in args
+            else b"+++ missing.py\n@@ -0,0 +1 @@\n+value = 1\n"
+        ),
     )
     monkeypatch.setattr(module, "_tree", lambda *_: {})
 
@@ -615,9 +893,11 @@ def test_changed_lines_accepts_crlf_and_lf_and_rejects_bare_cr(
     monkeypatch.setattr(
         module,
         "_git",
-        lambda _repo, *args: b"lines.py\0"
-        if "--name-only" in args
-        else b"+++ lines.py\n@@ -0,0 +1,2 @@\n+a = 1\n+b = 2\n",
+        lambda _repo, *args: (
+            b"lines.py\0"
+            if "--name-only" in args
+            else b"+++ lines.py\n@@ -0,0 +1,2 @@\n+a = 1\n+b = 2\n"
+        ),
     )
     monkeypatch.setattr(module, "_tree", lambda *_: {"lines.py": b"a = 1\r\nb = 2\n"})
     assert module._changed_lines(tmp_path, "base", "head") == (

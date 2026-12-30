@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from specoracle.verify.project_runs import ProjectRunError, run_project_tests
+from specoracle.verify.sandbox import SandboxLimits
 
 
 def _lock_digest(content: str) -> str:
@@ -213,6 +214,7 @@ def test_project_run_passes_complete_committed_tree_to_restricted_sandbox(
     assert result.revision == revision
     assert observed["command"] == (
         "python",
+        "-P",
         "-m",
         "pytest",
         "-p",
@@ -223,6 +225,7 @@ def test_project_run_passes_complete_committed_tree_to_restricted_sandbox(
     assert observed["paths"] == {
         "requirements.lock",
         "__specoracle__/project_run_evidence.py",
+        "__specoracle__/source-roots.json",
         "pkg/__init__.py",
         "pkg/core.py",
         "scripts/test",
@@ -703,6 +706,13 @@ def test_git_success_kills_descendant_with_redirected_pipes(
         ({"exit_code": 127}, "test collection or sandbox execution did not complete"),
         ({"exit_code": 137}, "test collection or sandbox execution did not complete"),
         ({"exit_code": 143}, "test collection or sandbox execution did not complete"),
+        (
+            {
+                "exit_code": 2,
+                "stdout": "ModuleNotFoundError: No module named 'pkg._version'\n",
+            },
+            "missing generated _version.py",
+        ),
     ],
 )
 def test_project_run_incomplete_for_missing_execution_evidence(
@@ -800,6 +810,89 @@ def _runtime_evidence(origin: str = "pkg/__init__.py", executed_tests: int = 1) 
     )
 
 
+@pytest.mark.parametrize(
+    ("changed_path", "content", "note"),
+    [
+        (
+            "docs/requirements.txt",
+            "not a pip line\n",
+            "docs/requirements.txt",
+        ),
+        (
+            "requirements/docs.txt",
+            "also not a pip line\n",
+            "requirements/docs.txt",
+        ),
+        (
+            "pyproject.toml",
+            "[project]\nname='sample'\n[tool.pytest.ini_options]\naddopts='-q'\n",
+            "pytest configuration changed",
+        ),
+    ],
+)
+def test_project_run_reports_nonblocking_manifest_and_test_config_notes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    changed_path: str,
+    content: str,
+    note: str,
+) -> None:
+    repo = tmp_path / "repo"
+    trusted = _evidence_repo(repo)
+    target = repo / changed_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "change-noted-input",
+        ],
+        check=True,
+    )
+    head = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+    external = tmp_path / "reviewer.lock"
+    external.write_bytes(b"pytest==8.4.1\n")
+    digest = _lock_bytes_digest(external)
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._run_digest", lambda *_: "sha256:" + "a" * 64
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs._image_lock_digest", lambda *_: digest
+    )
+    monkeypatch.setattr(
+        "specoracle.verify.project_runs.run_sandbox",
+        lambda _command, **_kwargs: _sandbox_result(
+            stdout=_runtime_evidence("pkg/__init__.py")
+        ),
+    )
+
+    result = run_project_tests(
+        repo,
+        head,
+        command=("python", "-m", "pytest", "-q"),
+        trusted_revision=trusted,
+        external_lockfile=external,
+        image_lock_digest=digest,
+        expected_imports=("pkg",),
+    )
+
+    assert result.status == "INCOMPLETE"
+    assert note in (result.reason or "")
+    assert result.result is not None
+    assert "dependency manifest changed:" not in (result.reason or "")
+
+
 def test_pytest_evidence_rejects_collection_without_executed_tests() -> None:
     from specoracle.verify.project_runs import _read_pytest_evidence
 
@@ -830,11 +923,18 @@ def test_pytest_evidence_rejects_duplicate_keys_and_invalid_versions(
         _read_pytest_evidence(evidence, ("pkg",), {"pkg/__init__.py": b""})
 
 
-def test_snapshot_tree_parser_rejects_missing_nul_entry_separator() -> None:
-    from specoracle.verify.project_runs import _parse_ls_tree_entry
+def test_snapshot_reader_rejects_missing_nul_entry_separator(
+    tmp_path: Path,
+) -> None:
+    from specoracle.extract.snapshot import SnapshotError, read_snapshot
 
-    with pytest.raises(ProjectRunError, match="entry format"):
-        _parse_ls_tree_entry(b"bad")
+    revision = "a" * 40
+
+    def fake_read(_repo, *args, **_kwargs):
+        return revision.encode() if args[0] == "rev-parse" else b"bad"
+
+    with pytest.raises(SnapshotError, match="unterminated entry"):
+        read_snapshot(tmp_path, revision, git_reader=fake_read)
 
 
 def test_source_roots_rejects_a_bare_string() -> None:
@@ -842,6 +942,127 @@ def test_source_roots_rejects_a_bare_string() -> None:
 
     with pytest.raises(ProjectRunError, match="sequence of paths"):
         _normalize_source_roots("src")
+
+
+@pytest.mark.parametrize(
+    ("directive", "target"),
+    [
+        ("-r deps.in", "deps.in"),
+        ("-rdeps.in", "deps.in"),
+        ("--requirement deps.in", "deps.in"),
+        ("--requirement=deps.in", "deps.in"),
+        ("-c deps.in", "deps.in"),
+        ("-cdeps.in", "deps.in"),
+        ("--constraint deps.in", "deps.in"),
+        ("--constraint=deps.in", "deps.in"),
+        ("-rfoo=bar.txt", "foo=bar.txt"),
+        ("-r=deps.in", "=deps.in"),
+        ("-c=deps.in", "=deps.in"),
+    ],
+)
+def test_pip_requirement_grammar_table(directive: str, target: str) -> None:
+    from specoracle.verify.project_runs import (
+        _classify_pip_line,
+        _dependency_inputs,
+        _selected_lock_format,
+    )
+
+    assert _selected_lock_format(directive.encode()) == "pip"
+    assert _classify_pip_line(directive) == [
+        (
+            "requirement"
+            if directive.startswith(("-r", "--requirement"))
+            else "constraint",
+            target,
+        )
+    ]
+    files = {
+        "requirements.txt": (directive + "\n").encode(),
+        target: b"pytest==8.4.1\n",
+    }
+    assert _dependency_inputs(files) == set(files)
+
+
+@pytest.mark.parametrize(
+    "directive",
+    [
+        "--requirement=",
+        "--requirement= -r a",
+        "--constraint=",
+        "--r a",
+        "-r",
+        "-c",
+        "-e",
+        "--",
+        "--unknown",
+        "--pre=x",
+        "--g=x",
+        "--global-option=compile",
+        "$OPTION a",
+        '-r ""',
+        '-r "missing',
+    ],
+)
+def test_pip_invalid_directives_fail_detection_and_traversal(directive: str) -> None:
+    from specoracle.verify.project_runs import _dependency_inputs, _selected_lock_format
+
+    assert _selected_lock_format(directive.encode()) is None
+    with pytest.raises(ProjectRunError, match="cannot be verified"):
+        _dependency_inputs({"requirements.txt": directive.encode()})
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"-e .",
+        b"--editable=. -r unused",
+        b"-e. -c unused",
+        b'pytest==8; python_version >= "3.10"',
+        b"pytest==8 \\\n    --hash=sha256:abcd",
+        b"\xef\xbb\xbf-e .",
+        "-e .".encode("utf-16"),
+    ],
+)
+def test_pip_non_include_lines(content: bytes) -> None:
+    from specoracle.verify.project_runs import (
+        _classify_pip_line,
+        _pip_logical_lines,
+        _selected_lock_format,
+        _dependency_inputs,
+    )
+
+    assert _selected_lock_format(content) == "pip"
+    (line,) = _pip_logical_lines(content)
+    assert _classify_pip_line(line) == []
+    assert _dependency_inputs({"ci.requirements": content}, ("ci.requirements",)) == {
+        "ci.requirements"
+    }
+
+
+@pytest.mark.parametrize(
+    "line", ["./vendor/sample", "git+https://example.invalid/org/repo.git"]
+)
+def test_pip_plain_requirement_lines_are_not_shlexed_or_rejected(line: str) -> None:
+    from specoracle.verify.project_runs import _classify_pip_line, _dependency_inputs
+
+    assert _classify_pip_line(line) == []
+    assert _dependency_inputs({"requirements.txt": f"{line}\n".encode()}) == {
+        "requirements.txt"
+    }
+
+
+def test_selected_pip_lock_accepts_mixed_package_and_local_requirements() -> None:
+    from specoracle.verify.project_runs import _selected_lock_format
+
+    assert _selected_lock_format(b"pytest==8.4.1\n./vendor/sample\n") == "pip"
+
+
+def test_pip_cycle_reports_parent_chain() -> None:
+    from specoracle.verify.project_runs import _dependency_inputs
+
+    files = {"requirements.txt": b"-ra", "a": b"-cb", "b": b"-ra"}
+    with pytest.raises(ProjectRunError, match="requirements.txt -> a -> b -> a"):
+        _dependency_inputs(files)
 
 
 def test_dependency_inputs_include_referenced_constraints() -> None:
@@ -1492,6 +1713,75 @@ def test_dependency_inputs_does_not_parse_non_pip_manifest_text() -> None:
     assert _dependency_inputs(files) == {"pyproject.toml"}
 
 
+def test_dependency_drift_ignores_tooling_and_nested_docs_manifests() -> None:
+    from specoracle.verify.project_runs import _dependency_drift
+
+    trusted = {
+        "pyproject.toml": b"[project]\ndependencies=['requests>=2']\n[tool.ruff]\nline-length=88\n",
+        "docs/requirements.txt": b"this is intentionally not a pip line\n",
+    }
+    head = {
+        "pyproject.toml": b"[project]\ndependencies=['requests>=2']\n[tool.ruff]\nline-length=100\n",
+        "docs/requirements.txt": b"still intentionally invalid\n",
+    }
+
+    assert _dependency_drift(trusted, head) == ()
+
+
+def test_dependency_drift_detects_new_semantic_dependency_fields() -> None:
+    from specoracle.verify.project_runs import _dependency_drift
+
+    trusted = {"pyproject.toml": b"[project]\ndependencies=['requests>=2']\n"}
+    head = {
+        "pyproject.toml": b"[project]\ndependencies=['requests>=2', 'httpx>=0.27']\n"
+    }
+
+    assert _dependency_drift(trusted, head) == ("pyproject.toml",)
+
+
+def test_dependency_drift_detects_setup_cfg_dependency_fields() -> None:
+    from specoracle.verify.project_runs import _dependency_drift
+
+    trusted = {"setup.cfg": b"[options]\ninstall_requires =\n    requests>=2\n"}
+    head = {
+        "setup.cfg": b"[options]\ninstall_requires =\n    requests>=2\n    httpx>=0.27\n"
+    }
+
+    assert _dependency_drift(trusted, head) == ("setup.cfg",)
+
+
+def test_dependency_drift_checks_pylock_and_byte_exact_selected_closure() -> None:
+    from specoracle.verify.project_runs import _dependency_drift
+
+    assert _dependency_drift({"pylock.toml": b"one"}, {"pylock.toml": b"two"}) == (
+        "pylock.toml",
+    )
+    trusted = {
+        "requirements.txt": b"-r nested/setup.cfg\n",
+        "nested/setup.cfg": b"# old comment\n",
+    }
+    head = {
+        "requirements.txt": b"-r nested/setup.cfg\n",
+        "nested/setup.cfg": b"# new comment\n",
+    }
+    assert _dependency_drift(trusted, head, selected_lock=("requirements.txt",)) == (
+        "nested/setup.cfg",
+    )
+    included_docs_base = {
+        "requirements.txt": b"-r docs/requirements.txt\n",
+        "docs/requirements.txt": b"pytest==8.4.1\n",
+    }
+    included_docs_head = {
+        "requirements.txt": b"-r docs/requirements.txt\n",
+        "docs/requirements.txt": b"pytest==8.4.2\n",
+    }
+    assert _dependency_drift(
+        included_docs_base,
+        included_docs_head,
+        selected_lock=("requirements.txt",),
+    ) == ("docs/requirements.txt",)
+
+
 def test_dependency_inputs_rejects_missing_include() -> None:
     from specoracle.verify.project_runs import _dependency_inputs
 
@@ -1950,7 +2240,11 @@ def test_tree_rejects_file_count_over_limit_before_reading_blobs(
     )
     cat_file_calls: list[tuple[str, ...]] = []
 
+    revision = "a" * 40
+
     def fake_read(_repo, *args, **_kwargs):
+        if args[0] == "rev-parse":
+            return revision.encode()
         if args[0] == "ls-tree":
             return listing
         cat_file_calls.append(args)
@@ -1959,7 +2253,7 @@ def test_tree_rejects_file_count_over_limit_before_reading_blobs(
     monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
 
     with pytest.raises(ProjectRunError, match="file limit"):
-        project_runs._tree(tmp_path, "HEAD", max_files=1)
+        project_runs._tree(tmp_path, revision, max_files=1)
     assert cat_file_calls == []
 
 
@@ -1973,8 +2267,11 @@ def test_tree_rejects_declared_byte_limit_before_reading_blobs(
         b"100644 blob " + b"b" * 40 + b" 6\tb.py\0"
     )
     cat_file_calls: list[tuple[str, ...]] = []
+    revision = "a" * 40
 
     def fake_read(_repo, *args, **_kwargs):
+        if args[0] == "rev-parse":
+            return revision.encode()
         if args[0] == "ls-tree":
             return listing
         cat_file_calls.append(args)
@@ -1983,46 +2280,53 @@ def test_tree_rejects_declared_byte_limit_before_reading_blobs(
     monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
 
     with pytest.raises(ProjectRunError, match="byte limit"):
-        project_runs._tree(tmp_path, "HEAD", max_total_bytes=10)
+        project_runs._tree(tmp_path, revision, max_total_bytes=10)
     assert cat_file_calls == []
 
 
 def test_tree_aborts_ls_tree_when_listing_exceeds_byte_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from specoracle.extract.snapshot import SnapshotError
     from specoracle.verify import project_runs
 
-    fake_proc = _FakePopen(
-        [
-            b"100644 blob " + b"a" * 40 + b" 1\ta.py\0",
-            b"100644 blob " + b"b" * 40 + b" 1\tb.py\0",
-        ]
+    revision = "a" * 40
+    listing = (
+        b"100644 blob " + b"b" * 40 + b" 1\ta.py\0"
+        b"100644 blob " + b"c" * 40 + b" 1\tb.py\0"
     )
-    monkeypatch.setattr(
-        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: fake_proc
-    )
+
+    def fake_read(_repo, *args, **kwargs):
+        if args[0] == "rev-parse":
+            return revision.encode()
+        if len(listing) > kwargs["max_bytes"]:
+            raise SnapshotError(kwargs["limit_message"])
+        return listing
+
+    monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
 
     with pytest.raises(ProjectRunError, match="listing exceeds byte limit"):
-        project_runs._tree(tmp_path, "HEAD", max_listing_bytes=40)
-    assert fake_proc.killed is True
+        project_runs._tree(tmp_path, revision, max_listing_bytes=40)
 
 
-def test_tree_rejects_actual_byte_limit_when_blob_exceeds_declared_size(
+def test_tree_rejects_cat_file_blob_size_mismatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from specoracle.verify import project_runs
 
-    ls_proc = _FakePopen([b"100644 blob " + b"a" * 40 + b" 4\ta.py\0"])
-    cat_proc = _FakePopen([b"0123456789abcdef"])
-    procs = [ls_proc, cat_proc]
+    repo = tmp_path / "repo"
+    revision = _repo(repo, {"a.py": "0123456789abcdef"})
+    oid = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", f"{revision}:a.py"], text=True
+    ).strip()
+    listing = f"100644 blob {oid} 4\ta.py\0".encode()
 
-    monkeypatch.setattr(
-        project_runs.subprocess, "Popen", lambda *_args, **_kwargs: procs.pop(0)
-    )
+    def fake_read(_repo, *args, **_kwargs):
+        return revision.encode() if args[0] == "rev-parse" else listing
 
-    with pytest.raises(ProjectRunError, match="byte limit"):
-        project_runs._tree(tmp_path, "HEAD", max_total_bytes=10)
-    assert cat_proc.killed is True
+    monkeypatch.setattr(project_runs, "_git_read_bounded", fake_read)
+    with pytest.raises(ProjectRunError, match="batch header mismatch"):
+        project_runs._tree(repo, revision, max_total_bytes=10)
 
 
 def test_external_lockfile_over_size_limit_is_rejected(
@@ -2139,25 +2443,25 @@ def test_plugin_rejects_expected_module_never_loaded_during_tests(
 
 
 @pytest.mark.parametrize(
-    "manifest",
+    ("manifest", "content"),
     [
-        "setup.cfg",
-        "requirements-dev.txt",
-        "requirements/test.txt",
-        "constraints-ci.txt",
-        "requirementsdev.txt",
-        "MANIFEST.in",
-        "poetry.lock",
+        ("setup.cfg", "[options]\ninstall_requires = changed-package>=2\n"),
+        ("requirements-dev.txt", "changed-package>=2\n"),
+        ("requirements/test.txt", "changed-package>=2\n"),
+        ("constraints-ci.txt", "changed-package>=2\n"),
+        ("requirementsdev.txt", "changed-package>=2\n"),
+        ("MANIFEST.in", "include changed-package\n"),
+        ("poetry.lock", "changed-package = '2'\n"),
     ],
 )
 def test_project_run_blocks_additional_dependency_manifest_drift(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest: str, content: str
 ) -> None:
     repo = tmp_path / "repo"
     trusted = _evidence_repo(repo)
     target = repo / manifest
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("changed = true\n", encoding="utf-8")
+    target.write_text(content, encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(
         [
@@ -2238,7 +2542,7 @@ def test_malformed_evidence_oversized_json_integer_returns_incomplete(
     assert result.result is not None
 
 
-def test_source_roots_allows_src_layout_imports_when_declared(
+def test_source_roots_infer_src_layout_and_accept_explicit_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = tmp_path / "repo"
@@ -2259,14 +2563,23 @@ def test_source_roots_allows_src_layout_imports_when_declared(
     monkeypatch.setattr(
         "specoracle.verify.project_runs._image_lock_digest", lambda *_: digest
     )
-    monkeypatch.setattr(
-        "specoracle.verify.project_runs.run_sandbox",
-        lambda _command, **_kwargs: _sandbox_result(
-            stdout=_runtime_evidence("src/pkg/__init__.py")
-        ),
-    )
+    captured_roots: list[tuple[str, ...]] = []
+    captured_commands: list[tuple[str, ...]] = []
+    captured_limits: list[SandboxLimits] = []
+    captured_plugin: list[str] = []
 
-    rejected = run_project_tests(
+    def run(_command, **kwargs):
+        captured_roots.append(tuple(kwargs.get("source_roots", ())))
+        captured_commands.append(tuple(_command))
+        captured_limits.append(kwargs["limits"])
+        captured_plugin.append(
+            kwargs["files"]["__specoracle__/project_run_evidence.py"].read_text()
+        )
+        return _sandbox_result(stdout=_runtime_evidence("src/pkg/__init__.py"))
+
+    monkeypatch.setattr("specoracle.verify.project_runs.run_sandbox", run)
+
+    inferred = run_project_tests(
         repo,
         revision,
         command=("python", "-m", "pytest", "-q"),
@@ -2275,8 +2588,15 @@ def test_source_roots_allows_src_layout_imports_when_declared(
         image_lock_digest=digest,
         expected_imports=("pkg",),
     )
-    assert rejected.status == "INCOMPLETE"
-    assert "outside snapshot" in (rejected.reason or "")
+    assert inferred.status == "INCOMPLETE", inferred.reason
+    assert inferred.import_origins == (("pkg", "src/pkg/__init__.py"),)
+    assert captured_roots[-1] == ("src",)
+    assert captured_commands[-1][:4] == ("python", "-P", "-m", "pytest")
+    assert "--import-mode=append" in captured_commands[-1]
+    assert captured_limits[-1].output_bytes == 8 * 1024 * 1024
+    assert captured_limits[-1].tmpfs_size == "64m"
+    assert "_roots_path" in captured_plugin[-1]
+    assert "_roots=('src',)" not in captured_plugin[-1]
 
     accepted = run_project_tests(
         repo,
@@ -2290,6 +2610,8 @@ def test_source_roots_allows_src_layout_imports_when_declared(
     )
     assert accepted.status == "INCOMPLETE", accepted.reason
     assert accepted.import_origins == (("pkg", "src/pkg/__init__.py"),)
+    assert captured_roots[-1] == ("src",)
+    assert "--import-mode=append" in captured_commands[-1]
 
 
 @pytest.mark.parametrize(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from decimal import Decimal
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -10,17 +11,60 @@ from src.specoracle import cli
 from src.specoracle.generate.cost import UsageMetrics
 from src.specoracle.report import CheckResult, render_markdown
 from src.specoracle.report import render_compare_error, render_compare_markdown
+
+from src.specoracle.verify.boundary_witness import (
+    BoundaryObservation,
+    BoundaryWitnessCase,
+    BoundaryWitnessResult,
+    ObservationStatus,
+    ReplayStatus,
+)
 from src.specoracle.verify.mutation_runner import MutationReport, MutantOutcome
+from src.specoracle.harness.coordinator import StageResult, VerificationResult
 from src.specoracle.verify.sandbox import SandboxResult
 from src.specoracle.verify.compare import CompareResult
 from src.specoracle.verify.sandbox import SandboxLimits
 
 
-def _windows_report_locks_or_skip(parent: Path) -> list[int]:
+def probe_windows_report_handles(module: ModuleType, parent: Path) -> None:
     try:
-        return cli._lock_windows_directory_chain(parent)
-    except OSError as exc:
-        pytest.skip(f"Windows denied an exclusive directory handle: {exc}")
+        handles = module._lock_windows_directory_chain(parent)
+    except module._WindowsDirectoryOpenError as exc:
+        if exc.ntstatus != 0xC0000022:
+            raise
+        pytest.skip(f"Windows report handle probe denied access: {exc}")
+    module._close_windows_directory_chain(handles)
+
+
+def test_windows_probe_skips_only_access_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_parent: Path) -> None:
+        raise error
+
+    monkeypatch.setattr(cli, "_lock_windows_directory_chain", fail)
+    error = cli._WindowsDirectoryOpenError(-1073741790, "parent", False)
+    with pytest.raises(pytest.skip.Exception, match="NTSTATUS 0xC0000022"):
+        probe_windows_report_handles(cli, tmp_path)
+
+    for error in (
+        cli._WindowsDirectoryOpenError(0xC0000043, "parent", False),
+        PermissionError("unrelated denial"),
+        OSError("unrelated failure mentioning NTSTATUS 0xC0000022"),
+    ):
+        with pytest.raises(OSError) as caught:
+            probe_windows_report_handles(cli, tmp_path)
+        assert caught.value is error
+
+
+def test_windows_probe_closes_handles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[list[int]] = []
+    monkeypatch.setattr(cli, "_lock_windows_directory_chain", lambda _: [1, 2])
+    monkeypatch.setattr(cli, "_close_windows_directory_chain", closed.append)
+    probe_windows_report_handles(cli, tmp_path)
+    assert closed == [[1, 2]]
 
 
 def test_compare_report_keeps_bounded_observations_limits_and_literal_errors() -> None:
@@ -253,6 +297,7 @@ def test_cli_writes_incomplete_report_and_returns_failure(
         limitations=("Docker unavailable",),
         checks_complete=False,
     )
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:synthetic")
     monkeypatch.setattr(cli, "_run_check", lambda _args: (result, 1))
     report_path = tmp_path / "report.md"
 
@@ -287,8 +332,9 @@ def test_windows_report_directory_handle_blocks_parent_swap(tmp_path: Path) -> N
         pytest.skip("Windows directory-handle locking is platform-specific")
     parent = tmp_path / "report-parent"
     parent.mkdir()
+    probe_windows_report_handles(cli, parent)
     moved = tmp_path / "moved-report-parent"
-    handles = _windows_report_locks_or_skip(parent)
+    handles = cli._lock_windows_directory_chain(parent)
     try:
         with pytest.raises(OSError):
             parent.rename(moved)
@@ -304,8 +350,9 @@ def test_windows_report_handle_identity_blocks_parent_swap(tmp_path: Path) -> No
         pytest.skip("Windows directory-handle identity is platform-specific")
     parent = tmp_path / "report-parent"
     parent.mkdir()
+    probe_windows_report_handles(cli, parent)
     moved = tmp_path / "original-parent"
-    locks = _windows_report_locks_or_skip(parent)
+    locks = cli._lock_windows_directory_chain(parent)
     try:
         original_identity = cli._windows_directory_identity(locks[-1])
         with pytest.raises(OSError):
@@ -324,10 +371,11 @@ def test_windows_report_writer_blocks_in_place_parent_swap(
         pytest.skip("Windows junction semantics")
     parent = tmp_path / "report-parent"
     parent.mkdir()
+    probe_windows_report_handles(cli, parent)
     external = tmp_path / "external"
     external.mkdir()
     moved = tmp_path / "original-parent"
-    locks = _windows_report_locks_or_skip(parent)
+    locks = cli._lock_windows_directory_chain(parent)
     real_create = cli._create_windows_file_relative
     swapped = False
 
@@ -357,6 +405,7 @@ def test_windows_report_chain_blocks_parent_move_during_acquisition(
     root.mkdir()
     parent = root / "parent"
     parent.mkdir()
+    probe_windows_report_handles(cli, parent)
     moved = root / "original-parent"
     real_open = cli._open_windows_directory_relative
     swapped = False
@@ -373,9 +422,245 @@ def test_windows_report_chain_blocks_parent_move_during_acquisition(
         return opened
 
     monkeypatch.setattr(cli, "_open_windows_directory_relative", swap_after_child_open)
-    locks = _windows_report_locks_or_skip(parent)
+    locks = cli._lock_windows_directory_chain(parent)
     cli._close_windows_directory_chain(locks)
 
     assert swapped
     assert parent.is_dir()
     assert not moved.exists()
+
+
+@pytest.mark.parametrize("mismatch_kind", ["specification", "boundary"])
+def test_confirmed_mismatch_with_incomplete_mutation_renders_fail_and_returns_nonzero(
+    tmp_path: Path, monkeypatch, capsys, mismatch_kind: str
+) -> None:
+    observation = BoundaryObservation(
+        "total", 50, True, ObservationStatus.MISMATCH, False
+    )
+    witness = BoundaryWitnessResult(
+        "qualifies",
+        "total",
+        50,
+        49,
+        51,
+        (BoundaryWitnessCase(observation, ReplayStatus.CONFIRMED, observation),),
+    )
+    result = CheckResult(
+        head="abc123",
+        ticket="Free shipping at 50 or greater.",
+        mutation=MutationReport(None, "mutation stopped", (), 1, None),
+        limitations=("mutation baseline or mutation run is incomplete",),
+        checks_complete=False,
+        spec_passed=mismatch_kind != "specification",
+        boundary_witness=witness if mismatch_kind == "boundary" else None,
+    )
+    monkeypatch.setattr(cli, "_resolve_image_id", lambda _image: "sha256:synthetic")
+    monkeypatch.setattr(cli, "_run_check", lambda _args: (result, 1))
+    report_path = tmp_path / "report.md"
+
+    exit_code = cli.main(
+        [
+            "check",
+            "--base",
+            "main",
+            "--head",
+            "feature",
+            "--report",
+            str(report_path),
+        ]
+    )
+
+    report = report_path.read_text(encoding="utf-8")
+    stderr = capsys.readouterr().err
+    assert exit_code == 1
+    assert "**Status:** FAIL" in report
+    assert "mutation baseline or mutation run is incomplete" in report
+    assert "CHECK FAILED:" in stderr
+    assert "INCOMPLETE:" not in stderr
+
+
+def test_no_mismatch_with_incomplete_mutation_renders_incomplete() -> None:
+    mutation = MutationReport(None, "mutation stopped", (), 1, None)
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=mutation,
+            limitations=("mutation baseline or mutation run is incomplete",),
+            checks_complete=False,
+            spec_passed=True,
+        )
+    )
+
+    assert "**Status:** INCOMPLETE" in report
+    assert "mutation baseline or mutation run is incomplete" in report
+    assert "**Status:** PASS" not in report
+
+
+@pytest.mark.parametrize("mismatch_kind", ["property", "boundary"])
+def test_execution_outcome_keeps_confirmed_mismatch_failed_when_mutation_incomplete(
+    mismatch_kind: str,
+) -> None:
+    observation = BoundaryObservation(
+        "total", 50, True, ObservationStatus.MISMATCH, False
+    )
+    witness = BoundaryWitnessResult(
+        "qualifies",
+        "total",
+        50,
+        49,
+        51,
+        (BoundaryWitnessCase(observation, ReplayStatus.CONFIRMED, observation),),
+    )
+    verification = VerificationResult(
+        property_check=StageResult(
+            False if mismatch_kind == "property" else True, True
+        ),
+        mutation=StageResult(
+            MutationReport(None, "mutation timed out", (), 1, None),
+            False,
+            ("mutation timed out",),
+        ),
+        witness=(StageResult(witness, True) if mismatch_kind == "boundary" else None),
+    )
+
+    outcomes = cli._execution_outcomes([("shipping.py::qualifies", verification)])
+
+    assert outcomes == {"shipping.py::qualifies": "failed"}
+
+
+def test_completed_surviving_mutant_renders_warn() -> None:
+    mutation = MutationReport(
+        baseline=SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(
+            MutantOutcome("L2:>=-to->", 2, "replace >= with >", "survived", 0.1),
+        ),
+        unrun=0,
+        score=0.0,
+    )
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=mutation,
+            checks_complete=True,
+            spec_passed=True,
+        )
+    )
+
+    assert "**Status:** WARN" in report
+    assert "**Status:** PASS" not in report
+
+
+def test_zero_mutants_render_warn_without_a_score() -> None:
+    mutation = MutationReport(
+        baseline=SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(),
+        unrun=0,
+        score=None,
+        incomplete_reason=None,
+    )
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=mutation,
+            limitations=(
+                "zero mutants generated for these changed lines; no mutation score",
+            ),
+            checks_complete=True,
+            spec_passed=True,
+        )
+    )
+
+    assert "**Status:** WARN" in report
+    assert "**Status:** PASS" not in report
+    assert "**Status:** INCOMPLETE" not in report
+    assert "Checks complete: **yes**" in report
+    assert "Zero mutants were generated for these changed lines" in report
+    assert "no mutation score is available" in report
+    assert "not a pass" in report
+    assert "- Score: not available (zero mutants)" in report
+
+
+def test_score_without_outcomes_is_incomplete_and_not_a_pass() -> None:
+    mutation = MutationReport(
+        baseline=SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(),
+        unrun=0,
+        score=1.0,
+        incomplete_reason=None,
+    )
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=mutation,
+            checks_complete=True,
+            spec_passed=True,
+        )
+    )
+
+    assert "**Status:** INCOMPLETE" in report
+    assert "**Status:** PASS" not in report
+    assert "Checks complete: **no**" in report
+    assert "mutation score was reported without mutant outcomes" in report
+    assert "- Score: not available" in report
+    assert "- Score: 100.0%" not in report
+    assert "Zero mutants were generated" not in report
+    assert "- Score: not available (zero mutants)" not in report
+
+
+def test_malformed_outcome_status_cannot_pass() -> None:
+    mutation = MutationReport(
+        baseline=SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(MutantOutcome("L2:>=-to->", 2, ">=", ">", 1.0, "killed"),),
+        unrun=0,
+        score=1.0,
+        incomplete_reason=None,
+    )
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=mutation,
+            checks_complete=True,
+            spec_passed=True,
+        )
+    )
+
+    assert "**Status:** INCOMPLETE" in report
+    assert "**Status:** PASS" not in report
+    assert "Checks complete: **no**" in report
+    assert "unrecognized status" in report
+    assert "- Score: not available" in report
+    assert "- Score: 100.0%" not in report
+    assert "Zero mutants were generated" not in report
+
+
+def test_scored_outcomes_without_score_cannot_pass() -> None:
+    mutation = MutationReport(
+        baseline=SandboxResult(0, False, "1 passed", "", 0.1, "baseline"),
+        baseline_error=None,
+        outcomes=(MutantOutcome("L2:>=-to->", 2, ">=", "killed", 0.1),),
+        unrun=0,
+        score=None,
+        incomplete_reason=None,
+    )
+    report = render_markdown(
+        CheckResult(
+            head="abc123",
+            ticket="Age 18 is eligible.",
+            mutation=mutation,
+            checks_complete=True,
+            spec_passed=True,
+        )
+    )
+
+    assert "**Status:** INCOMPLETE" in report
+    assert "**Status:** PASS" not in report
+    assert "Zero mutants were generated" not in report

@@ -16,7 +16,11 @@ from ..verify.boundary_witness import (
     ObservationStatus,
     SandboxRunner,
 )
-from ..verify.mutation_runner import MutationReport
+from ..verify.mutation_runner import (
+    MutationReport,
+    _unrecognized_outcomes,
+    _valid_scored_evidence,
+)
 from ..verify.sandbox import DEFAULT_IMAGE, SandboxError, SandboxLimits, SandboxResult
 from ..verify.spec_runner import _PYTEST_PLUGIN_SOURCE, _classify_spec_result
 from ..verify.staging import StagedSources, flat_sources
@@ -158,7 +162,6 @@ def _property_check(
 def _mutation_check(
     source: str,
     test_source: str,
-    generated: str,
     changed_lines: set[int],
     image: str,
     limits: SandboxLimits,
@@ -174,7 +177,7 @@ def _mutation_check(
             staged_paths = _stage_sources(
                 scratch,
                 staged_sources,
-                {"pr_tests.py": f"{generated}\n\n{test_source}"},
+                {"pr_tests.py": test_source},
             )
             implementation = staged_paths[staged_sources.target_path]
             tests = staged_paths["pr_tests.py"]
@@ -198,10 +201,58 @@ def _mutation_check(
         )
     if result is None or result.baseline is None or result.baseline_error is not None:
         return StageResult(result, False, (_MUTATION_INCOMPLETE,))
-    complete = (
-        not (result.unrun or result.errors or result.timeouts)
-        and result.score is not None
+    baseline_ok = (
+        result.baseline.exit_code == 0
+        and not result.baseline.timed_out
+        and result.baseline.cleanup_error is None
     )
+    zero_mutants = (
+        baseline_ok
+        and not result.outcomes
+        and not result.unrun
+        and not result.errors
+        and not result.timeouts
+        and not result.incomplete_reason
+        and result.score is None
+    )
+    inconsistent_score = (
+        baseline_ok and not result.outcomes and result.score is not None
+    )
+    malformed_outcomes = _unrecognized_outcomes(result.outcomes)
+    complete = baseline_ok and not (
+        result.unrun
+        or result.errors
+        or result.timeouts
+        or result.incomplete_reason
+        or inconsistent_score
+        or malformed_outcomes
+        or (not zero_mutants and not _valid_scored_evidence(result))
+    )
+    if malformed_outcomes:
+        return StageResult(
+            result,
+            False,
+            (
+                "mutation outcomes include an unrecognized status",
+                _MUTATION_INCOMPLETE,
+            ),
+        )
+    if inconsistent_score:
+        return StageResult(
+            result,
+            False,
+            (
+                "mutation score reported without mutant outcomes; "
+                "actual mutant evidence is missing",
+                _MUTATION_INCOMPLETE,
+            ),
+        )
+    if zero_mutants:
+        return StageResult(
+            result,
+            True,
+            ("zero mutants generated for these changed lines; no mutation score",),
+        )
     return StageResult(
         result,
         complete,
@@ -374,7 +425,6 @@ def run_verification(
     mutation_result = _mutation_check(
         source,
         test_source,
-        generated,
         changed_lines,
         image,
         limits,

@@ -176,7 +176,7 @@ def test_rejects_http_error_safely_and_does_not_follow_redirect(monkeypatch):
     monkeypatch.setattr(
         provider_module.urllib.request,
         "build_opener",
-        lambda *handlers: (captured.update(handlers=handlers) or Opener()),
+        lambda *handlers: captured.update(handlers=handlers) or Opener(),
     )
     with pytest.raises(ProviderError) as error:
         OpenAIProvider("key", "model")("s", "u")

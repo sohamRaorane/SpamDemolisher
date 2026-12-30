@@ -16,3 +16,7 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+# Leave other diagnostics disabled until the existing codebase is ready for them.

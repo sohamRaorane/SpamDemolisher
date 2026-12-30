@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from test_cli_report import probe_windows_report_handles
 
 from specoracle import cli
 from specoracle.verify.compare import CompareResult
@@ -292,7 +293,6 @@ def test_windows_report_parent_creation_and_publication_use_relative_handles(
     monkeypatch.setattr(cli, "_open_windows_directory_handle", lambda *_args: 1)
     monkeypatch.setattr(cli, "_validate_windows_directory_handle", lambda _handle: None)
     monkeypatch.setattr(cli, "_close_windows_directory_chain", lambda _handles: None)
-    monkeypatch.setattr(cli.os, "name", "nt")
     handles = cli._lock_windows_directory_chain(parent)
     assert handles
     assert all(name for _, name, _ in created)
@@ -304,11 +304,10 @@ def test_windows_report_root_handle_does_not_request_delete_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requested: list[int] = []
-    monkeypatch.setattr(cli.os, "name", "nt")
     monkeypatch.setattr(
         cli,
         "_open_windows_directory_handle",
-        lambda _path, access: (requested.append(access) or 123),
+        lambda _path, access: requested.append(access) or 123,
     )
     monkeypatch.setattr(cli, "_validate_windows_directory_handle", lambda _handle: None)
     monkeypatch.setattr(cli, "_close_windows_directory_chain", lambda _handles: None)
@@ -343,9 +342,14 @@ def test_windows_report_success_publishes_without_cleanup(
     assert deleted == []
 
 
+@pytest.mark.parametrize("fail_close", [False, True])
 def test_windows_report_cleanup_failure_preserves_primary_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_close: bool
 ) -> None:
+    def close(_fd: int) -> None:
+        if fail_close:
+            raise OSError("close failed")
+
     parent = tmp_path / "report-parent"
     primary = OSError("write failed")
     deleted: list[int] = []
@@ -366,9 +370,11 @@ def test_windows_report_cleanup_failure_preserves_primary_error(
         lambda _fd, _data: (_ for _ in ()).throw(primary),
     )
     monkeypatch.setattr(cli.os, "fsync", lambda _fd: None)
-    monkeypatch.setattr(cli.os, "close", lambda _fd: None)
+    monkeypatch.setattr(cli.os, "close", close)
     with pytest.raises(OSError, match="write failed") as raised:
         cli._write_report_windows_locked(parent, "report.md", "data", [1])
+    assert raised.value is primary
+    assert ("close failed" in " ".join(raised.value.__notes__)) == fail_close
     assert deleted == [123]
     assert "temporary report cleanup failed" in " ".join(raised.value.__notes__)
 
@@ -478,12 +484,7 @@ def test_compare_cli_blocks_report_directory_move_while_publishing(
         report_parent.mkdir()
         report = report_parent / "report.md"
         moved = Path(temporary) / "moved-report-parent"
-        try:
-            preflight_handles = cli._lock_windows_directory_chain(report_parent)
-        except OSError as exc:
-            pytest.skip(f"Windows denied an exclusive directory handle: {exc}")
-        else:
-            cli._close_windows_directory_chain(preflight_handles)
+        probe_windows_report_handles(cli, report_parent)
         code = cli.main(
             [
                 "compare",
@@ -527,12 +528,7 @@ def test_compare_cli_creates_real_nested_missing_report_parents(
 
     preflight_parent = tmp_path / "preflight-parent"
     preflight_parent.mkdir()
-    try:
-        preflight_handles = cli._lock_windows_directory_chain(preflight_parent)
-    except OSError as exc:
-        pytest.skip(f"Windows denied an exclusive directory handle: {exc}")
-    else:
-        cli._close_windows_directory_chain(preflight_handles)
+    probe_windows_report_handles(cli, preflight_parent)
 
     report_parent = tmp_path / "missing-one" / "missing-two" / "missing-three"
     report = report_parent / "report.md"
@@ -787,3 +783,49 @@ def test_compare_cli_blocks_report_redirected_into_checkout_during_compare(
 
     assert code == 2
     assert not (repo / "report.md").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-relative publication")
+def test_windows_compare_write_failure_preserves_existing_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = tmp_path / "repo"
+    _git_repo(repo)
+    harness = tmp_path / "harness.py"
+    harness.write_text("pass", encoding="utf-8")
+    report = tmp_path / "report.md"
+    report.write_bytes(b"original")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        cli, "compare_revisions", lambda *a, **kw: _result("NO DIFFERENCE OBSERVED")
+    )
+    probe_windows_report_handles(cli, tmp_path)
+
+    def fail_write(fd: int, data: bytes) -> int:
+        os.write(fd, data[:1])
+        raise OSError("write failed with NTSTATUS 0xC0000022")
+
+    monkeypatch.setattr(cli, "_write_windows_report_chunk", fail_write)
+    code = cli.main(
+        [
+            "compare",
+            "--base",
+            "base",
+            "--head",
+            "head",
+            "--harness",
+            str(harness),
+            "--image",
+            "trusted:image",
+            "--expected-import",
+            "pkg",
+            "--report",
+            str(report),
+        ]
+    )
+    assert code == 2
+    error = capsys.readouterr().err
+    assert "write failed with NTSTATUS 0xC0000022" in error
+    assert "WSL2" in error
+    assert report.read_bytes() == b"original"
+    assert not list(tmp_path.glob(".specoracle-report-*.tmp"))

@@ -545,6 +545,40 @@ def test_invalid_tmpfs_size_is_rejected(bad_size: str) -> None:
         SandboxLimits(tmpfs_size=bad_size)
 
 
+@pytest.mark.parametrize(
+    ("sizes", "expected"),
+    [
+        ([], (0, 64 * 1024 * 1024)),
+        ([1], (4096, 64 * 1024 * 1024)),
+        ([4096, 4097], (12288, 64 * 1024 * 1024)),
+    ],
+)
+def test_snapshot_resource_rounding(
+    sizes: list[int], expected: tuple[int, int]
+) -> None:
+    assert sandbox_module._snapshot_resource_sizes(sizes) == expected
+
+
+def test_snapshot_resource_cap_is_one_gib() -> None:
+    rounded, tmpfs = sandbox_module._snapshot_resource_sizes([820 * 1024 * 1024])
+    assert rounded == 820 * 1024 * 1024
+    assert tmpfs > 1024 * 1024 * 1024
+
+
+def test_project_memory_rejects_insufficient_memory_before_docker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "input.py"
+    source.write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sandbox_module, "_resolve_docker_executable", lambda value: value
+    )
+    with pytest.raises(SandboxError, match="256 MiB runtime allowance"):
+        sandbox_module.project_limits(
+            SandboxLimits(memory="256m"), [source.stat().st_size]
+        )
+
+
 def test_normal_tmpfs_size_has_no_extra_mount_options(tmp_path: Path) -> None:
     argv = build_docker_command(
         image="python:3.12-slim",
@@ -680,6 +714,59 @@ def test_staged_modes_are_restored_inside_the_execution_container(
     assert "os.chown(path, 0, 0)" in captured["launcher"]
 
 
+def test_readonly_project_launcher_receives_source_roots_as_manifest_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_root = tmp_path / "sources"
+    package = source_root / "src" / "pkg"
+    package.mkdir(parents=True)
+    module = package / "__init__.py"
+    module.write_text("value = 1\n", encoding="utf-8")
+    captured: dict[str, object] = {}
+    original_builder = sandbox_module.build_docker_command
+
+    def build(**kwargs):
+        captured["command"] = kwargs["command"]
+        captured["stage_root"] = kwargs["stage_dir"]
+        return original_builder(**kwargs)
+
+    def execute(_argv, *_args):
+        stage_root = captured["stage_root"]
+        captured["manifest"] = json.loads(
+            (stage_root / "__specoracle__" / "mode-manifest.json").read_text()
+        )
+        captured["launcher"] = captured["command"][4]
+        return SandboxResult(0, False, "", "", 0.1, "test")
+
+    monkeypatch.setattr(sandbox_module, "build_docker_command", build)
+    monkeypatch.setattr(
+        sandbox_module, "_resolve_docker_executable", lambda _: "docker"
+    )
+    monkeypatch.setattr(sandbox_module, "_execute", execute)
+
+    result = sandbox_module._run_sandbox_with_readonly_snapshot(
+        ("python", "-m", "pytest", "-q"),
+        files={"src/pkg/__init__.py": module, "extra/lib/mod.py": module},
+        executable_files=set(),
+        source_root=source_root,
+        image=DEFAULT_IMAGE,
+        limits=SandboxLimits(timeout_seconds=5, memory="512m"),
+        docker_executable="docker",
+        source_roots=("src", "extra/lib"),
+    )
+
+    assert result.exit_code == 0
+    assert captured["manifest"] == {
+        "files": {"src/pkg/__init__.py": False, "extra/lib/mod.py": False},
+        "source_roots": ["src", "extra/lib"],
+    }
+    launcher = captured["launcher"]
+    assert "extra/lib" not in launcher
+    assert "src" not in launcher
+    assert "import_paths = [str(target / root) for root in source_roots]" in launcher
+    assert "os.pathsep.join(import_paths + [str(target)])" in launcher
+
+
 def test_docker_mode_probe_preserves_or_fails_closed(
     tmp_path: Path,
 ) -> None:
@@ -720,6 +807,33 @@ def test_docker_mode_probe_preserves_or_fails_closed(
         limits=SandboxLimits(timeout_seconds=20),
     )
     assert result.exit_code == 0, result.stderr
+
+    for roots in ((), ("z", "a/lib")):
+        result = sandbox_module._run_sandbox_with_readonly_snapshot(
+            (
+                "python",
+                "-c",
+                "import os, pathlib, sys; root = pathlib.Path.cwd(); "
+                "paths = os.environ['PYTHONPATH'].split(os.pathsep); "
+                "assert paths == [str(root / p) for p in sys.argv[1:]] + [str(root)], paths",
+                *roots,
+            ),
+            files={
+                "files": regular,
+                "source_roots": executable,
+                "z/mod.py": regular,
+                "a/lib/mod.py": regular,
+            }
+            if roots
+            else {"files": regular, "source_roots": executable},
+            executable_files={"source_roots"},
+            source_root=source_root,
+            image=DEFAULT_IMAGE,
+            limits=SandboxLimits(timeout_seconds=20),
+            docker_executable="docker",
+            source_roots=roots,
+        )
+        assert result.exit_code == 0, result.stderr
 
 
 def test_shared_sandbox_rejects_root_mode_before_starting_docker(
@@ -805,6 +919,33 @@ def test_run_sandbox_rejects_oversized_mode_manifest(
         )
 
 
+def test_interrupt_removes_container_and_surfaces_cleanup_failure(
+    tmp_path, monkeypatch
+):
+    class Interrupted(FakeProcess):
+        def wait(self, timeout=None):
+            if not self.killed:
+                raise KeyboardInterrupt
+            return super().wait(timeout)
+
+    process = Interrupted(times_out=False)
+    removed = []
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    monkeypatch.setattr(sandbox_module.tempfile, "mkdtemp", lambda **kwargs: str(stage))
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", lambda *a, **kw: process)
+
+    def remove(executable, name, *args):
+        removed.append(name)
+        return "removal denied"
+
+    monkeypatch.setattr(sandbox_module, "_force_remove", remove)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        run_sandbox(["python", "-V"])
+    assert process.killed and len(removed) == 1 and not stage.exists()
+    assert "removal denied" in " ".join(caught.value.__notes__)
+
+
 def test_timeout_force_removes_container_and_cleans_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -822,7 +963,7 @@ def test_timeout_force_removes_container_and_cleans_stage(
         popen_calls.append((tuple(argv), kwargs))
         return process
 
-    def fake_force_remove(executable: str, name: str) -> None:
+    def fake_force_remove(executable: str, name: str, *_args: object) -> None:
         events.append("rm")
         remove_calls.append(((executable, "rm", "-f", name), {"timeout": 10}))
 
@@ -865,7 +1006,7 @@ def test_timeout_reports_docker_process_reap_failure(
         stage_dir.mkdir()
         return str(stage_dir)
 
-    def fake_force_remove(executable: str, name: str) -> None:
+    def fake_force_remove(executable: str, name: str, *_args: object) -> None:
         events.append("rm")
         assert (executable, name) == ("docker", "specoracle-sandbox")
 
@@ -936,6 +1077,36 @@ def test_bounded_capture_can_require_strict_utf8() -> None:
         capture.text(errors="strict")
 
 
+@pytest.mark.parametrize("stream_name", ["stdout", "stderr"])
+@pytest.mark.parametrize("extra", [0, 1])
+def test_execute_output_exact_cap_and_plus_one(
+    monkeypatch: pytest.MonkeyPatch, stream_name: str, extra: int
+) -> None:
+    payload = b"z" * (64 + extra)
+    process = FakeProcess(times_out=False, **{stream_name: payload})
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", lambda *a, **k: process)
+    result = sandbox_module._execute(
+        ("docker", "run"), 2, "test", "docker", output_bytes=64
+    )
+    assert getattr(result, f"{stream_name}_truncated") is (extra == 1)
+    assert len(getattr(result, stream_name).encode()) <= 64 + 80
+
+
+def test_strict_utf8_is_checked_after_truncation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = FakeProcess(times_out=False, stdout=b"a" * 32 + b"b" * 32 + b"\xff")
+    monkeypatch.setattr(sandbox_module.subprocess, "Popen", lambda *a, **k: process)
+    with pytest.raises(UnicodeDecodeError):
+        sandbox_module._execute(("docker", "run"), 2, "test", "docker", True, 64)
+
+
+@pytest.mark.parametrize("limit", [0, -1, sandbox_module.MAX_OUTPUT_LIMIT_BYTES + 1])
+def test_output_limit_rejects_nonpositive_and_over_8_mib(limit: int) -> None:
+    with pytest.raises(SandboxError, match="output_bytes"):
+        SandboxLimits(output_bytes=limit)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="high descriptor polling is POSIX-only")
 def test_pipe_polling_supports_descriptors_above_fd_setsize() -> None:
     read_fd, write_fd = os.pipe()
@@ -973,7 +1144,7 @@ def test_reader_start_failure_cleans_process_container_and_stage(
         stage_dir.mkdir()
         return str(stage_dir)
 
-    def fake_force_remove(executable: str, name: str) -> None:
+    def fake_force_remove(executable: str, name: str, *_args: object) -> None:
         events.append("rm")
         assert (executable, name) == ("docker", "specoracle-sandbox")
 
@@ -1026,7 +1197,7 @@ def test_force_remove_retries_until_delayed_container_creation(
     monkeypatch.setattr(sandbox_module.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(sandbox_module.time, "sleep", fake_sleep)
 
-    assert sandbox_module._force_remove("docker", "specoracle-race") is None
+    assert sandbox_module._force_remove("docker", "specoracle-race", 128) is None
     assert remove_calls == [
         ("docker", "rm", "-f", "specoracle-race"),
         ("docker", "rm", "-f", "specoracle-race"),

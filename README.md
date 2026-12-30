@@ -4,7 +4,52 @@
 
 SpecOracle ignores the tests an AI agent wrote, generates independent tests from the ticket alone, runs them against the PR, and fault-injects the changed code to see whether the PR's own tests would even notice a bug. The verdict comes from executed code, not from an LLM's opinion.
 
-> Status: planning. This README is the project spec and the learning map.
+## Check a trusted Python pull request locally
+
+Use `specoracle pr` to compare a project's pytest results on two committed
+revisions. The command also runs the original tests against the proposed code
+to catch weakened expectations. It does not generate tests or verify a ticket.
+
+Install with `python -m pip install -e .` from this checkout. Start Docker
+and prepare a [reviewed image and lock](docs/fix-plan/README.md#wp7) outside
+the evaluated repository. Supply the local image ID and full commit SHAs.
+
+```sh
+specoracle pr --repo "$REPO" --base "$BASE" --head "$HEAD" \
+  --image "$IMAGE_ID" --lock "$LOCK" --test-path tests \
+  --expected-import pkg --trusted-author --report "$OUT/report.md"
+```
+
+Replace `pkg` with the import name exercised by the tests. Repeat
+`--expected-import` for additional modules. Use `--source-root src` for an
+explicit import root. Keep the report outside the evaluated repository.
+Use `--trusted-author` only after confirming same-repository origin and
+trusted authorship. Forks are unsupported. If the histories diverge, review
+the reported merge base before supplying its full SHA with `--approved-base`.
+
+| Exit | Result | What to do |
+|---|---|---|
+| 0 | PASS | Review what ran and what was left unchecked. |
+| 1 | FAIL | Open the repeated failure and replay it after fixing the change. |
+| 2 | INCOMPLETE or report write error | Read the diagnostic and retry. A write error preserves the computed verdict on stdout. |
+| 3 | WARN | Review changes in test coverage, expectations or behavior. |
+| 4 | NOT CHECKED | Review the trust decision or unsupported change. |
+
+Evidence is process-reported by the project's pytest run; valid only for trusted authors.
+Passing tests cannot rule out untested bugs. For a local visual summary, follow
+the [React and Vite viewer instructions](ui/README.md) and open `report.md`.
+
+The rest of this README describes the original project specification and roadmap.
+
+## WP10 validation and support boundaries
+
+WP10 is not complete until the frozen 15-run validation round passes. Follow
+the [WP10 runbook](docs/wp10-runbook.md) one step at a time. It records the
+preflight, trust checks, freeze rules, result retention, thresholds, PR support
+limits, product stages after release, and resume guidance. Current supported
+scope remains trusted same-repository Python PRs with committed revisions,
+pytest, a reviewed offline lock and matching Docker image. Results apply only
+to observed tests and harness cases. A passing result can miss untested bugs.
 
 ---
 

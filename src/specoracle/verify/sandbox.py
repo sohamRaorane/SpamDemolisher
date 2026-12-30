@@ -24,17 +24,19 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dataclass_replace
 from pathlib import Path
 from typing import IO
 
 DEFAULT_IMAGE = "python:3.12-slim"
 CONTAINER_USER = "65534:65534"
 MAX_OUTPUT_BYTES = 64 * 1024
+MAX_OUTPUT_LIMIT_BYTES = 8 * 1024 * 1024
 
 _IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 _CONTAINER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -64,6 +66,9 @@ _CLEARED_PROXY_VARIABLES = (
 )
 _MIN_TMPFS_SIZE_BYTES = 1024 * 1024
 _MAX_TMPFS_SIZE_BYTES = 1024 * 1024 * 1024
+_MIB = 1024 * 1024
+_PAGE = 4096
+_PROJECT_RUNTIME_MEMORY_BYTES = 256 * _MIB
 MAX_STAGED_FILES = 10_000
 MAX_STAGED_TOTAL_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
@@ -92,6 +97,42 @@ def _validate_tmpfs_size(value: str) -> str:
     return value
 
 
+def _parse_memory_size(value: str) -> int:
+    match = re.fullmatch(r"([1-9][0-9]*)([kKmMgG])", value)
+    if match is None:
+        raise SandboxError("memory must be an integer followed by k, m, or g")
+    return int(match.group(1)) * 1024 ** ("kmg".index(match.group(2).lower()) + 1)
+
+
+def _validate_memory_limit(value: str) -> str:
+    _parse_memory_size(value)
+    return value
+
+
+def _snapshot_resource_sizes(file_sizes: Collection[int]) -> tuple[int, int]:
+    """Return charged snapshot bytes and the bounded /snapshot tmpfs size."""
+    if any(type(size) is not int or size < 0 for size in file_sizes):
+        raise SandboxError("staged file sizes must be non-negative integers")
+    rounded = sum(((size + _PAGE - 1) // _PAGE) * _PAGE for size in file_sizes)
+    required = max(64 * _MIB, math.ceil(5 * rounded / 4) + 16 * _MIB)
+    tmpfs = ((required + _MIB - 1) // _MIB) * _MIB
+    return rounded, tmpfs
+
+
+def project_limits(
+    limits: "SandboxLimits", file_sizes: Collection[int]
+) -> "SandboxLimits":
+    """Return limits sized for a staged snapshot, or reject unsafe resource needs."""
+    rounded_snapshot, tmpfs_bytes = _snapshot_resource_sizes(file_sizes)
+    if tmpfs_bytes > _MAX_TMPFS_SIZE_BYTES:
+        raise SandboxError("snapshot tmpfs requirement exceeds 1 GiB")
+    if _parse_memory_size(limits.memory) < tmpfs_bytes + _PROJECT_RUNTIME_MEMORY_BYTES:
+        raise SandboxError(
+            "memory limit cannot cover tmpfs and 256 MiB runtime allowance"
+        )
+    return dataclass_replace(limits, tmpfs_size=f"{tmpfs_bytes // _MIB}m")
+
+
 @dataclass(frozen=True)
 class SandboxLimits:
     """Host and container resource limits for one sandbox run."""
@@ -101,17 +142,24 @@ class SandboxLimits:
     memory: str = "256m"
     pids: int = 64
     tmpfs_size: str = "64m"
+    output_bytes: int = MAX_OUTPUT_BYTES
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
             raise SandboxError("timeout_seconds must be finite and positive")
         if self.cpus <= 0:
             raise SandboxError("cpus must be positive")
-        if not self.memory.strip():
-            raise SandboxError("memory limit must not be empty")
+        _validate_memory_limit(self.memory)
         _validate_tmpfs_size(self.tmpfs_size)
         if self.pids < 1:
             raise SandboxError("pids limit must be at least 1")
+        if (
+            type(self.output_bytes) is not int
+            or not 1 <= self.output_bytes <= MAX_OUTPUT_LIMIT_BYTES
+        ):
+            raise SandboxError(
+                "output_bytes must be a positive integer no greater than 8 MiB"
+            )
 
 
 @dataclass(frozen=True)
@@ -280,7 +328,16 @@ def _mode_restoring_launcher(*, readonly_snapshot: bool = False) -> str:
 from pathlib import Path, PurePosixPath
 
 source = Path('/work')
-manifest = json.loads((source / '__specoracle__' / 'mode-manifest.json').read_text(encoding='utf-8'))
+manifest_data = json.loads((source / '__specoracle__' / 'mode-manifest.json').read_text(encoding='utf-8'))
+# A legacy manifest can also contain files named 'files' and 'source_roots'.
+if isinstance(manifest_data.get('files'), dict):
+    manifest = manifest_data['files']
+    source_roots = manifest_data['source_roots']
+    if not isinstance(source_roots, list) or any(not isinstance(root, str) for root in source_roots):
+        raise ValueError('invalid staged source roots')
+else:
+    manifest = manifest_data
+    source_roots = []
 target = Path(tempfile.mkdtemp(prefix='specoracle-project-', dir='/snapshot'))
 try:
     for relative, executable in manifest.items():
@@ -312,7 +369,8 @@ try:
     for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', 'NO_PROXY', 'ALL_PROXY',
                  'http_proxy', 'https_proxy', 'ftp_proxy', 'no_proxy', 'all_proxy'):
         environment.pop(name, None)
-    environment['PYTHONPATH'] = str(target)
+    import_paths = [str(target / root) for root in source_roots]
+    environment['PYTHONPATH'] = os.pathsep.join(import_paths + [str(target)])
     if READONLY_SNAPSHOT:
         environment['TMPDIR'] = '/tmp/specoracle-scratch'
     os.execvpe(sys.argv[1], sys.argv[1:], environment)
@@ -516,7 +574,7 @@ class _BoundedCapture:
 def _stream_readable(stream: IO[bytes]) -> bool:
     """Check for pipe data without blocking on an inherited writer."""
     descriptor = stream.fileno()
-    if os.name == "nt":
+    if sys.platform == "win32":
         import ctypes
         import msvcrt
 
@@ -672,7 +730,11 @@ def _force_remove_without_output(
     return error
 
 
-def _force_remove(docker_executable: str, container_name: str) -> str | None:
+def _force_remove(
+    docker_executable: str,
+    container_name: str,
+    max_output_bytes: int = MAX_OUTPUT_BYTES,
+) -> str | None:
     """Force-remove a container, retrying delayed creation after CLI exit."""
     stdout_file: IO[bytes] | None = None
     stderr_file: IO[bytes] | None = None
@@ -720,12 +782,12 @@ def _force_remove(docker_executable: str, container_name: str) -> str | None:
                     return process_error or f"failed waiting for docker rm: {exc}"
                 else:
                     stdout_file.seek(0)
-                    stdout_bytes = stdout_file.read(MAX_OUTPUT_BYTES + 1)
+                    stdout_bytes = stdout_file.read(max_output_bytes + 1)
                     stderr_file.seek(0)
-                    stderr_bytes = stderr_file.read(MAX_OUTPUT_BYTES + 1)
+                    stderr_bytes = stderr_file.read(max_output_bytes + 1)
                     if (
-                        len(stdout_bytes) > MAX_OUTPUT_BYTES
-                        or len(stderr_bytes) > MAX_OUTPUT_BYTES
+                        len(stdout_bytes) > max_output_bytes
+                        or len(stderr_bytes) > max_output_bytes
                     ):
                         error = "docker rm output exceeded the capture limit"
                     else:
@@ -758,10 +820,11 @@ def _execute(
     container_name: str,
     docker_executable: str,
     strict_stdout: bool = False,
+    output_bytes: int = MAX_OUTPUT_BYTES,
 ) -> SandboxResult:
     started = time.monotonic()
-    stdout_capture = _BoundedCapture()
-    stderr_capture = _BoundedCapture()
+    stdout_capture = _BoundedCapture(output_bytes)
+    stderr_capture = _BoundedCapture(output_bytes)
     cancel_readers = threading.Event()
     streams: list[IO[bytes]] = []
     threads: list[threading.Thread] = []
@@ -808,7 +871,7 @@ def _execute(
             error
             for error in (
                 _stop_process(process),
-                _force_remove(docker_executable, container_name),
+                _force_remove(docker_executable, container_name, output_bytes),
             )
             if error
         ]
@@ -817,6 +880,8 @@ def _execute(
             errors.append("output reader threads did not stop")
         _close_streams(streams)
         if not isinstance(exc, Exception):
+            for error in errors:
+                exc.add_note(f"Sandbox cleanup failed: {error}")
             raise
         if isinstance(exc, SandboxError):
             if errors:
@@ -837,7 +902,7 @@ def _execute(
                 error
                 for error in (
                     _stop_process(process),
-                    _force_remove(docker_executable, container_name),
+                    _force_remove(docker_executable, container_name, output_bytes),
                 )
                 if error
             ]
@@ -859,11 +924,16 @@ def _execute(
                 error for error in (cleanup_error, *reader_errors) if error
             )
         _close_streams(streams)
-    except BaseException:
-        _stop_process(process)
-        _force_remove(docker_executable, container_name)
+    except BaseException as exc:
+        for cleanup_issue in (
+            _stop_process(process),
+            _force_remove(docker_executable, container_name, output_bytes),
+        ):
+            if cleanup_issue:
+                exc.add_note(f"Sandbox cleanup failed: {cleanup_issue}")
         cancel_readers.set()
-        _finish_streams(threads, cancel_readers)
+        if _finish_streams(threads, cancel_readers):
+            exc.add_note("Sandbox output readers did not stop")
         _close_streams(streams)
         raise
 
@@ -915,6 +985,7 @@ def _run_sandbox_with_readonly_snapshot(
     image: str,
     limits: SandboxLimits,
     docker_executable: str,
+    source_roots: Sequence[str] = (),
 ) -> SandboxResult:
     """Run project code after this module installs its trusted root launcher."""
     if not files:
@@ -928,6 +999,7 @@ def _run_sandbox_with_readonly_snapshot(
         limits=limits,
         docker_executable=docker_executable,
         readonly_snapshot=True,
+        source_roots=source_roots,
     )
 
 
@@ -942,6 +1014,7 @@ def _run_sandbox_impl(
     docker_executable: str = "docker",
     readonly_snapshot: bool = False,
     strict_stdout: bool = False,
+    source_roots: Sequence[str] = (),
 ) -> SandboxResult:
     """Stage *files* and run *command* inside a restricted container.
 
@@ -964,7 +1037,9 @@ def _run_sandbox_impl(
     stage_root = Path(tempfile.mkdtemp(prefix="specoracle-stage-")).resolve()
     try:
         deadline = time.monotonic() + limits.timeout_seconds
-        expected_executable_files = executable_files if executable_files is not None else ()
+        expected_executable_files = (
+            executable_files if executable_files is not None else ()
+        )
         _stage_files(stage_root, files or {}, source_root, expected_executable_files)
         executable_set = set(expected_executable_files)
         run_command = tuple(command)
@@ -972,10 +1047,19 @@ def _run_sandbox_impl(
             manifest_name = "__specoracle__/mode-manifest.json"
             if any(path.casefold() == manifest_name.casefold() for path in files):
                 raise SandboxError("staged files collide with the mode manifest")
-            manifest_bytes = json.dumps(
-                {path: path in executable_set for path in files},
-                separators=(",", ":"),
-            ).encode("utf-8")
+            manifest = {path: path in executable_set for path in files}
+            if readonly_snapshot and source_roots:
+                for root in source_roots:
+                    _validate_staged_path(root)
+                manifest_value: object = {
+                    "files": manifest,
+                    "source_roots": list(source_roots),
+                }
+            else:
+                manifest_value = manifest
+            manifest_bytes = json.dumps(manifest_value, separators=(",", ":")).encode(
+                "utf-8"
+            )
             if len(manifest_bytes) > MAX_MANIFEST_BYTES:
                 raise SandboxError(
                     f"mode manifest exceeds size limit ({MAX_MANIFEST_BYTES} bytes)"
@@ -1022,6 +1106,13 @@ def _run_sandbox_impl(
             container_name,
             docker_executable,
             strict_stdout,
+            limits.output_bytes,
         )
     finally:
-        shutil.rmtree(stage_root, ignore_errors=True)
+        primary = sys.exception()
+        try:
+            shutil.rmtree(stage_root)
+        except OSError as exc:
+            if primary is None:
+                raise SandboxError(f"Sandbox staging cleanup failed: {exc}") from exc
+            primary.add_note(f"Sandbox staging cleanup failed: {exc}")

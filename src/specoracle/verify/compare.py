@@ -14,8 +14,29 @@ from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Any, Sequence
 
+from ..extract.snapshot import (
+    MAX_LS_TREE_BYTES,
+    MAX_SNAPSHOT_FILES,
+    MAX_SNAPSHOT_TOTAL_BYTES,
+    SnapshotError,
+    read_snapshot,
+)
 from .project_runs import ProjectRunError, _validate_snapshot_paths
-from .sandbox import SandboxError, SandboxLimits, _resolve_image_id, run_sandbox
+from .sandbox import (
+    SandboxError,
+    SandboxLimits,
+    _resolve_image_id,
+    project_limits,
+    run_sandbox,
+)
+from .source_layout import (
+    SourceLayoutError,
+    import_failure_reason,
+    is_expected_module_origin,
+    normalize_source_roots,
+    resolve_source_roots,
+)
+from .executable_lines import executable_lines
 
 _CASE_FIELDS = {"case_id", "input", "result", "exception_type", "visible_state"}
 _MAX_CASES = 128
@@ -52,6 +73,7 @@ class CompareRun:
     executed_lines: tuple[tuple[str, int], ...]
     import_origins: tuple[tuple[str, str], ...]
     reason: str | None = None
+    non_executable: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,6 +105,8 @@ class CompareResult:
     ] = ()
     limits: SandboxLimits | None = None
     run_observations: tuple[tuple[str, int, dict[str, dict[str, Any]]], ...] = ()
+    non_executable_changed_head_lines: tuple[tuple[str, int], ...] = ()
+    omitted_changes: tuple[tuple[str, str], ...] = ()
 
 
 def _git(repo: Path, *args: str) -> bytes:
@@ -139,39 +163,51 @@ def _revision(repo: Path, revision: str) -> str:
     )
 
 
-def _tree_entries(repo: Path, revision: str) -> dict[str, tuple[bytes, str]]:
-    entries = _git(repo, "ls-tree", "-rz", "--full-tree", revision).split(b"\0")
-    files: dict[str, tuple[bytes, str]] = {}
-    for entry in entries:
-        if not entry:
-            continue
-        try:
-            metadata, raw_path = entry.split(b"\t", 1)
-            mode, kind, blob = metadata.decode("ascii").split()
-            path = raw_path.decode("utf-8", errors="surrogateescape")
-        except (UnicodeError, ValueError) as exc:
-            raise CompareError("Git tree output is malformed") from exc
-        if kind == "commit":
-            raise CompareError("submodules are unsupported in project snapshots")
-        if kind != "blob":
-            continue
-        if mode == "120000":
-            raise CompareError(f"symlink is unsupported in project snapshot: {path}")
-        if mode not in {"100644", "100755"}:
-            raise CompareError(f"unsupported Git file mode for {path}")
-        files[path] = (_git(repo, "cat-file", "blob", blob), mode)
+def _tree_entries(
+    repo: Path,
+    revision: str,
+    *,
+    max_files: int = MAX_SNAPSHOT_FILES,
+    max_total_bytes: int = MAX_SNAPSHOT_TOTAL_BYTES,
+    max_listing_bytes: int = MAX_LS_TREE_BYTES,
+) -> dict[str, tuple[bytes, str]]:
     try:
-        _validate_snapshot_paths(tuple(files))
-    except ProjectRunError as exc:
+        snapshot = read_snapshot(
+            repo,
+            revision,
+            max_files=max_files,
+            max_total_bytes=max_total_bytes,
+            max_listing_bytes=max_listing_bytes,
+        )
+    except SnapshotError as exc:
         raise CompareError(str(exc)) from exc
-    return files
+    if snapshot.unsupported:
+        path, _mode, reason = snapshot.unsupported[0]
+        raise CompareError(f"{reason} is unsupported in project snapshot: {path}")
+    return {
+        path: (content, "100755" if path in snapshot.executable else "100644")
+        for path, content in snapshot.files.items()
+    }
 
 
-def _tree(repo: Path, revision: str) -> dict[str, bytes]:
+def _tree(
+    repo: Path,
+    revision: str,
+    *,
+    max_files: int = MAX_SNAPSHOT_FILES,
+    max_total_bytes: int = MAX_SNAPSHOT_TOTAL_BYTES,
+    max_listing_bytes: int = MAX_LS_TREE_BYTES,
+) -> dict[str, bytes]:
     """Return snapshot contents while preserving the established byte-map API."""
     return {
         path: content
-        for path, (content, _mode) in _tree_entries(repo, revision).items()
+        for path, (content, _mode) in _tree_entries(
+            repo,
+            revision,
+            max_files=max_files,
+            max_total_bytes=max_total_bytes,
+            max_listing_bytes=max_listing_bytes,
+        ).items()
     }
 
 
@@ -283,7 +319,10 @@ def _canonical_records(records: dict[str, dict[str, Any]]) -> dict[str, str]:
 
 
 def _parse_output(
-    output: str, tracked_lines: Sequence[tuple[str, int]] = ()
+    output: str,
+    tracked_lines: Sequence[tuple[str, int]] = (),
+    *,
+    non_executable: list[tuple[str, int]] | None = None,
 ) -> tuple[
     dict[str, dict[str, Any]], tuple[tuple[str, int], ...], tuple[tuple[str, str], ...]
 ]:
@@ -299,10 +338,12 @@ def _parse_output(
         )
     except (json.JSONDecodeError, ValueError, RecursionError, UnicodeError) as exc:
         raise CompareError("harness output is not valid JSON") from exc
+    fields = {"schema_version", "cases", "executed_changed_bits", "import_origins"}
+    if non_executable is not None:
+        fields.add("non_executable_bits")
     if (
         type(payload) is not dict
-        or set(payload)
-        != {"schema_version", "cases", "executed_changed_bits", "import_origins"}
+        or set(payload) != fields
         or type(payload["schema_version"]) is not int
         or payload["schema_version"] != 1
     ):
@@ -347,6 +388,26 @@ def _parse_output(
     ):
         raise CompareError("execution evidence is invalid")
     bits = bytes.fromhex(encoded_lines)
+    if int.from_bytes(bits, "little") >> len(tracked_lines):
+        raise CompareError("execution evidence outside changed lines")
+    if non_executable is not None:
+        encoded = payload["non_executable_bits"]
+        if (
+            type(encoded) is not str
+            or len(encoded) != expected_bytes * 2
+            or any(c not in "0123456789abcdef" for c in encoded)
+        ):
+            raise CompareError("line classification is invalid")
+        omitted = bytes.fromhex(encoded)
+        if int.from_bytes(omitted, "little") >> len(tracked_lines) or any(
+            a & b for a, b in zip(bits, omitted)
+        ):
+            raise CompareError("line classification conflicts with execution evidence")
+        non_executable.extend(
+            item
+            for index, item in enumerate(tracked_lines)
+            if omitted[index // 8] & (1 << (index % 8))
+        )
     lines = [
         item
         for index, item in enumerate(tracked_lines)
@@ -378,20 +439,38 @@ def _runner_source(
     seed: int,
     expected_imports: Sequence[str],
     tracked_lines: Sequence[tuple[str, int]],
+    classify: bool = False,
 ) -> str:
-    return """import contextlib, io, json, runpy, sys, threading
+    return """import contextlib, io, json, os, runpy, sys, threading
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-sys.path.insert(0, '/work')
 harness = %r
 seed = %r
 expected = %r
+snapshot = Path.cwd().resolve()
+prefix = str(snapshot) + '/'
+source_roots = json.loads((snapshot / '__specoracle__/roots.json').read_text(encoding='utf-8'))
+search = [str(snapshot / root) for root in source_roots] + [str(snapshot)]
+sys.path[:0] = search
+os.environ['PYTHONPATH'] = os.pathsep.join(search)
 tracked = {item: index for index, item in enumerate(%r)}
+classify = %r
+if classify:
+    classifier = runpy.run_path(str(snapshot / '__specoracle__/executable_lines.py'))['executable_lines']
+    by_path = {}
+    for (path, line), index in tracked.items():
+        by_path.setdefault(path, []).append((line, index))
+    omitted = bytearray((len(tracked) + 7) // 8)
+    for path, coordinates in by_path.items():
+        executable = classifier((snapshot / path).read_bytes(), path)
+        for line, index in coordinates:
+            if line not in executable:
+                omitted[index // 8] |= 1 << (index %% 8)
 seen = set()
 def trace(frame, event, arg):
-    if event == 'line' and frame.f_code.co_filename.startswith('/work/'):
-        path = frame.f_code.co_filename[len('/work/'):]
+    if event == 'line' and frame.f_code.co_filename.startswith(prefix):
+        path = frame.f_code.co_filename[len(prefix):]
         index = tracked.get((path, frame.f_lineno))
         if index is not None:
             seen.add(index)
@@ -415,7 +494,7 @@ sys.settrace(trace)
 threading.settrace(trace)
 with contextlib.redirect_stdout(captured):
     try:
-        runpy.run_path('/work/' + harness, run_name='__main__')
+        runpy.run_path(str(snapshot / harness), run_name='__main__')
     except SystemExit as exc:
         if exc.code not in (None, 0):
             raise
@@ -427,11 +506,12 @@ for name in expected:
     if not origin:
         raise RuntimeError('expected module was not imported: ' + name)
     resolved = str(Path(origin).resolve())
-    if not resolved.startswith('/work/'):
+    if not resolved.startswith(prefix):
         raise RuntimeError('wrong import origin for ' + name + ': ' + resolved)
-    relative = resolved[len('/work/'):]
+    relative = resolved[len(prefix):]
     module_path = name.replace('.', '/')
-    if relative.startswith('__specoracle__/') or not (relative == module_path + '.py' or relative == module_path + '/__init__.py' or relative.startswith(module_path + '/')):
+    bases = (module_path,) + tuple(root + '/' + module_path for root in source_roots)
+    if relative.startswith('__specoracle__/') or not any(relative in (base + '.py', base + '/__init__.py') for base in bases):
         raise RuntimeError('wrong import origin for ' + name + ': ' + relative)
     origins.append([name, relative])
 try:
@@ -499,9 +579,48 @@ bits = bytearray((len(tracked) + 7) // 8)
 for index in seen:
     bits[index // 8] |= 1 << (index %% 8)
 harness_payload['executed_changed_bits'] = bits.hex()
+if classify:
+    harness_payload['non_executable_bits'] = omitted.hex()
 harness_payload['import_origins'] = origins
 print(dumps_json(harness_payload))
-""" % (harness_path, seed, tuple(expected_imports), tuple(tracked_lines))
+""" % (
+        harness_path,
+        seed,
+        tuple(expected_imports),
+        tuple(tracked_lines),
+        classify,
+    )
+
+
+def _omitted_changes(repo: Path, base: str, head: str) -> tuple[tuple[str, str], ...]:
+    """List changes for which a changed-head Python trace cannot supply evidence."""
+    data = _git(
+        repo,
+        "diff",
+        "--numstat",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        base,
+        head,
+        "--",
+    )
+    skipped = []
+    for record in data.split(b"\0"):
+        if not record:
+            continue
+        added, removed, raw_path = record.split(b"\t", 2)
+        path = raw_path.decode("utf-8")
+        if added == b"-" or removed == b"-":
+            skipped.append((path, "binary diff"))
+        elif added == b"0" and removed != b"0":
+            skipped.append((path, "deletion only"))
+        elif not path.endswith(".py"):
+            skipped.append((path, "non-Python file"))
+        elif added == b"0":
+            skipped.append((path, "no added lines"))
+    return tuple(sorted(skipped))
 
 
 def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], ...]:
@@ -552,7 +671,7 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
         head,
         "--",
         ":(glob)**/*.py",
-    ).decode("utf-8", errors="strict")
+    ).decode("utf-8", errors="surrogateescape")
     active_path: str | None = None
     hunk_remaining = 0
     for line in text.split("\n"):
@@ -598,6 +717,28 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
     return tuple(sorted(found))
 
 
+def _classify_changed_lines(
+    head_files: dict[str, bytes], changed: Sequence[tuple[str, int]]
+) -> tuple[tuple[tuple[str, int], ...], tuple[tuple[str, int], ...]]:
+    """Split changed head lines into bytecode-bearing and non-executable lines."""
+    by_path: dict[str, set[int]] = {}
+    for path, _line in changed:
+        if path in by_path:
+            continue
+        source = head_files.get(path)
+        if source is None:
+            raise CompareError("changed-line evidence does not match the head snapshot")
+        try:
+            by_path[path] = executable_lines(source, path)
+        except (SyntaxError, RecursionError) as exc:
+            raise CompareError(
+                f"changed Python file cannot be compiled for line classification: {path}"
+            ) from exc
+    executable = tuple(item for item in changed if item[1] in by_path[item[0]])
+    non_executable = tuple(item for item in changed if item[1] not in by_path[item[0]])
+    return executable, non_executable
+
+
 def _execute_side(
     repo: Path,
     revision: str,
@@ -608,6 +749,8 @@ def _execute_side(
     tracked_lines: Sequence[tuple[str, int]],
     limits: SandboxLimits,
     docker_executable: str,
+    source_roots: Sequence[str] = (),
+    classify: bool = False,
 ) -> tuple[CompareRun, dict[str, dict[str, Any]] | None]:
     try:
         files = _tree_entries(repo, revision)
@@ -615,6 +758,7 @@ def _execute_side(
             raise CompareError(
                 "project snapshot collides with the reserved harness namespace"
             )
+        source_roots = resolve_source_roots(expected_imports, files, source_roots)
         _validate_snapshot_paths(tuple(files))
         with tempfile.TemporaryDirectory(prefix="specoracle-compare-") as temporary:
             root = Path(temporary)
@@ -634,7 +778,9 @@ def _execute_side(
                     raise CompareError(
                         f"could not preserve executable mode for {path}"
                     ) from exc
-                if actual_executable != (mode == "100755"):
+                # Windows stat has no POSIX execute bit. The sandbox launcher
+                # restores and verifies every Git mode before invoking Python.
+                if os.name != "nt" and actual_executable != (mode == "100755"):
                     raise CompareError(f"could not preserve executable mode for {path}")
             harness_path = "__specoracle__/harness.py"
             harness = root.joinpath(*harness_path.split("/"))
@@ -643,21 +789,35 @@ def _execute_side(
             wrapper_path = "__specoracle__/runner.py"
             wrapper = harness.parent / "runner.py"
             wrapper.write_text(
-                _runner_source(harness_path, seed, expected_imports, tracked_lines),
+                _runner_source(
+                    harness_path, seed, expected_imports, tracked_lines, classify
+                ),
                 encoding="utf-8",
             )
             sources = {path: root.joinpath(*path.split("/")) for path in files}
             sources[harness_path] = harness
             sources[wrapper_path] = wrapper
+            if classify:
+                classifier = harness.parent / "executable_lines.py"
+                classifier.write_bytes(
+                    Path(__file__).with_name("executable_lines.py").read_bytes()
+                )
+                sources["__specoracle__/executable_lines.py"] = classifier
+            roots_file = harness.parent / "roots.json"
+            roots_file.write_text(json.dumps(source_roots), encoding="utf-8")
+            sources["__specoracle__/roots.json"] = roots_file
+            effective_limits = project_limits(
+                limits, [path.stat().st_size for path in sources.values()]
+            )
             result = run_sandbox(
-                ["python", "/work/__specoracle__/runner.py"],
+                ["python", "-I", wrapper_path],
                 files=sources,
                 source_root=root,
                 executable_files=tuple(
                     path for path, (_content, mode) in files.items() if mode == "100755"
                 ),
                 image=image_digest,
-                limits=limits,
+                limits=effective_limits,
                 docker_executable=docker_executable,
                 strict_stdout=True,
             )
@@ -673,22 +833,39 @@ def _execute_side(
             ), None
         if result.exit_code != 0:
             detail = result.stderr[-512:].replace("\n", " ").strip()
-            reason = f"harness or sandbox failed (exit {result.exit_code})"
+            reason = (
+                import_failure_reason(result.stderr)
+                or f"harness or sandbox failed (exit {result.exit_code})"
+            )
             if detail:
                 reason += f": {detail}"
             return CompareRun("INCOMPLETE", 0, None, (), (), reason), None
-        records, lines, origins = _parse_output(result.stdout, tracked_lines)
+        excluded: list[tuple[str, int]] = []
+        records, lines, origins = _parse_output(
+            result.stdout, tracked_lines, non_executable=excluded if classify else None
+        )
         expected = set(expected_imports)
-        if {name for name, _ in origins} != expected:
+        if len(origins) != len(expected) or {name for name, _ in origins} != expected:
             raise CompareError("expected import-origin evidence is missing")
+        for name, origin in origins:
+            if not is_expected_module_origin(name, origin, files, source_roots):
+                raise CompareError(f"wrong import origin for {name}: {origin}")
         return CompareRun(
             "PASS",
             len(records),
             "sha256:" + sha256(result.stdout.encode()).hexdigest(),
             lines,
             origins,
+            non_executable=tuple(excluded),
         ), records
-    except (CompareError, ProjectRunError, SandboxError, OSError, UnicodeError) as exc:
+    except (
+        CompareError,
+        ProjectRunError,
+        SandboxError,
+        SourceLayoutError,
+        OSError,
+        UnicodeError,
+    ) as exc:
         return CompareRun("INCOMPLETE", 0, None, (), (), str(exc)), None
 
 
@@ -702,6 +879,8 @@ def compare_revisions(
     limits: SandboxLimits,
     expected_imports: Sequence[str] = (),
     *,
+    source_roots: Sequence[str] = (),
+    expected_harness_digest: str | None = None,
     docker_executable: str = "docker",
 ) -> CompareResult:
     """Run one trusted harness twice on each exact committed Git snapshot."""
@@ -728,6 +907,10 @@ def compare_revisions(
         raise CompareError("expected_imports must contain unique module names")
     if not expected_imports:
         raise CompareError("expected_imports must name at least one staged module")
+    try:
+        normalized_roots = normalize_source_roots(source_roots)
+    except SourceLayoutError as exc:
+        raise CompareError(str(exc)) from exc
     raw_harness = Path(harness)
     lexical_harness = raw_harness.absolute()
     if raw_harness.is_symlink():
@@ -741,10 +924,16 @@ def compare_revisions(
         )
     if not harness_path.is_file():
         raise CompareError("harness must be a regular file")
-    harness_bytes = harness_path.read_bytes()
+    with harness_path.open("rb") as stream:
+        harness_bytes = stream.read(64 * 1024 + 1)
     if len(harness_bytes) > 64 * 1024:
         raise CompareError("reviewer-owned harness exceeds the 64 KiB limit")
     harness_digest = "sha256:" + sha256(harness_bytes).hexdigest()
+    if (
+        expected_harness_digest is not None
+        and harness_digest != expected_harness_digest
+    ):
+        raise CompareError("reviewer harness changed after preflight")
     empty_runs: tuple[CompareRun, ...] = ()
     try:
         changed = _changed_lines(worktree_root, base_sha, head_sha)
@@ -816,6 +1005,8 @@ def compare_revisions(
                 changed,
                 limits,
                 docker_executable,
+                normalized_roots,
+                side == "head",
             )
             runs.append(run)
             if records is not None:
@@ -843,6 +1034,7 @@ def compare_revisions(
         or _canonical_records(head_records[0]) != _canonical_records(head_records[1])
         or base_runs_list[0].executed_lines != base_runs_list[1].executed_lines
         or head_runs_list[0].executed_lines != head_runs_list[1].executed_lines
+        or head_runs_list[0].non_executable != head_runs_list[1].non_executable
         or base_runs_list[0].import_origins != base_runs_list[1].import_origins
         or head_runs_list[0].import_origins != head_runs_list[1].import_origins
     ):
@@ -905,7 +1097,11 @@ def compare_revisions(
     exercised = set(head_runs_list[0].executed_lines) | set(
         head_runs_list[1].executed_lines
     )
-    unexecuted = tuple(item for item in changed if item not in exercised)
+    non_executable_changed = head_runs_list[0].non_executable
+    excluded = set(non_executable_changed)
+    unexecuted = tuple(
+        item for item in changed if item not in exercised and item not in excluded
+    )
     return CompareResult(
         "DIFFERENT" if differences else "NO DIFFERENCE OBSERVED",
         base_sha,
@@ -926,4 +1122,6 @@ def compare_revisions(
             for case_id in sorted(set(base_records[0]) | set(head_records[0]))
         ),
         limits=limits,
+        non_executable_changed_head_lines=non_executable_changed,
+        omitted_changes=_omitted_changes(worktree_root, base_sha, head_sha),
     )

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+
+import ast
 import hashlib
 import json
 import os
 import secrets
+import re
 import stat
 import subprocess
 import sys
@@ -23,7 +26,12 @@ from .extract import (
     parse_public_functions,
 )
 from .generate.cache import PlanCache
-from .generate.compiler import COMPILER_IDENTITY, CompiledTests, compile_plan_tests
+from .generate.compiler import (
+    COMPILER_IDENTITY,
+    CompiledTests,
+    _plan_arguments,
+    compile_plan_tests,
+)
 from .generate.generator import generate_plan
 from .generate.ollama import OllamaProvider
 from .generate.plan import (
@@ -44,6 +52,7 @@ from .report import (
     render_adapter_markdown,
     render_compare_error,
     render_compare_markdown,
+    render_pr_markdown,
     render_markdown,
 )
 from .requirements import (
@@ -65,6 +74,12 @@ from .verify.adapter_result import (
 from .verify.api_adapter import run_wsgi_plan
 from .verify.database_adapter import run_sqlite_plan
 from .verify.compare import compare_revisions
+from .verify.pr_preflight import preflight
+from .verify.project_runs import (
+    run_differential,
+    _image_lock_digest,
+    MAX_LOCKFILE_BYTES,
+)
 from .verify.mutation_runner import MutationReport, evaluate_mutants
 from .verify.sandbox import (
     DEFAULT_IMAGE,
@@ -177,6 +192,242 @@ def _package_root_for(repo: Path, head: str, relative_path: str) -> str | None:
         else:
             break
     return root
+
+
+_TARGET_SUPPORT_REASON = (
+    "SpecOracle only evaluates public top-level synchronous functions "
+    "matching the approved plan"
+)
+
+
+def _class_methods(
+    class_node: ast.ClassDef,
+) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    methods: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+    for item in class_node.body:
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            methods.append(item)
+        elif isinstance(item, ast.ClassDef):
+            methods.extend(_class_methods(item))
+    return methods
+
+
+def _matching_classes(
+    body: Sequence[ast.stmt], path: Sequence[str]
+) -> list[ast.ClassDef]:
+    if not path:
+        return []
+    matches: list[ast.ClassDef] = []
+    for node in body:
+        if isinstance(node, ast.ClassDef) and node.name == path[0]:
+            if len(path) == 1:
+                matches.append(node)
+            else:
+                matches.extend(_matching_classes(node.body, path[1:]))
+    return matches
+
+
+def _collect_target_defs(
+    node: ast.AST,
+    target: str,
+    scope: tuple[tuple[str, str], ...],
+    out: list[
+        tuple[ast.FunctionDef | ast.AsyncFunctionDef, tuple[tuple[str, str], ...]]
+    ],
+) -> None:
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.ClassDef):
+            _collect_target_defs(child, target, (*scope, ("class", child.name)), out)
+        elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if child.name == target:
+                out.append((child, scope))
+            _collect_target_defs(child, target, (*scope, ("func", child.name)), out)
+        else:
+            _collect_target_defs(child, target, scope, out)
+
+
+def _first_offending_parameter(signature: str, plan: TestPlan) -> str:
+    try:
+        parsed = ast.parse(f"{signature}\n    pass\n")
+    except SyntaxError:
+        return "signature"
+    if len(parsed.body) != 1 or not isinstance(parsed.body[0], ast.FunctionDef):
+        return "signature"
+    function = parsed.body[0]
+    positional = function.args.posonlyargs + function.args.args
+    required_positional_count = len(positional) - len(function.args.defaults)
+    required_positional = positional[:required_positional_count]
+    required_keyword_only = [
+        argument
+        for argument, default in zip(
+            function.args.kwonlyargs, function.args.kw_defaults, strict=True
+        )
+        if default is None
+    ]
+    accepted = {arg.arg for arg in function.args.posonlyargs}
+    accepted.update(arg.arg for arg in function.args.args)
+    accepted.update(arg.arg for arg in function.args.kwonlyargs)
+    plan_args_ordered = _plan_arguments(plan)
+    plan_args = set(plan_args_ordered)
+    for name in plan_args_ordered:
+        if name not in accepted:
+            return name
+    posonly_names = {arg.arg for arg in function.args.posonlyargs}
+    for arg in function.args.posonlyargs:
+        if arg.arg in plan_args or arg in required_positional:
+            return arg.arg
+    for arg in required_positional:
+        if arg.arg not in plan_args and arg.arg not in posonly_names:
+            return arg.arg
+    for arg in required_keyword_only:
+        if arg.arg not in plan_args:
+            return arg.arg
+    return "signature"
+
+
+def _target_rejection_reason(
+    *,
+    source: str,
+    relative_path: str,
+    target: str,
+    label: str,
+    plan: TestPlan,
+) -> str | None:
+    try:
+        tree = ast.parse(source, filename=relative_path)
+    except SyntaxError as exc:
+        line = exc.lineno or 1
+        return (
+            f"{label} cannot be classified: head snapshot {relative_path} "
+            f"has a syntax error at line {line} [SYNTAX_ERROR({line})]; "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+
+    parts = target.split(".")
+    leaf = parts[-1]
+    class_path = parts[:-1]
+    if class_path:
+        methods = [
+            (".".join(class_path), method)
+            for class_node in _matching_classes(tree.body, class_path)
+            for method in class_node.body
+            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and method.name == leaf
+        ]
+        if not methods:
+            return (
+                f"{label} is absent from the head snapshot ({relative_path}) [ABSENT]; "
+                f"{_TARGET_SUPPORT_REASON}"
+            )
+        classes = ", ".join(dict.fromkeys(name for name, _ in methods))
+        return (
+            f"{label} is a method on class {classes} and unsupported in the head snapshot "
+            f"({relative_path}) [METHOD]; {_TARGET_SUPPORT_REASON}"
+        )
+
+    matches: list[
+        tuple[ast.FunctionDef | ast.AsyncFunctionDef, tuple[tuple[str, str], ...]]
+    ] = []
+    _collect_target_defs(tree, leaf, (), matches)
+    matches.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
+    if not matches:
+        return (
+            f"{label} is absent from the head snapshot ({relative_path}) [ABSENT]; "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+
+    module_matches = [(node, scope) for node, scope in matches if not scope]
+    nested_matches = [(node, scope) for node, scope in matches if scope]
+    if not module_matches:
+        _, earliest_scope = nested_matches[0]
+        if earliest_scope[-1][0] == "class":
+            classes = ", ".join(
+                dict.fromkeys(
+                    scope[-1][1]
+                    for _, scope in nested_matches
+                    if scope[-1][0] == "class"
+                )
+            )
+            return (
+                f"{label} is a method on class {classes} and unsupported in the head "
+                f"snapshot ({relative_path}) [METHOD]; {_TARGET_SUPPORT_REASON}"
+            )
+        enclosing_func = earliest_scope[-1][1]
+        return (
+            f"{label} is nested inside function '{enclosing_func}' and unsupported "
+            f"in the head snapshot ({relative_path}) [NESTED]; {_TARGET_SUPPORT_REASON}"
+        )
+
+    if len(module_matches) > 1:
+        lines = ", ".join(str(node.lineno) for node, _ in module_matches)
+        return (
+            f"{label} is ambiguous in the head snapshot "
+            f"({relative_path}: {len(module_matches)} top-level definitions at lines {lines}) "
+            f"[AMBIGUOUS]; {_TARGET_SUPPORT_REASON}"
+        )
+
+    top_node = module_matches[0][0]
+    if top_node.name.startswith("_"):
+        return (
+            f"{label} is private (leading '_') and unsupported in the head snapshot "
+            f"({relative_path}) [PRIVATE]; {_TARGET_SUPPORT_REASON}"
+        )
+    if isinstance(top_node, ast.AsyncFunctionDef):
+        return (
+            f"{label} is an async function and unsupported in the head snapshot "
+            f"({relative_path}) [ASYNC]; {_TARGET_SUPPORT_REASON}"
+        )
+
+    interfaces = parse_public_functions(source, relative_path)
+    matching = [item for item in interfaces if item.name == target]
+    if len(matching) != 1:
+        return (
+            f"{label} cannot be resolved in the head snapshot ({relative_path}) [ABSENT]; "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+    try:
+        compile_plan_tests(plan, approved_interface=matching[0], module_name="impl")
+    except PlanValidationError as exc:
+        param = _first_offending_parameter(matching[0].signature, plan)
+        return (
+            f"{label} has an unsupported signature for the approved plan "
+            f"({matching[0].signature}: {exc}) [UNSUPPORTED_SIGNATURE({param})]; "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+    return None
+
+
+def _resolve_target_interface(
+    *,
+    repo: Path,
+    head: str,
+    relative_path: str,
+    source: str,
+    target: str,
+    label: str,
+    plan: TestPlan,
+) -> PublicFunction:
+    if source != _head_blob(repo, head, relative_path):
+        raise ValueError(
+            f"target source does not match the exact committed head snapshot: {relative_path}"
+        )
+    rejection = _target_rejection_reason(
+        source=source,
+        relative_path=relative_path,
+        target=target,
+        label=label,
+        plan=plan,
+    )
+    if rejection is not None:
+        raise ValueError(rejection)
+    interfaces = parse_public_functions(source, relative_path)
+    matching = [item for item in interfaces if item.name == target]
+    if len(matching) != 1:
+        raise ValueError(
+            f"{label} cannot be resolved in the head snapshot ({relative_path}); "
+            f"{_TARGET_SUPPORT_REASON}"
+        )
+    return matching[0]
 
 
 def _build_staged_sources(
@@ -532,19 +783,6 @@ def _open_posix_directory_chain(parent: Path) -> int:
 
 
 def _lock_windows_directory_chain(parent: Path) -> list[int]:
-    from ctypes import wintypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateFileW.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.HANDLE,
-    ]
-    kernel32.CreateFileW.restype = wintypes.HANDLE
     handles: list[int] = []
     current = Path(parent.anchor)
     try:
@@ -588,6 +826,8 @@ def _lock_windows_directory_chain(parent: Path) -> list[int]:
 
 
 def _open_windows_directory_handle(path: Path, access: int) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     from ctypes import wintypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -615,9 +855,20 @@ def _open_windows_directory_handle(path: Path, access: int) -> int:
     return handle
 
 
+class _WindowsDirectoryOpenError(OSError):
+    def __init__(self, status: int, component: str, share_delete: bool) -> None:
+        self.ntstatus = status & 0xFFFFFFFF
+        super().__init__(
+            f"NtOpenFile(report directory component {component!r}) failed with "
+            f"NTSTATUS 0x{self.ntstatus:08X}, share_delete={share_delete}"
+        )
+
+
 def _open_windows_directory_relative(
     parent_handle: int, component: str, access: int, *, share_delete: bool = True
 ) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Open a child directory using its parent's held NT handle."""
     from ctypes import wintypes
 
@@ -675,17 +926,15 @@ def _open_windows_directory_relative(
         0x01 | 0x20 | 0x00200000,
     )
     if status < 0:
-        raise OSError(
-            f"NtOpenFile(report directory component {component!r}) failed with "
-            f"NTSTATUS 0x{status & 0xFFFFFFFF:08X}, "
-            f"share_delete={share_delete}"
-        )
+        raise _WindowsDirectoryOpenError(status, component, share_delete)
     if handle.value is None:
         raise OSError("NtOpenFile(report directory) returned no handle")
     return int(handle.value)
 
 
 def _validate_windows_directory_handle(handle: int) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     from ctypes import wintypes
 
     class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
@@ -707,6 +956,8 @@ def _validate_windows_directory_handle(handle: int) -> None:
 
 
 def _close_windows_directory_chain(handles: Sequence[int]) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     if os.name != "nt":
         return
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -724,6 +975,8 @@ def _create_report_parent(parent: Path) -> None:
 
 
 def _create_windows_directory_relative(parent_handle: int, component: str) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Create a single child directory relative to an already-held parent."""
     from ctypes import wintypes
 
@@ -796,6 +1049,8 @@ def _create_windows_directory_relative(parent_handle: int, component: str) -> No
 
 
 def _windows_path_is_reparse_point(path: Path) -> bool:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Return whether a path is a reparse point without Python 3.12 APIs."""
     try:
         attributes = path.lstat().st_file_attributes
@@ -805,6 +1060,8 @@ def _windows_path_is_reparse_point(path: Path) -> bool:
 
 
 def _windows_directory_identity(handle: int) -> tuple[int, int]:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Return volume serial and file index for an open Windows directory."""
     from ctypes import wintypes
 
@@ -842,13 +1099,13 @@ def _write_report_windows_locked(
     root_handle = locks[-1]
     temporary_name = f".specoracle-report-{secrets.token_hex(16)}.tmp"
     temporary_handle: int | None = None
-    temporary_created = False
+    created_handle: int | None = None
     cleanup_temporary = False
     primary_error: BaseException | None = None
     file_fd: int | None = None
     try:
         temporary_handle = _create_windows_file_relative(root_handle, temporary_name)
-        temporary_created = True
+        created_handle = temporary_handle
         cleanup_temporary = True
         file_fd = _open_windows_os_handle(temporary_handle)
         temporary_handle = None  # ownership transferred to the CRT descriptor
@@ -865,28 +1122,26 @@ def _write_report_windows_locked(
         primary_error = exc
         raise
     finally:
-        if temporary_created and cleanup_temporary:
-            handle = (
-                temporary_handle
-                if temporary_handle is not None
-                else _windows_os_handle(file_fd)
-                if file_fd is not None
-                else None
-            )
-            if handle is not None:
-                try:
-                    _delete_windows_file_handle(handle)
-                except OSError as cleanup_error:
-                    if primary_error is not None:
-                        primary_error.add_note(
-                            f"temporary report cleanup failed: {cleanup_error}"
-                        )
-                    else:
-                        raise
+        if created_handle is not None and cleanup_temporary:
+            # The CRT owns this handle until close. Avoid another fallible lookup.
+            try:
+                _delete_windows_file_handle(created_handle)
+            except OSError as cleanup_error:
+                if primary_error is not None:
+                    primary_error.add_note(
+                        f"temporary report cleanup failed: {cleanup_error}"
+                    )
+                else:
+                    raise
         if temporary_handle is not None:
             _close_windows_directory_chain((temporary_handle,))
         if file_fd is not None:
-            os.close(file_fd)
+            try:
+                os.close(file_fd)
+            except OSError as close_error:
+                if primary_error is None:
+                    raise
+                primary_error.add_note(f"temporary report close failed: {close_error}")
 
 
 def _write_windows_report_chunk(file_fd: int, chunk: bytes) -> int:
@@ -894,6 +1149,8 @@ def _write_windows_report_chunk(file_fd: int, chunk: bytes) -> int:
 
 
 def _create_windows_file_relative(root_handle: int, name: str) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Create a new file using an NT relative open rooted at a held directory."""
     from ctypes import wintypes
 
@@ -967,6 +1224,8 @@ def _create_windows_file_relative(root_handle: int, name: str) -> int:
 
 
 def _delete_windows_file_handle(handle: int) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Delete the temporary file represented by its original open handle."""
     from ctypes import wintypes
 
@@ -998,12 +1257,16 @@ def _delete_windows_file_handle(handle: int) -> None:
 
 
 def _open_windows_os_handle(handle: int) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     import msvcrt
 
     return msvcrt.open_osfhandle(handle, os.O_WRONLY)
 
 
 def _windows_os_handle(file_fd: int) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     import msvcrt
 
     return msvcrt.get_osfhandle(file_fd)
@@ -1012,6 +1275,8 @@ def _windows_os_handle(file_fd: int) -> int:
 def _rename_windows_file_relative(
     file_handle: int, root_handle: int, name: str
 ) -> None:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Replace a report name relative to the held directory, without path lookup."""
     from ctypes import wintypes
 
@@ -1069,6 +1334,8 @@ def _rename_windows_file_relative(
 
 
 def _open_windows_directory_for_identity(path: Path) -> int:
+    if sys.platform != "win32":
+        raise OSError("Windows native operation is only available on Windows")
     """Open a directory handle for a one-shot identity comparison."""
     from ctypes import wintypes
 
@@ -1304,26 +1571,29 @@ def _linked_execution_targets(
 
 
 def _resolve_linked_target(
-    repo: Path, head: str, extraction: object, target: ChangedCallable
+    repo: Path,
+    head: str,
+    extraction: object,
+    target: ChangedCallable,
+    plan: TestPlan,
 ) -> tuple[str, PublicFunction, set[int]]:
     source = _head_blob(repo, head, target.path)
     changed_lines_map = getattr(extraction, "changed_lines", {})
     changed_lines = set(changed_lines_map.get(target.path, ()))
+    interface = _resolve_target_interface(
+        repo=repo,
+        head=head,
+        relative_path=target.path,
+        source=source,
+        target=target.qualified_name,
+        label=f"linked callable {target.identifier}",
+        plan=plan,
+    )
     if not changed_lines:
         raise ValueError(
             f"head diff contains no changed lines for linked callable {target.identifier}"
         )
-    matching = [
-        item
-        for item in parse_public_functions(source, target.path)
-        if item.name == target.qualified_name
-    ]
-    if len(matching) != 1:
-        raise ValueError(
-            "linked callable is absent or ambiguous in the head snapshot: "
-            f"{target.identifier}"
-        )
-    return source, matching[0], changed_lines
+    return source, interface, changed_lines
 
 
 def _combine_verifications(
@@ -1358,7 +1628,13 @@ def _combine_verifications(
     reports: list[MutationReport] = []
     unrun = 0
     reasons: list[str] = []
+    all_mutation_evidence_complete = True
     for identifier, verification in executions:
+        if (
+            not verification.mutation.complete
+            or type(verification.mutation.evidence) is not MutationReport
+        ):
+            all_mutation_evidence_complete = False
         if not verification.mutation.complete:
             mutation_complete = False
         mutation_limitations.extend(
@@ -1395,9 +1671,14 @@ def _combine_verifications(
         resolved = killed + survived
         if resolved:
             score: float | None = killed / resolved
-        else:
+        elif all_mutation_evidence_complete:
             scores = [report.score for report in reports]
             score = 1.0 if scores and all(value == 1.0 for value in scores) else None
+        else:
+            score = None
+            reasons.append(
+                "mutation evidence is missing or incomplete for one or more targets"
+            )
         merged_report = MutationReport(
             baseline,
             baseline_error or None,
@@ -1454,13 +1735,16 @@ def _execution_outcomes(
 ) -> dict[str, str]:
     outcomes: dict[str, str] = {}
     for identifier, verification in executions:
-        if not verification.checks_complete:
-            outcomes[identifier] = "incomplete"
-        elif (
-            verification.exit_code != 0
-            or verification.property_check.evidence is not True
+        witness = verification.witness.evidence if verification.witness else None
+        if verification.property_check.evidence is False or (
+            witness is not None and witness.has_confirmed_mismatch
         ):
             outcomes[identifier] = "failed"
+        elif (
+            not verification.checks_complete
+            or verification.property_check.evidence is None
+        ):
+            outcomes[identifier] = "incomplete"
         else:
             outcomes[identifier] = "passed"
     return outcomes
@@ -1517,7 +1801,7 @@ def _execute_targets(
     if coverage is not None:
         for linked in _linked_execution_targets(coverage, plan, primary_identifier):
             source, interface, changed_lines = _resolve_linked_target(
-                repo, head, extraction, linked
+                repo, head, extraction, linked, plan
             )
             targets.append((linked, source, interface, changed_lines))
     if len(targets) + 1 > _MAX_EXECUTION_TARGETS:
@@ -1641,6 +1925,11 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
         _, relative_ticket = _repository_input(repo, case_dir, args.ticket)
         _, relative_plan = _repository_input(repo, case_dir, args.plan)
         head_sha = _resolve_commit(repo, args.head)
+        if not _head_has_path(repo, head_sha, relative_implementation):
+            raise ValueError(
+                f"target {args.target!r} is absent from the head snapshot "
+                f"({relative_implementation}); {_TARGET_SUPPORT_REASON}"
+            )
         source = _head_blob(repo, head_sha, relative_implementation)
         ticket = _head_blob(repo, head_sha, relative_ticket)
         test_source = _head_blob(repo, head_sha, relative_tests)
@@ -1649,16 +1938,18 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
             base_ref=args.base, head_ref=head_sha, ticket_text=ticket, repo=repo
         )
         changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
+        plan = parse_plan_json(plan_source)
+        interface = _resolve_target_interface(
+            repo=repo,
+            head=head_sha,
+            relative_path=relative_implementation,
+            source=source,
+            target=args.target,
+            label=f"target {args.target!r}",
+            plan=plan,
+        )
         if not changed_lines:
             raise ValueError("head diff contains no changed implementation lines")
-        interfaces = parse_public_functions(source, relative_implementation)
-        matching = [item for item in interfaces if item.name == args.target]
-        if len(matching) != 1:
-            raise ValueError(
-                "target interface is absent or ambiguous in the head snapshot"
-            )
-        interface = matching[0]
-        plan = parse_plan_json(plan_source)
         if plan.criterion not in ticket:
             raise PlanValidationError("plan criterion is not an exact ticket substring")
         staged = _build_staged_sources(repo, head_sha, relative_implementation, source)
@@ -1732,21 +2023,30 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     ticket_digest = f"sha256:{hashlib.sha256(ticket.encode('utf-8')).hexdigest()}"
     base_sha = _resolve_commit(repo, args.base)
     head_sha = _resolve_commit(repo, args.head)
+    if not _head_has_path(repo, head_sha, relative_implementation):
+        raise ValueError(
+            f"target {args.target!r} is absent from the head snapshot "
+            f"({relative_implementation}); {_TARGET_SUPPORT_REASON}"
+        )
     source = _head_blob(repo, head_sha, relative_implementation)
     test_source = _head_blob(repo, head_sha, relative_tests)
     extraction = extract_changes(
         base_ref=base_sha, head_ref=head_sha, ticket_text=ticket, repo=repo
     )
     changed_lines = set(extraction.changed_lines.get(relative_implementation, ()))
+    approved_plan = parse_plan_json(approved_plan_source)
+    interface = _resolve_target_interface(
+        repo=repo,
+        head=head_sha,
+        relative_path=relative_implementation,
+        source=source,
+        target=args.target,
+        label=f"target {args.target!r}",
+        plan=approved_plan,
+    )
     if not changed_lines:
         raise ValueError("head diff contains no changed implementation lines")
-    interfaces = parse_public_functions(source, relative_implementation)
-    matching = [item for item in interfaces if item.name == args.target]
-    if len(matching) != 1:
-        raise ValueError("target interface is absent or ambiguous in the head snapshot")
-    interface = matching[0]
     primary_identifier = f"{relative_implementation}::{interface.name}"
-    approved_plan = parse_plan_json(approved_plan_source)
     requirement_coverage: RequirementCoverage | None = None
     if requirement_map_source is not None:
         requirement_map_text = _read_reviewer_file(
@@ -2049,6 +2349,12 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     return result, exit_code
 
 
+def _report_write_failure(message: str, exc: Exception) -> int:
+    hint = " Try running SpecOracle in WSL2." if sys.platform == "win32" else ""
+    print(f"{message}: {exc}{hint}", file=sys.stderr)
+    return 2
+
+
 def _run_adapter_check(args: argparse.Namespace) -> int:
     """Run a strict WSGI or SQLite plan and always write an evidence report."""
     report_path = Path(args.report).resolve()
@@ -2102,8 +2408,9 @@ def _run_adapter_check(args: argparse.Namespace) -> int:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(report, encoding="utf-8")
     except OSError as exc:
-        print(f"specoracle adapter report could not be written: {exc}", file=sys.stderr)
-        return 2
+        return _report_write_failure(
+            "specoracle adapter report could not be written", exc
+        )
     if outcome is None:
         print(f"INCOMPLETE: see {report_path}", file=sys.stderr)
         return 2
@@ -2164,7 +2471,7 @@ def _run_compare(args: argparse.Namespace) -> int:
             raise ValueError(
                 "reviewer harness must be a regular file no larger than 64 KiB"
             )
-        limits = SandboxLimits(timeout_seconds=args.timeout)
+        limits = SandboxLimits(timeout_seconds=args.timeout, memory="2g")
         result = compare_revisions(
             repo,
             base,
@@ -2174,6 +2481,7 @@ def _run_compare(args: argparse.Namespace) -> int:
             args.seed,
             limits,
             tuple(args.expected_import),
+            source_roots=tuple(args.source_root),
         )
         report = render_compare_markdown(result)
         status = result.status
@@ -2204,8 +2512,9 @@ def _run_compare(args: argparse.Namespace) -> int:
             forbid_inside_repo=True,
         )
     except (OSError, ValueError) as exc:
-        print(f"specoracle compare report could not be written: {exc}", file=sys.stderr)
-        return 2
+        return _report_write_failure(
+            "specoracle compare report could not be written", exc
+        )
     if status == "NO DIFFERENCE OBSERVED":
         print(f"COMPLETE: report written to {report_path}")
         return 0
@@ -2216,9 +2525,240 @@ def _run_compare(args: argparse.Namespace) -> int:
     return 2
 
 
+_PR_EXITS = {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2, "WARN": 3, "NOT CHECKED": 4}
+_PR_ERRORS = (
+    OSError,
+    ValueError,
+    subprocess.SubprocessError,
+    SandboxError,
+    KeyboardInterrupt,
+)
+
+
+def _pr_input(path: Path, repo: Path, limit: int) -> str:
+    # The report validator also excludes the shared Git directory.
+    _validate_local_report_path(
+        repo=repo,
+        raw_report=str(path),
+        base_dir=Path.cwd(),
+        protected_paths=(),
+        forbid_inside_repo=True,
+    )
+    if not path.is_file():
+        raise ValueError(f"Reviewer input must be a regular file: {path}")
+    with path.open("rb") as stream:
+        content = stream.read(limit + 1)
+    if not content or len(content) > limit:
+        raise ValueError(f"Reviewer input is empty or too large: {path}")
+    return "sha256:" + hashlib.sha256(content).hexdigest()
+
+
+def _run_pr(args: argparse.Namespace) -> int:
+    cwd = Path.cwd()
+    try:
+        repo = _resolve_git_root(cwd / args.repo)
+        paths = [cwd / args.lock]
+        if args.harness is not None:
+            paths.append(cwd / args.harness)
+        for path in [*paths, cwd / args.report]:
+            if any(_is_path_redirect(part) for part in (path, *path.parents)):
+                raise ValueError(
+                    "Reviewer inputs and output cannot traverse links or junctions"
+                )
+        protected = tuple(
+            (Path(os.path.abspath(p)), p.resolve(strict=False)) for p in paths
+        )
+        output = _validate_local_report_path(
+            repo=repo,
+            raw_report=args.report,
+            base_dir=cwd,
+            protected_paths=protected,
+            forbid_inside_repo=True,
+        )
+    except _PR_ERRORS as exc:
+        print("INCOMPLETE")
+        print(f"Cannot validate PR paths: {exc}", file=sys.stderr)
+        return 2
+    status = "NOT CHECKED"
+    reason = "Only trusted authors in the same repository are supported."
+    effective = image = lock_digest = None
+    changed: tuple[str, ...] = ()
+    notes: list[str] = []
+    replay: list[str] = []
+    run = None
+    comparison = None
+    try:
+        if args.trusted_author and not args.fork:
+            plan = preflight(repo, args.base, args.head, args.approved_base)
+            effective, changed = plan.effective_base, plan.changed
+            notes.extend(plan.notes)
+            if plan.status:
+                status, reason = plan.status, plan.reason
+            else:
+                if not effective:
+                    raise ValueError("No approved base revision")
+                lock = protected[0][1]
+                lock_digest = _pr_input(lock, repo, MAX_LOCKFILE_BYTES)
+                harness = protected[1][1] if args.harness is not None else None
+                harness_digest = _pr_input(harness, repo, 65536) if harness else None
+                if not re.fullmatch(
+                    r"(?:[^\s@-][^\s@]*@)?sha256:[0-9a-f]{64}", args.image
+                ):
+                    raise ValueError("Provide an immutable Docker image ID or digest")
+                image = _resolve_image_id(args.image)
+                if not image or _image_lock_digest(image, "docker") != lock_digest:
+                    raise ValueError(
+                        "Docker image unavailable or its lock label does not match the reviewed lock"
+                    )
+                imports = tuple(args.expected_import)
+                roots = tuple(args.source_root)
+                replay = [
+                    "specoracle",
+                    "pr",
+                    "--repo",
+                    str(repo),
+                    "--base",
+                    args.base,
+                    "--head",
+                    args.head,
+                    "--image",
+                    image,
+                    "--lock",
+                    str(lock),
+                    "--python",
+                    args.python,
+                    "--test-path",
+                    args.test_path,
+                    "--trusted-author",
+                    "--report",
+                    str(output),
+                ]
+                if effective != args.base:
+                    replay.extend(["--approved-base", effective])
+                for name in imports:
+                    replay.extend(["--expected-import", name])
+                for root in roots:
+                    replay.extend(["--source-root", root])
+                if harness:
+                    replay.extend(["--harness", str(harness), "--seed", str(args.seed)])
+                run = run_differential(
+                    repo,
+                    effective,
+                    args.head,
+                    image=image,
+                    external_lockfile=lock,
+                    expected_lock_digest=lock_digest,
+                    expected_imports=imports,
+                    source_roots=roots,
+                    test_path=args.test_path,
+                    python_version=args.python,
+                )
+                status = run.result.status
+                reason = {
+                    "PASS": "No regression was observed in the tests that ran.",
+                    "FAIL": "A new failure repeated in all three runs.",
+                    "WARN": "Test coverage or expectations changed. Review the warnings.",
+                    "INCOMPLETE": "Some required evidence was unavailable.",
+                }[status]
+                if harness and status != "INCOMPLETE":
+                    comparison = compare_revisions(
+                        repo,
+                        effective,
+                        args.head,
+                        harness,
+                        image,
+                        args.seed,
+                        run.limits,
+                        imports,
+                        source_roots=roots,
+                        expected_harness_digest=harness_digest,
+                    )
+                    if comparison.status == "DIFFERENT" and status == "PASS":
+                        status, reason = (
+                            "WARN",
+                            "The reviewer harness observed different behavior.",
+                        )
+                    elif comparison.status == "INCOMPLETE" and status != "FAIL":
+                        status, reason = (
+                            "INCOMPLETE",
+                            "The reviewer harness could not finish.",
+                        )
+                elif harness:
+                    notes.append(
+                        "Harness skipped because the project run was incomplete."
+                    )
+    except _PR_ERRORS as exc:
+        detail = (
+            "Check interrupted." if isinstance(exc, KeyboardInterrupt) else str(exc)
+        )
+        notes.extend(getattr(exc, "__notes__", ()))
+        if status == "FAIL":
+            notes.append("Additional check incomplete: " + detail)
+        else:
+            status, reason = "INCOMPLETE", detail
+    print(status)
+    try:
+        report = render_pr_markdown(
+            status=status,
+            reason=reason,
+            base=args.base,
+            head=args.head,
+            effective_base=effective,
+            changed=changed,
+            run=run,
+            comparison=comparison,
+            replay=tuple(replay),
+            notes=tuple(notes),
+            image_digest=image,
+            lock_digest=lock_digest,
+        )
+        _write_local_report_atomic(
+            repo=repo,
+            raw_report=args.report,
+            content=report,
+            base_dir=cwd,
+            protected_paths=protected,
+            forbid_inside_repo=True,
+        )
+    except _PR_ERRORS as exc:
+        print(
+            f"Cannot publish PR report: {exc}"
+            + (" Try WSL2." if os.name == "nt" else ""),
+            file=sys.stderr,
+        )
+        return 2
+    return _PR_EXITS[status]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="specoracle")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    pr = subparsers.add_parser(
+        "pr",
+        help="Compare tests for a trusted same-repository Python PR",
+        allow_abbrev=False,
+    )
+    pr.add_argument("--repo", default=".")
+    for option in ("base", "head", "image", "lock", "report"):
+        pr.add_argument("--" + option, required=True)
+    pr.add_argument(
+        "--trusted-author",
+        action="store_true",
+        help="Confirm trusted authorship and same-repository origin",
+    )
+    pr.add_argument(
+        "--fork", action="store_true", help="Mark a known fork as unsupported"
+    )
+    pr.add_argument(
+        "--approved-base",
+        help="Explicitly approve a divergent history's merge base SHA",
+    )
+    pr.add_argument("--python", default="3.12")
+    pr.add_argument("--test-path", default="tests")
+    pr.add_argument("--expected-import", action="append", required=True)
+    pr.add_argument("--source-root", action="append", default=[])
+    pr.add_argument("--harness")
+    pr.add_argument("--seed", type=int, default=0)
     adapter_check = subparsers.add_parser(
         "check-adapter", help="run a validated WSGI or SQLite adapter plan"
     )
@@ -2257,6 +2797,12 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         required=True,
         help="module that must import from the staged revision",
+    )
+    compare.add_argument(
+        "--source-root",
+        action="append",
+        default=[],
+        help="staged source root (for example src); inferred for conventional src layouts",
     )
     check = subparsers.add_parser("check", help="run the boundary evaluation")
     check.add_argument("--base", required=True, help="base Git ref")
@@ -2301,6 +2847,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     check.add_argument("--report", required=True, help="Markdown report path")
     args = parser.parse_args(argv)
+    if args.command == "pr":
+        return _run_pr(args)
     if args.command == "check-adapter":
         return _run_adapter_check(args)
     if args.command == "compare":
@@ -2352,9 +2900,29 @@ def main(argv: list[str] | None = None) -> int:
         requested_image = args.image
         image_id = _resolve_image_id(requested_image)
         if image_id is None:
+            if mode != "legacy":
+                assert repo is not None
+                approved_ticket = _read_reviewer_file(
+                    repo,
+                    args.local_ticket,
+                    max_bytes=_MAX_TICKET_BYTES,
+                    max_chars=_MAX_TICKET_CHARS,
+                    label="local ticket",
+                    base_dir=cwd,
+                )
+            else:
+                legacy_case_dir = Path(args.case_dir)
+                if not legacy_case_dir.is_absolute():
+                    legacy_case_dir = cwd / legacy_case_dir
+                legacy_case_dir = Path(os.path.abspath(legacy_case_dir))
+                _, relative_ticket = _repository_input(
+                    cwd, legacy_case_dir, args.ticket
+                )
+                head_sha = _resolve_commit(cwd, args.head)
+                approved_ticket = _head_blob(cwd, head_sha, relative_ticket)
             result = CheckResult(
                 head=args.head,
-                ticket="Ticket was not evaluated because Docker image identity could not be resolved.",
+                ticket=approved_ticket,
                 mutation=None,
                 limitations=(
                     "Docker image identity could not be resolved; no sandbox stage was run",
@@ -2375,19 +2943,22 @@ def main(argv: list[str] | None = None) -> int:
             result, exit_code = _run_check(args)
             result = replace(result, image=requested_image, image_id=image_id)
         report = render_markdown(result)
-        if mode == "legacy":
-            report_path = Path(args.report).resolve()
-            report_path.parent.mkdir(parents=True, exist_ok=True)
-            report_path.write_text(report, encoding="utf-8")
-        else:
-            assert repo is not None
-            _write_local_report_atomic(
-                repo=repo,
-                raw_report=args.report,
-                content=report,
-                base_dir=cwd,
-                protected_paths=protected,
-            )
+        try:
+            if mode == "legacy":
+                report_path = Path(args.report).resolve()
+                report_path.parent.mkdir(parents=True, exist_ok=True)
+                report_path.write_text(report, encoding="utf-8")
+            else:
+                assert repo is not None
+                _write_local_report_atomic(
+                    repo=repo,
+                    raw_report=args.report,
+                    content=report,
+                    base_dir=cwd,
+                    protected_paths=protected,
+                )
+        except (OSError, ValueError) as exc:
+            return _report_write_failure("specoracle check incomplete", exc)
     except (
         OSError,
         ValueError,
@@ -2399,7 +2970,7 @@ def main(argv: list[str] | None = None) -> int:
     ) as exc:
         print(f"specoracle check incomplete: {exc}", file=sys.stderr)
         return 2
-    if not result.checks_complete:
+    if not result.checks_complete and not result.has_confirmed_mismatch:
         print(f"INCOMPLETE: see {args.report}", file=sys.stderr)
     elif exit_code != 0:
         print(f"CHECK FAILED: see {args.report}", file=sys.stderr)

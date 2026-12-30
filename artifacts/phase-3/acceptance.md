@@ -1,6 +1,44 @@
 ﻿# Phase 3 deterministic comparison acceptance
 
-Status: **implementation fixes applied; Docker acceptance and independent re-review remain outstanding.** The comparator and report regressions pass on Windows. The shared-process hostile-code limitation remains.
+## WP8 acceptance for 41b9eac3
+
+**Both Docker checks passed.** The planted change was detected and its correction matched the base. HTTPX #4002 returned the same results on the 31 inputs checked. This does not establish that the whole PR behaves identically.
+
+Candidate `41b9eac31e7f734cce4ce7b3e76849e1c97b4741` ran on Windows 11 (10.0.26300), host Python 3.12.3, Docker Engine 29.10.2 with Linux containers. The coordinator reported a clean independent review. No SpecOracle containers remained after the checks.
+
+### HTTPX #4002
+
+The [current comparison](httpx-comparison.md) records two base runs and two head runs, each with 31 cases. The two runs on each side had identical output digests. No case differed across revisions. Each run loaded `httpx/__init__.py` from its staged revision.
+
+| Changed head lines | Count |
+|---|---:|
+| Reached by the harness | 134 |
+| Executable, never reached | 485 |
+| No executable bytecode | 222 |
+| Total | 841 |
+
+The 485 executable lines listed in the report need more test inputs. The other 222 lines include comments and blank lines. Reaching a line cannot establish that a test checked its result. The harness and project share a process, so the evidence applies only to trusted authors.
+
+The CLI ran once from an external Git repository containing the two pinned commits fetched directly from `encode/httpx`. The harness came from the candidate's Git blob `429a066791d5bd688e8621cdd11b2957e42bcc12` (9,758 bytes). Its SHA-256 was `2482f61026b67676a476b8965cb09bba1b83448ae64301475220e47931e099cb`. The CLI exited 0. To replay, set SO to the trusted SpecOracle checkout and OUT to an external directory. Run from the HTTPX repository using a shell that preserves binary redirection.
+
+```bash
+git -C "$SO" show 41b9eac31e7f734cce4ce7b3e76849e1c97b4741:artifacts/phase-3/httpx-behavior-harness.py > "$OUT/harness.py"
+specoracle compare --base e347fb5e93b91f7cf63a575f595f33db8d90fe20 \
+  --head 2710ee095137b83f1c81cd9d25d1b05e8f14f479 \
+  --image sha256:7d8d40774a3d295d6b22410e400849384d3db2daf413b65fe999f8e93f40be21 \
+  --harness "$OUT/harness.py" --seed 4002 --expected-import httpx \
+  --report "$OUT/httpx-comparison.md"
+```
+
+### Synthetic defect
+
+`python -B -m pytest -q -rs tests/test_compare.py::test_planted_defect_and_corrected_revisions_in_docker` with a fresh external pytest base directory exited 0 (one passed). See the [planted and corrected revisions](planted-defect-docker-evidence.md).
+
+---
+
+## Historical runs before WP8
+
+The following records refer to earlier versions of the reports. Their counts and input digests are superseded by the WP8 record above.
 
 ## HTTPX #4002 comparison
 

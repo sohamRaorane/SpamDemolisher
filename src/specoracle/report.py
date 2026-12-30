@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import html
+import json
 import math
+import shlex
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -11,9 +14,15 @@ from decimal import Decimal
 from .generate.cost import UsageMetrics
 from .requirements import RequirementEvidence
 from .verify.boundary_witness import BoundaryWitnessResult
-from .verify.mutation_runner import MutationReport
+from .verify.mutation_runner import (
+    MutationReport,
+    _unrecognized_outcomes,
+    _valid_scored_evidence,
+)
 from .verify.adapter_result import AdapterOutcome, render_adapter_outcome
 from .verify.compare import CompareResult, _dumps_json
+from .verify.differential import EVIDENCE_CAVEAT
+from .verify.project_runs import DifferentialReport
 
 
 @dataclass(frozen=True)
@@ -47,6 +56,19 @@ class CheckResult:
     plan_digest: str | None = None
     generated_digest: str | None = None
     requirement_evidence: RequirementEvidence | None = None
+
+    @property
+    def has_confirmed_mismatch(self) -> bool:
+        return (
+            self.spec_passed is False
+            or (
+                self.boundary_witness is not None
+                and self.boundary_witness.has_confirmed_mismatch
+            )
+            or any(
+                item.has_confirmed_mismatch for item in self.extra_boundary_witnesses
+            )
+        )
 
 
 def render_adapter_markdown(
@@ -86,6 +108,240 @@ def render_adapter_markdown(
             lines.append(f"- Image: `{_safe_inline(image)}`")
         if image_id is not None:
             lines.append(f"- Docker image ID: `{_safe_inline(image_id)}`")
+    return "\n".join(lines) + "\n"
+
+
+def _pr_value(value: str | tuple[str, ...]) -> str:
+    """Keep one code span per value and make replay arrays valid JSON."""
+    encoded = json.dumps(value, ensure_ascii=True)
+    if isinstance(value, str):
+        encoded = encoded[1:-1]
+    for char in ("`", "<", ">", "&"):
+        encoded = encoded.replace(char, f"\\u{ord(char):04x}")
+    return f"`{encoded or '(empty)'}`"
+
+
+_PR_GUIDANCE = {
+    "PASS": (
+        "The tests that ran showed no new failures.",
+        "Review any existing failures and the areas listed under Not checked.",
+    ),
+    "FAIL": (
+        "A new failure repeated on the pull request.",
+        "Open the failing test or file below. Compare its result with the base revision, then rerun after the fix.",
+    ),
+    "WARN": (
+        "The comparison needs a closer look.",
+        "Review Warnings for changed tests or inconsistent results. Check any differences in the reviewer’s cases.",
+    ),
+    "INCOMPLETE": (
+        "The check stopped before it could give a reliable verdict.",
+        "Resolve the issue shown in the reason or Diagnostics, then rerun the check.",
+    ),
+    "NOT CHECKED": (
+        "The project tests did not run for this request.",
+        "Check the reason below and confirm whether this change is eligible for review.",
+    ),
+}
+
+
+def _pr_replay(replay: tuple[str, ...]) -> list[str]:
+    lines = ["", "## How to rerun", ""]
+    if all(arg.isprintable() and not any(c in arg for c in "‘’“”") for arg in replay):
+        powershell = " ".join("'" + arg.replace("'", "''") + "'" for arg in replay)
+        lines.extend(
+            [
+                "From the original working directory, run one of these commands with the same reviewer files and Docker image.",
+                "",
+                "Linux, macOS or WSL",
+                "",
+                "~~~sh",
+                shlex.join(replay),
+                "~~~",
+                "",
+                "PowerShell",
+                "",
+                "~~~powershell",
+                "& " + powershell,
+                "~~~",
+                "",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "Some arguments contain special characters. Use the JSON array below with a process runner that accepts separate arguments.",
+                "",
+            ]
+        )
+    lines.append(f"Replay argv: {_pr_value(replay)}")
+    return lines
+
+
+def render_pr_markdown(
+    *,
+    status: str,
+    reason: str,
+    base: str,
+    head: str,
+    effective_base: str | None,
+    changed: tuple[str, ...],
+    run: DifferentialReport | None,
+    comparison: CompareResult | None,
+    replay: tuple[str, ...],
+    notes: tuple[str, ...],
+    image_digest: str | None,
+    lock_digest: str | None,
+) -> str:
+    """Render the trusted PR decision, including incomplete and unexecuted checks."""
+    if status not in _PR_GUIDANCE:
+        raise ValueError("unknown PR verdict")
+    summary, next_step = _PR_GUIDANCE[status]
+    lines = [
+        "# SpecOracle PR check",
+        "",
+        f"**Verdict:** {status}",
+        "",
+        summary,
+        "",
+        f"Reason: {_pr_value(reason)}",
+        "",
+        f"**Next step:** {next_step}",
+        "",
+        "## Inputs",
+        "",
+        f"- Requested base: {_pr_value(base)}",
+        f"- Effective base: {_pr_value(effective_base or 'unavailable')}",
+        f"- Head: {_pr_value(head)}",
+        f"- Image digest: {_pr_value(image_digest or 'unavailable')}",
+        f"- Lock digest: {_pr_value(lock_digest or 'unavailable')}",
+    ]
+
+    def section(title: str, values: Sequence[str]) -> None:
+        lines.extend(["", f"## {title}", ""])
+        if values:
+            lines.extend(f"- {_pr_value(value)}" for value in sorted(values))
+        else:
+            lines.append("None recorded.")
+
+    if run:
+        limits = run.limits
+        lines.extend(
+            [
+                f"- Command argv: {_pr_value(run.command)}",
+                f"- Limits: {limits.timeout_seconds}s, {limits.cpus} CPUs, memory {_pr_value(limits.memory)}, "
+                f"{limits.pids} PIDs, tmpfs {_pr_value(limits.tmpfs_size)}, {limits.output_bytes} bytes per stream",
+            ]
+        )
+    section("Changed paths", changed)
+    lines.extend(
+        [
+            "",
+            "## B/H/X totals",
+            "",
+            "B shows what worked before the change. H runs the pull request’s tests on its code. "
+            "X runs the original tests on the new code to catch bugs that weaker tests might miss.",
+            "",
+        ]
+    )
+    unchecked = []
+    if not run or not run.observations:
+        unchecked.append("No project tests have recorded evidence.")
+        lines.append("No observations available.")
+    else:
+        for obs in run.observations:
+            counts = Counter(outcome for _, outcome in obs.tests)
+            totals = ", ".join(
+                f"{name}={counts[name]}"
+                for name in ("passed", "failed", "error", "skipped", "xfail", "xpass")
+            )
+            lines.append(
+                f"- {_pr_value(obs.side)} attempt {obs.attempt}: "
+                f"executed={obs.executed if obs.executed is not None else 'unavailable'}, "
+                f"{totals}, deselected={len(obs.deselected)}"
+            )
+            if obs.python_version:
+                lines.append(f"  - Python {_pr_value(obs.python_version)}")
+            for name, path in sorted(obs.origins):
+                lines.append(f"  - {_pr_value(name)} from {_pr_value(path)}")
+            for detail in (obs.collection_error, obs.incomplete_reason):
+                if detail:
+                    lines.append(f"  - {_pr_value(detail)}")
+    result = run.result if run else None
+    failures = {
+        node: identity
+        for obs in (run.observations if run else ())
+        if obs.side == "H" and obs.attempt == 0
+        for node, identity in obs.failure_ids
+    }
+
+    def failing_tests(title: str, nodes: Sequence[str]) -> None:
+        if not nodes:
+            section(title, ())
+            return
+        lines.extend(["", f"## {title}", ""])
+        for node in sorted(nodes):
+            lines.append(f"- {_pr_value(node)}")
+            try:
+                detail = json.loads(failures[node])
+            except (KeyError, ValueError, RecursionError):
+                continue
+            if (
+                isinstance(detail, list)
+                and len(detail) == 4
+                and all(isinstance(item, str) for item in detail)
+            ):
+                phase, error, location, message = detail
+                lines.extend(
+                    [
+                        f"  - {_pr_value(error)} at {_pr_value(location)} during {_pr_value(phase)}",
+                        f"  - {_pr_value(message)}",
+                    ]
+                )
+
+    failing_tests("Regressions", result.regressions if result else ())
+    failing_tests("New test failures", result.new_failures if result else ())
+    if result and result.collection_failure:
+        section("Confirmed collection failure", (result.collection_failure,))
+    if replay:
+        lines.extend(_pr_replay(replay))
+    section("Pre-existing failures (PREEXISTING)", result.preexisting if result else ())
+    section("Fixed failures (FIXED)", result.fixed if result else ())
+    if comparison:
+        lines.extend(
+            [
+                "",
+                "## Harness",
+                "",
+                f"- {_pr_value(comparison.status)}, digest {_pr_value(comparison.harness_digest)}, seed={comparison.seed}",
+            ]
+        )
+        for case_id in sorted(diff.case_id for diff in comparison.differences):
+            lines.append(f"- Different case: {_pr_value(case_id)}")
+        if comparison.incomplete_reason:
+            unchecked.append(comparison.incomplete_reason)
+        unchecked.extend(
+            f"Unexecuted changed line: {path}:{line}"
+            for path, line in comparison.unexecuted_changed_head_lines
+        )
+    else:
+        unchecked.append("No reviewer harness comparison recorded.")
+    section("Warnings", result.warnings if result else ())
+    section("Diagnostics", (*notes, *(run.diagnostics if run else ())))
+    if result:
+        unchecked.extend(result.unchecked)
+        unchecked.extend(result.incomplete_reasons)
+    section("Not checked", unchecked)
+    lines.extend(
+        [
+            "",
+            "## Limitations",
+            "",
+            EVIDENCE_CAVEAT,
+            "",
+            "Only selected tests and any recorded harness cases were evaluated. Untested behavior remains unknown.",
+        ]
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -191,11 +447,36 @@ def render_compare_markdown(result: CompareResult) -> str:
         lines.extend(
             ["## Observed result", "", "No difference observed for these inputs only."]
         )
+    if result.status != "INCOMPLETE" and result.head_runs:
+        lines.extend(
+            [
+                "",
+                "## Changed Python lines",
+                "",
+                f"- Reached by the harness: {len(result.head_runs[0].executed_lines)}",
+                f"- Executable but not reached: {len(result.unexecuted_changed_head_lines)}",
+                f"- No executable bytecode: {len(result.non_executable_changed_head_lines)}",
+            ]
+        )
+    if result.omitted_changes:
+        lines.extend(["", "## Changes outside line tracing", ""])
+        lines.extend(
+            f"- `{_safe_inline(path)}` ({reason})"
+            for path, reason in result.omitted_changes
+        )
     lines.extend(["", "## Changed head lines not exercised", ""])
     if result.unexecuted_changed_head_lines:
         lines.extend(
             f"- `{_safe_inline(path)}:{line}`"
             for path, line in result.unexecuted_changed_head_lines
+        )
+    else:
+        lines.append("- None recorded.")
+    lines.extend(["", "## Changed head lines without executable bytecode", ""])
+    if result.non_executable_changed_head_lines:
+        lines.extend(
+            f"- `{_safe_inline(path)}:{line}`"
+            for path, line in result.non_executable_changed_head_lines
         )
     else:
         lines.append("- None recorded.")
@@ -206,6 +487,8 @@ def render_compare_markdown(result: CompareResult) -> str:
             "",
             "- The harness and evaluated project code share a process. Hostile project code could forge observations.",
             "- A matching result reports no difference for the recorded inputs only; it does not establish behavioral equivalence.",
+            "- Line execution evidence does not account for import-time lines, subprocesses, or already-running threads.",
+            "- Reaching a line does not prove every statement on it ran or that a test checked the result.",
         ]
     )
     return "\n".join(lines) + "\n"
@@ -410,21 +693,39 @@ def render_markdown(result: CheckResult) -> str:
         and mutation.baseline.cleanup_error is None
         and mutation.baseline_error is None
     )
+    zero_mutants = (
+        mutation is not None
+        and baseline_ok
+        and mutation.unrun == 0
+        and mutation.errors == 0
+        and mutation.timeouts == 0
+        and mutation.incomplete_reason is None
+        and not mutation.outcomes
+        and mutation.score is None
+    )
+    inconsistent_score = (
+        mutation is not None
+        and baseline_ok
+        and not mutation.outcomes
+        and mutation.score is not None
+    )
+    malformed_outcomes = mutation is not None and _unrecognized_outcomes(
+        mutation.outcomes
+    )
     unresolved = (
         mutation is None
         or not baseline_ok
         or mutation.unrun > 0
         or mutation.errors > 0
         or mutation.timeouts > 0
-        or mutation.score is None
+        or mutation.incomplete_reason is not None
+        or malformed_outcomes
+        or (not zero_mutants and not _valid_scored_evidence(mutation))
     )
     all_witnesses = (
         (boundary_witness,) if boundary_witness is not None else ()
     ) + extra_witnesses
     witness_complete = all(item.complete for item in all_witnesses)
-    witness_confirmed_mismatch = any(
-        item.has_confirmed_mismatch for item in all_witnesses
-    )
     complete = (
         checks_complete
         and not unresolved
@@ -432,11 +733,12 @@ def render_markdown(result: CheckResult) -> str:
         and witness_complete
         and (requirement_evidence is None or requirement_evidence.complete)
     )
-    if not complete:
-        verdict = "INCOMPLETE"
-    elif spec_passed is False or witness_confirmed_mismatch:
+    has_mutant_evidence = mutation is not None and bool(mutation.outcomes)
+    if result.has_confirmed_mismatch:
         verdict = "FAIL"
-    elif mutation is not None and mutation.survived:
+    elif not complete or not (zero_mutants or has_mutant_evidence):
+        verdict = "INCOMPLETE"
+    elif zero_mutants or (mutation is not None and mutation.survived):
         verdict = "WARN"
     else:
         verdict = "PASS"
@@ -589,7 +891,13 @@ def render_markdown(result: CheckResult) -> str:
         ]
     )
     if mutation is not None:
-        score = "not available" if mutation.score is None else f"{mutation.score:.1%}"
+        score = (
+            "not available (zero mutants)"
+            if zero_mutants
+            else "not available"
+            if mutation.score is None or inconsistent_score or malformed_outcomes
+            else f"{mutation.score:.1%}"
+        )
         lines.extend(
             [
                 f"- Baseline: {'passed' if baseline_ok else 'not passed'}",
@@ -602,6 +910,21 @@ def render_markdown(result: CheckResult) -> str:
                 "",
             ]
         )
+        if inconsistent_score:
+            lines.append(
+                "A mutation score was reported without mutant outcomes; "
+                "actual mutant evidence is missing."
+            )
+        if malformed_outcomes:
+            lines.append(
+                "Mutation outcomes include an unrecognized status; "
+                "mutation evidence is incomplete."
+            )
+        if zero_mutants:
+            lines.append(
+                "Zero mutants were generated for these changed lines; "
+                "no mutation score is available, so this is not a pass."
+            )
         survivors = [item for item in mutation.outcomes if item.status == "survived"]
         lines.extend(["### Surviving edits", ""])
         if not survivors:

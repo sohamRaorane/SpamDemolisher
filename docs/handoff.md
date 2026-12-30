@@ -1,8 +1,105 @@
 # Current handoff
 
+## WP7, WP8, WP9 and the report viewer
+
+Local branch `work/wp1-wp2-integrated`. The [React and Vite viewer](../ui/README.md)
+is in `885ac80c`. Candidate `41b9eac3` adds the [PR command](../README.md),
+sandboxed line classification and Windows publication fixes. WP10 remains open.
+The HTTPX run below is a comparison, not a frozen PR release trial.
+
+- Linux `python -m pytest -q -rs --tb=line` exited 0 with 1,340 passed and
+  50 Windows or Docker skips. All 12 changed Python files matched the staged
+  candidate by Git object hash. `ruff check src tests`, `ruff format --check src tests`,
+  `python -m mypy src`, `python -m mypy --platform win32 src`,
+  `python -m compileall -q src` and `git diff --cached --check` exited 0.
+  The first mypy check exited 1 for a reused cleanup variable, fixed before the gate.
+- Windows `python -m pytest -q -rs --tb=line tests/test_cli_pr.py tests/test_pr_preflight.py tests/test_pr_report.py tests/test_cli_compare.py tests/test_cli_report.py tests/test_sandbox.py tests/test_pr_docker.py`
+  exited 0 with 190 passed and three POSIX skips. No Windows probe was denied.
+  On the committed candidate, `python -m pytest -q -rs tests/test_pr_docker.py`
+  exited 0 with four passes. Both flat and src projects produced PASS for
+  equivalent code and FAIL for the age-18 bug. No test containers remained.
+- Initial tests exited 1 for missing PR support and the prefixed image label.
+  New regressions also exited 1 for an empty harness yielding PASS, a cleanup
+  lookup masking a Windows write error and discarded interruption diagnostics.
+  Independent rechecks cleared the corrections and the WP8 sandbox changes.
+  See [Docker acceptance](../artifacts/phase-3/acceptance.md) for commands,
+  inputs, planted defect and HTTPX results.
+- `npm --prefix ui test` (six passed) and `npm --prefix ui run build` exited 0.
+  The viewer parsed all four real Docker reports. A headless Edge smoke check
+  at 390 and 1300 pixels loaded the failure report, showed seven attempts and
+  the failing test, captured the replay command via a mock clipboard and closed
+  the report. Both widths passed without horizontal page overflow.
+
+## WP6 differential verdicts
+
+Implemented on work/wp1-wp2-integrated from 91c94170. The internal
+`run_differential` entry point is for trusted authors only. It compares
+base, head and head with base tests. Candidates share two fresh repeat
+pairs. The legacy project runner continues to report INCOMPLETE.
+WP7 must enforce the trust decision and publish the verdict and caveat.
+
+The entry-point test initially exited 1 on a missing import. Review found
+pytest argument-file expansion, missing collection skips and overbroad
+hexadecimal normalization. Regression tests reproduced the issues. Independent
+recheck cleared all three after fixes. The eight staged Python files matched
+the Linux checkout by Git object hash.
+
+- Windows `python -m pytest -q --tb=line -rs tests/test_project_differential.py tests/test_cross_snapshot.py tests/test_pytest_evidence.py tests/test_differential.py`
+  exited 0 with 117 passed, including all 11 Docker scenarios using the
+  reviewed HTTPX environment and artifacts/phase-2/httpx-test-requirements.lock.
+  These are synthetic commits, not HTTPX PR validation.
+- Linux `python -m pytest -q -rs --tb=line` exited 0 with 1,292 passed
+  and 46 platform or Docker skips. Earlier focused project, reducer, overlay
+  and evidence tests exited 0 with 287 passed before the review fixes.
+- Linux `ruff check src tests`, `ruff format --check src tests`,
+  `python -m mypy src`, `python -m mypy --platform win32 src`,
+  `python -m compileall -q src` and staged `git diff --cached --check`
+  all exited 0. Release verification remains open.
+
+## WP3–WP5 integration and later work in progress
+
+On the combined branch based on `34bbbcf3`, the pip parser, dependency views,
+source roots and sandbox limits are integrated. The same candidate includes
+the WP6 reducer, WP8 line classification and WP9 publication changes.
+WP6 still needs structured evidence, cross-run composition and orchestration.
+WP7 and the WP8 HTTPX replay are open. This is not release validation.
+
+- WSL Linux, Python 3.12, `python -m pytest -q -rs --tb=line` exited 0 with
+  1,225 passed and 35 Windows or Docker skips. The first run exited 1 because
+  a compiler recursion threshold differed across builds. The regression now
+  injects the compiler error and checks the chained cause.
+- `ruff check src tests` and `ruff format --check src tests` initially exited 1
+  for a missing test import and four files needing formatting. Both exited 0
+  after correction. `python -m mypy src`, `python -m mypy --platform win32 src`,
+  `python -m compileall -q src` and `git diff --cached --check` exited 0.
+- Windows with Docker, `python -m pytest -q --tb=line -rs tests/test_cli_compare.py tests/test_cli_report.py tests/test_cli_local.py tests/test_compare.py tests/test_sandbox.py`
+  exited 0 with 260 passed and four POSIX skips. The updated recursion case also
+  passed separately. The source-root command regression failed before the fix
+  and passed afterwards. A separate read-only Docker probe passed both root
+  and nested tests and reported src/pkg/__init__.py despite a competing pkg.py.
+  Pytest warned that the read-only snapshot prevented cache creation.
+- Review found that a descriptor close error could mask a Windows write failure.
+  The two-case regression exited 1 before correction and 0 afterwards.
+  Windows `python -m pytest -q -rs tests/test_cli_compare.py tests/test_cli_report.py`
+  exited 0 with 55 passed and one POSIX skip after correction. Independent
+  rechecks cleared both the import ordering and close error findings.
+  Git object hashes matched for all 18 staged Python files and the Linux run.
+
 ## Durable product direction
 
 The user's product vision and roadmap for future threads is [product-vision-and-roadmap.md](specs/product-vision-and-roadmap.md). It defines the intended end product and its stages 0–7. Keep that numbering separate from older implementation-phase numbering, and do not present planned universal PR support, paid product, or Java/Spring Boot support as implemented. New threads should read this product direction before planning work.
+
+## WP1 verification
+
+The live no-write PR #8 dry run exited 0 and reported WARN at head
+`c45d389b33fe982e8a06fb304910c5b1519e995e`. The age-18 boundary mutant
+survived in the submitted suite. The earlier PASS combined generated
+and submitted tests and is superseded by the updated dry-run artifact.
+The focused Windows WP1 suite passed 200 tests with one skip at `0b106ff0`.
+The initial full Linux run found three failures in mocked evidence and image
+setup. The follow-up updates those fixtures to match the current evidence contract.
+
+The Linux gate on commit bcbf1be1 exited 0. Pytest reported 1048 passed and 32 skipped for platform or Docker prerequisites. Ruff lint and format, both mypy targets, compileall, and diff whitespace checks exited 0.
 
 ## Phase 5 status
 

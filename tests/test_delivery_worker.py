@@ -168,8 +168,9 @@ def test_worker_runs_evaluation_without_token_and_deduplicates_completed_event(
     worker = build_worker(
         tmp_path,
         transport,
-        lambda identity: evaluation_calls.append(identity)
-        or passing_evidence(identity),
+        lambda identity: (
+            evaluation_calls.append(identity) or passing_evidence(identity)
+        ),
         token_calls,
     )
 
@@ -510,8 +511,9 @@ def test_watcher_recovers_job_abandoned_after_its_startup(tmp_path):
         store=store,
         fetcher=GitHubFetcher(policy, transport),
         publisher=PublisherAdapter(policy, transport, token_calls),
-        evaluate=lambda identity: evaluation_calls.append(identity)
-        or passing_evidence(identity),
+        evaluate=lambda identity: (
+            evaluation_calls.append(identity) or passing_evidence(identity)
+        ),
         ticket_digest=lambda: DIGEST,
         plan_digest=lambda: DIGEST,
     )
@@ -891,8 +893,9 @@ def test_worker_keeps_publish_failure_separate_and_retries_idempotently(tmp_path
     worker = build_worker(
         tmp_path,
         transport,
-        lambda identity: evaluation_calls.append(identity)
-        or passing_evidence(identity),
+        lambda identity: (
+            evaluation_calls.append(identity) or passing_evidence(identity)
+        ),
         token_calls,
     )
 

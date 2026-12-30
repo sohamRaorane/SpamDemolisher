@@ -2912,3 +2912,33 @@ def test_target_rejection_codes_cover_syntax_nested_mixed_and_valid() -> None:
         is None
     )
     assert check("def qualifies(total: int) -> bool:\n    return total >= 50\n") is None
+
+
+def test_local_report_parent_failure_returns_two_and_suggests_wsl2_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, base, head, ticket, plan = _stage_repo(tmp_path)
+    _mock_execution(monkeypatch, spec_passed=True)
+    monkeypatch.chdir(repo)
+    report = tmp_path / "nested" / "report.md"
+
+    def fail_create(parent: Path) -> None:
+        assert parent == report.parent
+        raise PermissionError("report parent denied")
+
+    monkeypatch.setattr(cli, "_create_report_parent", fail_create)
+    code = cli.main(
+        _replay_command(
+            repo=repo,
+            base_sha=base,
+            head_sha=head,
+            ticket_path=ticket,
+            plan_path=plan,
+            report_path=report,
+        )
+    )
+    assert code == 2
+    error = capsys.readouterr().err
+    assert "report parent denied" in error
+    assert ("WSL2" in error) == (sys.platform == "win32")
+    assert not report.exists()

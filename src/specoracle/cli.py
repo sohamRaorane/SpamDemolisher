@@ -847,6 +847,15 @@ def _open_windows_directory_handle(path: Path, access: int) -> int:
     return handle
 
 
+class _WindowsDirectoryOpenError(OSError):
+    def __init__(self, status: int, component: str, share_delete: bool) -> None:
+        self.ntstatus = status & 0xFFFFFFFF
+        super().__init__(
+            f"NtOpenFile(report directory component {component!r}) failed with "
+            f"NTSTATUS 0x{self.ntstatus:08X}, share_delete={share_delete}"
+        )
+
+
 def _open_windows_directory_relative(
     parent_handle: int, component: str, access: int, *, share_delete: bool = True
 ) -> int:
@@ -909,11 +918,7 @@ def _open_windows_directory_relative(
         0x01 | 0x20 | 0x00200000,
     )
     if status < 0:
-        raise OSError(
-            f"NtOpenFile(report directory component {component!r}) failed with "
-            f"NTSTATUS 0x{status & 0xFFFFFFFF:08X}, "
-            f"share_delete={share_delete}"
-        )
+        raise _WindowsDirectoryOpenError(status, component, share_delete)
     if handle.value is None:
         raise OSError("NtOpenFile(report directory) returned no handle")
     return int(handle.value)
@@ -1130,7 +1135,12 @@ def _write_report_windows_locked(
         if temporary_handle is not None:
             _close_windows_directory_chain((temporary_handle,))
         if file_fd is not None:
-            os.close(file_fd)
+            try:
+                os.close(file_fd)
+            except OSError as close_error:
+                if primary_error is None:
+                    raise
+                primary_error.add_note(f"temporary report close failed: {close_error}")
 
 
 def _write_windows_report_chunk(file_fd: int, chunk: bytes) -> int:
@@ -2338,6 +2348,12 @@ def _run_check(args: argparse.Namespace) -> tuple[CheckResult, int]:
     return result, exit_code
 
 
+def _report_write_failure(message: str, exc: Exception) -> int:
+    hint = " Try running SpecOracle in WSL2." if sys.platform == "win32" else ""
+    print(f"{message}: {exc}{hint}", file=sys.stderr)
+    return 2
+
+
 def _run_adapter_check(args: argparse.Namespace) -> int:
     """Run a strict WSGI or SQLite plan and always write an evidence report."""
     report_path = Path(args.report).resolve()
@@ -2391,8 +2407,9 @@ def _run_adapter_check(args: argparse.Namespace) -> int:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(report, encoding="utf-8")
     except OSError as exc:
-        print(f"specoracle adapter report could not be written: {exc}", file=sys.stderr)
-        return 2
+        return _report_write_failure(
+            "specoracle adapter report could not be written", exc
+        )
     if outcome is None:
         print(f"INCOMPLETE: see {report_path}", file=sys.stderr)
         return 2
@@ -2453,7 +2470,7 @@ def _run_compare(args: argparse.Namespace) -> int:
             raise ValueError(
                 "reviewer harness must be a regular file no larger than 64 KiB"
             )
-        limits = SandboxLimits(timeout_seconds=args.timeout)
+        limits = SandboxLimits(timeout_seconds=args.timeout, memory="2g")
         result = compare_revisions(
             repo,
             base,
@@ -2463,6 +2480,7 @@ def _run_compare(args: argparse.Namespace) -> int:
             args.seed,
             limits,
             tuple(args.expected_import),
+            source_roots=tuple(args.source_root),
         )
         report = render_compare_markdown(result)
         status = result.status
@@ -2493,8 +2511,9 @@ def _run_compare(args: argparse.Namespace) -> int:
             forbid_inside_repo=True,
         )
     except (OSError, ValueError) as exc:
-        print(f"specoracle compare report could not be written: {exc}", file=sys.stderr)
-        return 2
+        return _report_write_failure(
+            "specoracle compare report could not be written", exc
+        )
     if status == "NO DIFFERENCE OBSERVED":
         print(f"COMPLETE: report written to {report_path}")
         return 0
@@ -2546,6 +2565,12 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         required=True,
         help="module that must import from the staged revision",
+    )
+    compare.add_argument(
+        "--source-root",
+        action="append",
+        default=[],
+        help="staged source root (for example src); inferred for conventional src layouts",
     )
     check = subparsers.add_parser("check", help="run the boundary evaluation")
     check.add_argument("--base", required=True, help="base Git ref")
@@ -2684,19 +2709,22 @@ def main(argv: list[str] | None = None) -> int:
             result, exit_code = _run_check(args)
             result = replace(result, image=requested_image, image_id=image_id)
         report = render_markdown(result)
-        if mode == "legacy":
-            report_path = Path(args.report).resolve()
-            report_path.parent.mkdir(parents=True, exist_ok=True)
-            report_path.write_text(report, encoding="utf-8")
-        else:
-            assert repo is not None
-            _write_local_report_atomic(
-                repo=repo,
-                raw_report=args.report,
-                content=report,
-                base_dir=cwd,
-                protected_paths=protected,
-            )
+        try:
+            if mode == "legacy":
+                report_path = Path(args.report).resolve()
+                report_path.parent.mkdir(parents=True, exist_ok=True)
+                report_path.write_text(report, encoding="utf-8")
+            else:
+                assert repo is not None
+                _write_local_report_atomic(
+                    repo=repo,
+                    raw_report=args.report,
+                    content=report,
+                    base_dir=cwd,
+                    protected_paths=protected,
+                )
+        except (OSError, ValueError) as exc:
+            return _report_write_failure("specoracle check incomplete", exc)
     except (
         OSError,
         ValueError,

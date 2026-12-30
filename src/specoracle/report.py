@@ -216,6 +216,14 @@ def render_compare_markdown(result: CompareResult) -> str:
         )
     else:
         lines.append("- None recorded.")
+    lines.extend(["", "## Changed head lines without executable bytecode", ""])
+    if result.non_executable_changed_head_lines:
+        lines.extend(
+            f"- `{_safe_inline(path)}:{line}`"
+            for path, line in result.non_executable_changed_head_lines
+        )
+    else:
+        lines.append("- None recorded.")
     lines.extend(
         [
             "",
@@ -223,6 +231,7 @@ def render_compare_markdown(result: CompareResult) -> str:
             "",
             "- The harness and evaluated project code share a process. Hostile project code could forge observations.",
             "- A matching result reports no difference for the recorded inputs only; it does not establish behavioral equivalence.",
+            "- Line execution evidence does not account for import-time lines, subprocesses, or already-running threads.",
         ]
     )
     return "\n".join(lines) + "\n"

@@ -22,7 +22,21 @@ from ..extract.snapshot import (
     read_snapshot,
 )
 from .project_runs import ProjectRunError, _validate_snapshot_paths
-from .sandbox import SandboxError, SandboxLimits, _resolve_image_id, run_sandbox
+from .sandbox import (
+    SandboxError,
+    SandboxLimits,
+    _resolve_image_id,
+    project_limits,
+    run_sandbox,
+)
+from .source_layout import (
+    SourceLayoutError,
+    import_failure_reason,
+    is_expected_module_origin,
+    normalize_source_roots,
+    resolve_source_roots,
+)
+from .executable_lines import executable_lines
 
 _CASE_FIELDS = {"case_id", "input", "result", "exception_type", "visible_state"}
 _MAX_CASES = 128
@@ -90,6 +104,7 @@ class CompareResult:
     ] = ()
     limits: SandboxLimits | None = None
     run_observations: tuple[tuple[str, int, dict[str, dict[str, Any]]], ...] = ()
+    non_executable_changed_head_lines: tuple[tuple[str, int], ...] = ()
 
 
 def _git(repo: Path, *args: str) -> bytes:
@@ -398,19 +413,24 @@ def _runner_source(
     expected_imports: Sequence[str],
     tracked_lines: Sequence[tuple[str, int]],
 ) -> str:
-    return """import contextlib, io, json, runpy, sys, threading
+    return """import contextlib, io, json, os, runpy, sys, threading
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-sys.path.insert(0, '/work')
 harness = %r
 seed = %r
 expected = %r
+snapshot = Path.cwd().resolve()
+prefix = str(snapshot) + '/'
+source_roots = json.loads((snapshot / '__specoracle__/roots.json').read_text(encoding='utf-8'))
+search = [str(snapshot / root) for root in source_roots] + [str(snapshot)]
+sys.path[:0] = search
+os.environ['PYTHONPATH'] = os.pathsep.join(search)
 tracked = {item: index for index, item in enumerate(%r)}
 seen = set()
 def trace(frame, event, arg):
-    if event == 'line' and frame.f_code.co_filename.startswith('/work/'):
-        path = frame.f_code.co_filename[len('/work/'):]
+    if event == 'line' and frame.f_code.co_filename.startswith(prefix):
+        path = frame.f_code.co_filename[len(prefix):]
         index = tracked.get((path, frame.f_lineno))
         if index is not None:
             seen.add(index)
@@ -434,7 +454,7 @@ sys.settrace(trace)
 threading.settrace(trace)
 with contextlib.redirect_stdout(captured):
     try:
-        runpy.run_path('/work/' + harness, run_name='__main__')
+        runpy.run_path(str(snapshot / harness), run_name='__main__')
     except SystemExit as exc:
         if exc.code not in (None, 0):
             raise
@@ -446,11 +466,12 @@ for name in expected:
     if not origin:
         raise RuntimeError('expected module was not imported: ' + name)
     resolved = str(Path(origin).resolve())
-    if not resolved.startswith('/work/'):
+    if not resolved.startswith(prefix):
         raise RuntimeError('wrong import origin for ' + name + ': ' + resolved)
-    relative = resolved[len('/work/'):]
+    relative = resolved[len(prefix):]
     module_path = name.replace('.', '/')
-    if relative.startswith('__specoracle__/') or not (relative == module_path + '.py' or relative == module_path + '/__init__.py' or relative.startswith(module_path + '/')):
+    bases = (module_path,) + tuple(root + '/' + module_path for root in source_roots)
+    if relative.startswith('__specoracle__/') or not any(relative in (base + '.py', base + '/__init__.py') for base in bases):
         raise RuntimeError('wrong import origin for ' + name + ': ' + relative)
     origins.append([name, relative])
 try:
@@ -520,7 +541,12 @@ for index in seen:
 harness_payload['executed_changed_bits'] = bits.hex()
 harness_payload['import_origins'] = origins
 print(dumps_json(harness_payload))
-""" % (harness_path, seed, tuple(expected_imports), tuple(tracked_lines))
+""" % (
+        harness_path,
+        seed,
+        tuple(expected_imports),
+        tuple(tracked_lines),
+    )
 
 
 def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], ...]:
@@ -617,6 +643,28 @@ def _changed_lines(repo: Path, base: str, head: str) -> tuple[tuple[str, int], .
     return tuple(sorted(found))
 
 
+def _classify_changed_lines(
+    head_files: dict[str, bytes], changed: Sequence[tuple[str, int]]
+) -> tuple[tuple[tuple[str, int], ...], tuple[tuple[str, int], ...]]:
+    """Split changed head lines into bytecode-bearing and non-executable lines."""
+    by_path: dict[str, set[int]] = {}
+    for path, _line in changed:
+        if path in by_path:
+            continue
+        source = head_files.get(path)
+        if source is None:
+            raise CompareError("changed-line evidence does not match the head snapshot")
+        try:
+            by_path[path] = executable_lines(source, path)
+        except (SyntaxError, RecursionError) as exc:
+            raise CompareError(
+                f"changed Python file cannot be compiled for line classification: {path}"
+            ) from exc
+    executable = tuple(item for item in changed if item[1] in by_path[item[0]])
+    non_executable = tuple(item for item in changed if item[1] not in by_path[item[0]])
+    return executable, non_executable
+
+
 def _execute_side(
     repo: Path,
     revision: str,
@@ -627,6 +675,7 @@ def _execute_side(
     tracked_lines: Sequence[tuple[str, int]],
     limits: SandboxLimits,
     docker_executable: str,
+    source_roots: Sequence[str] = (),
 ) -> tuple[CompareRun, dict[str, dict[str, Any]] | None]:
     try:
         files = _tree_entries(repo, revision)
@@ -634,6 +683,7 @@ def _execute_side(
             raise CompareError(
                 "project snapshot collides with the reserved harness namespace"
             )
+        source_roots = resolve_source_roots(expected_imports, files, source_roots)
         _validate_snapshot_paths(tuple(files))
         with tempfile.TemporaryDirectory(prefix="specoracle-compare-") as temporary:
             root = Path(temporary)
@@ -668,15 +718,21 @@ def _execute_side(
             sources = {path: root.joinpath(*path.split("/")) for path in files}
             sources[harness_path] = harness
             sources[wrapper_path] = wrapper
+            roots_file = harness.parent / "roots.json"
+            roots_file.write_text(json.dumps(source_roots), encoding="utf-8")
+            sources["__specoracle__/roots.json"] = roots_file
+            effective_limits = project_limits(
+                limits, [path.stat().st_size for path in sources.values()]
+            )
             result = run_sandbox(
-                ["python", "/work/__specoracle__/runner.py"],
+                ["python", "-I", wrapper_path],
                 files=sources,
                 source_root=root,
                 executable_files=tuple(
                     path for path, (_content, mode) in files.items() if mode == "100755"
                 ),
                 image=image_digest,
-                limits=limits,
+                limits=effective_limits,
                 docker_executable=docker_executable,
                 strict_stdout=True,
             )
@@ -692,14 +748,20 @@ def _execute_side(
             ), None
         if result.exit_code != 0:
             detail = result.stderr[-512:].replace("\n", " ").strip()
-            reason = f"harness or sandbox failed (exit {result.exit_code})"
+            reason = (
+                import_failure_reason(result.stderr)
+                or f"harness or sandbox failed (exit {result.exit_code})"
+            )
             if detail:
                 reason += f": {detail}"
             return CompareRun("INCOMPLETE", 0, None, (), (), reason), None
         records, lines, origins = _parse_output(result.stdout, tracked_lines)
         expected = set(expected_imports)
-        if {name for name, _ in origins} != expected:
+        if len(origins) != len(expected) or {name for name, _ in origins} != expected:
             raise CompareError("expected import-origin evidence is missing")
+        for name, origin in origins:
+            if not is_expected_module_origin(name, origin, files, source_roots):
+                raise CompareError(f"wrong import origin for {name}: {origin}")
         return CompareRun(
             "PASS",
             len(records),
@@ -707,7 +769,14 @@ def _execute_side(
             lines,
             origins,
         ), records
-    except (CompareError, ProjectRunError, SandboxError, OSError, UnicodeError) as exc:
+    except (
+        CompareError,
+        ProjectRunError,
+        SandboxError,
+        SourceLayoutError,
+        OSError,
+        UnicodeError,
+    ) as exc:
         return CompareRun("INCOMPLETE", 0, None, (), (), str(exc)), None
 
 
@@ -721,6 +790,7 @@ def compare_revisions(
     limits: SandboxLimits,
     expected_imports: Sequence[str] = (),
     *,
+    source_roots: Sequence[str] = (),
     docker_executable: str = "docker",
 ) -> CompareResult:
     """Run one trusted harness twice on each exact committed Git snapshot."""
@@ -747,6 +817,10 @@ def compare_revisions(
         raise CompareError("expected_imports must contain unique module names")
     if not expected_imports:
         raise CompareError("expected_imports must name at least one staged module")
+    try:
+        normalized_roots = normalize_source_roots(source_roots)
+    except SourceLayoutError as exc:
+        raise CompareError(str(exc)) from exc
     raw_harness = Path(harness)
     lexical_harness = raw_harness.absolute()
     if raw_harness.is_symlink():
@@ -784,6 +858,25 @@ def compare_revisions(
                 limits=limits,
             )
         raise
+    try:
+        changed, non_executable_changed = _classify_changed_lines(
+            _tree(worktree_root, head_sha), changed
+        )
+    except CompareError as exc:
+        return CompareResult(
+            "INCOMPLETE",
+            base_sha,
+            head_sha,
+            None,
+            harness_digest,
+            seed,
+            empty_runs,
+            empty_runs,
+            (),
+            (),
+            str(exc),
+            limits=limits,
+        )
     if len(changed) > _MAX_TRACKED_CHANGED_LINES:
         return CompareResult(
             "INCOMPLETE",
@@ -835,6 +928,7 @@ def compare_revisions(
                 changed,
                 limits,
                 docker_executable,
+                normalized_roots,
             )
             runs.append(run)
             if records is not None:
@@ -945,4 +1039,5 @@ def compare_revisions(
             for case_id in sorted(set(base_records[0]) | set(head_records[0]))
         ),
         limits=limits,
+        non_executable_changed_head_lines=non_executable_changed,
     )

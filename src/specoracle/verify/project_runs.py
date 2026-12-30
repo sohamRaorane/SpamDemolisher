@@ -27,8 +27,21 @@ from .sandbox import (
     SandboxError,
     SandboxLimits,
     SandboxResult,
+    project_limits,
     _validate_staged_path,
     _run_sandbox_with_readonly_snapshot as run_sandbox,
+)
+from .dependency_views import (
+    DependencyViewError,
+    project_dependency_view,
+    pytest_config_changed,
+)
+from .source_layout import (
+    SourceLayoutError,
+    import_failure_reason,
+    is_expected_module_origin as _is_expected_module_origin,
+    normalize_source_roots,
+    resolve_source_roots,
 )
 from ..extract.snapshot import (
     MAX_LS_TREE_BYTES,
@@ -43,6 +56,13 @@ from ..extract.snapshot import (
 
 class ProjectRunError(ValueError):
     """A committed project snapshot cannot be prepared safely."""
+
+
+def _normalize_source_roots(source_roots: Sequence[str]) -> tuple[str, ...]:
+    try:
+        return normalize_source_roots(source_roots)
+    except SourceLayoutError as exc:
+        raise ProjectRunError(str(exc)) from exc
 
 
 MAX_LOCKFILE_BYTES = 1 * 1024 * 1024
@@ -62,6 +82,7 @@ _EXACT_DEPENDENCY_MANIFESTS = frozenset(
         "poetry.lock",
         "uv.lock",
         "pdm.lock",
+        "pylock.toml",
         "requirements.txt",
         "requirements.lock",
         "requirements.in",
@@ -69,13 +90,14 @@ _EXACT_DEPENDENCY_MANIFESTS = frozenset(
     }
 )
 _MANIFEST_NAME_RE = re.compile(
-    r"^(?:requirements.*\.(?:txt|in)|constraints.*\.(?:txt|in)|conda(?:[._-].*)?\.ya?ml|environment(?:[._-].*)?\.ya?ml)$",
+    r"^(?:requirements.*\.(?:txt|in)|constraints.*\.(?:txt|in)|pylock(?:\..*)?\.toml|conda(?:[._-].*)?\.ya?ml|environment(?:[._-].*)?\.ya?ml)$",
     re.IGNORECASE,
 )
 _PIP_COMMENT_RE = re.compile(r"(^|\s+)#.*$")
-_PIP_ENV_VAR_RE = re.compile(r"\$\{[A-Z0-9_]+\}")
 _PIP_ENCODING_RE = re.compile(rb"coding[:=]\s*([-\w.]+)")
 _PIP_LONG_OPTIONS = {
+    "--requirement": True,
+    "--constraint": True,
     "--index-url": True,
     "--pypi-url": True,
     "--extra-index-url": True,
@@ -92,18 +114,17 @@ _PIP_LONG_OPTIONS = {
     "--pre": False,
     "--trusted-host": True,
     "--use-feature": True,
-    "--global-option": True,
     "--hash": True,
     "--config-settings": True,
 }
-_PIP_SHORT_VALUE_OPTIONS = ("-i", "-e", "-f", "-C")
+_PIP_SHORT_VALUE_OPTIONS = ("-i", "-e", "-f", "-C", "-r", "-c")
 
 
 def _selected_lock_format(content: bytes) -> str | None:
     """Identify a selected lock format from logical dependency directives."""
     try:
         meaningful = _pip_logical_lines(content)
-    except (LookupError, UnicodeDecodeError, ProjectRunError):
+    except (LookupError, UnicodeError, ProjectRunError):
         return None
     if not meaningful:
         return None
@@ -147,110 +168,79 @@ def _pip_logical_lines(content: bytes) -> list[str]:
 
 def _is_pip_logical_line(line: str) -> bool:
     """Recognize the requirement and option forms accepted by traversal."""
-    if line.startswith(("'", '"')):
-        try:
-            tokens = shlex.split(line, comments=False, posix=True)
-        except ValueError:
-            return False
-        if len(tokens) != 1:
-            return False
-        line = tokens[0]
-    if not line.startswith(("-", "$")):
+    if not line.startswith(("-", "$", "'", '"')):
         return bool(
             re.match(
-                r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]+\])?\s*(?:===|==|~=|!=|<=|>=|<|>|@|;)",
+                r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]+\])?\s*(?:===|==|~=|!=|<=|>=|<|>|@|;|$)",
                 line,
             )
-        ) or bool(re.match(r"^https?://\S+$", line))
-    try:
-        tokens = shlex.split(line, comments=False, posix=True)
-    except ValueError:
-        return False
-    if not tokens:
-        return False
-    try:
-        _pip_include_references(tokens)
-    except ProjectRunError:
-        return False
-    first = tokens[0]
-    name, equals, _ = first.partition("=")
-    if name in {"-r", "-c", "--requirement", "--constraint"}:
-        return bool(equals) or len(tokens) > 1
-    if name.startswith("--requirem") and "--requirement".startswith(name):
-        return bool(equals) or len(tokens) > 1
-    if name.startswith("--cons") and "--constraint".startswith(name):
-        return bool(equals) or len(tokens) > 1
-    if name.startswith("--"):
-        candidates = [known for known in _PIP_LONG_OPTIONS if known.startswith(name)]
-        if name.startswith("--requirement") or name.startswith("--constraint"):
-            return (
-                bool(candidates)
-                or name.startswith("--requirem")
-                or name.startswith("--cons")
-            )
-        return len(candidates) == 1 and (
-            bool(equals) or not _PIP_LONG_OPTIONS[candidates[0]] or len(tokens) > 1
+            or re.match(r"^(?:https?|git\+https?|git\+ssh)://\S+$", line)
+            or line.startswith(("./", "../", "file:", "git+", "hg+", "svn+", "bzr+"))
         )
-    if first.startswith(("-r", "-c")):
-        return len(first) > 2 or len(tokens) > 1
-    if first == "-e":
-        return len(tokens) > 1
-    return any(
-        first == option or first.startswith(option)
-        for option in _PIP_SHORT_VALUE_OPTIONS
-    )
+    try:
+        _classify_pip_line(line)
+        return True
+    except (ProjectRunError, ValueError):
+        return False
+
+
+def _classify_pip_line(line: str) -> list[tuple[str, str]]:
+    """Validate one pip logical line and return effective local includes."""
+    if not line.startswith(("-", "$", "'", '"')):
+        return []
+    try:
+        tokens = shlex.split(line)
+    except ValueError as exc:
+        raise ProjectRunError("dependency line cannot be verified") from exc
+    return _pip_include_references(tokens)
 
 
 def _pip_include_references(tokens: Sequence[str]) -> list[tuple[str, str]]:
-    """Return (kind, path) pairs using pip's option ordering and abbreviations."""
-    references: list[tuple[str, str]] = []
-    index = 0
-    while index < len(tokens):
-        option = tokens[index]
-        name, equals, value = option.partition("=")
-        requirement = (
-            name in {"-r", "--requirement"}
-            or (name.startswith("--") and "--requirement".startswith(name))
-            or (name.startswith("-r") and len(name) > 2)
-        )
-        constraint = (
-            name in {"-c", "--constraint"}
-            or (name.startswith("--") and "--constraint".startswith(name))
-            or (name.startswith("-c") and len(name) > 2)
-        )
-        kind = "requirement" if requirement else "constraint" if constraint else None
-        if kind is not None:
-            if option.startswith(("-r=", "-c=")):
-                value = option[2:]
-            elif name in {"-r", "-c", "--requirement", "--constraint"} or (
-                name.startswith("--") and not equals
-            ):
-                index += 1
-                if index >= len(tokens):
-                    value = ""
-                else:
-                    value = tokens[index]
-            elif not equals:
-                value = name[2:]
-            references.append((kind, value))
-        elif option.startswith("--"):
-            candidates = (
-                [name]
-                if name in _PIP_LONG_OPTIONS
-                else [known for known in _PIP_LONG_OPTIONS if known.startswith(name)]
-            )
-            if len(candidates) != 1:
+    """Consume each operand once and return pip's effective include."""
+    if not tokens:
+        raise ProjectRunError("dependency option cannot be verified")
+    requirement = constraint = None
+    editable = False
+    options = iter(tokens)
+    for token in options:
+        if token.startswith("--"):
+            name, equals, value = token.partition("=")
+            if name not in _PIP_LONG_OPTIONS:
+                matches = [
+                    known for known in _PIP_LONG_OPTIONS if known.startswith(name)
+                ]
+                if len(matches) != 1:
+                    raise ProjectRunError("dependency option cannot be verified")
+                name = matches[0]
+            if not _PIP_LONG_OPTIONS[name]:
+                if equals:
+                    raise ProjectRunError("dependency option cannot be verified")
+                continue
+            if not equals:
+                value = next(options, "")
+        else:
+            name = token[:2]
+            if name not in _PIP_SHORT_VALUE_OPTIONS:
+                raise ProjectRunError("dependency option cannot be verified")
+            value = token[2:] or next(options, "")
+        if not value:
+            raise ProjectRunError("dependency option cannot be verified")
+        if name in {"-e", "--editable"}:
+            editable = True
+        elif name in {"-r", "--requirement", "-c", "--constraint"}:
+            if "$" in value or "%" in value:
                 raise ProjectRunError("dependency include cannot be verified")
-            if _PIP_LONG_OPTIONS[candidates[0]] and not equals:
-                index += 1
-                if index >= len(tokens):
-                    raise ProjectRunError("dependency include cannot be verified")
-        elif option in _PIP_SHORT_VALUE_OPTIONS:
-            index += 1
-            if index >= len(tokens):
-                raise ProjectRunError("dependency include cannot be verified")
-        index += 1
-    return references
+            if name in {"-r", "--requirement"}:
+                requirement = requirement or value
+            else:
+                constraint = constraint or value
+    if editable:
+        return []
+    if requirement:
+        return [("requirement", requirement)]
+    if constraint:
+        return [("constraint", constraint)]
+    return []
 
 
 def _decode_pip_requirement_file(content: bytes) -> str:
@@ -665,264 +655,169 @@ def _is_dependency_manifest(path: str) -> bool:
     )
 
 
-def _dependency_inputs(
-    files: dict[str, bytes], extra_pip_inputs: Sequence[str] = ()
-) -> set[str]:
-    """Include direct requirement/constraint files referenced by known inputs."""
-    selected = set(extra_pip_inputs) & files.keys()
-    found = (
-        selected
-        if extra_pip_inputs
-        else {path for path in files if _is_dependency_manifest(path)}
+def _root_dependency_inputs(files: dict[str, bytes]) -> set[str]:
+    """Return dependency manifests and locks declared at the snapshot root."""
+    return {
+        path
+        for path in files
+        if _is_dependency_manifest(path)
+        and (
+            "/" not in path
+            or (
+                path.partition("/")[0].casefold() in {"requirements", "constraints"}
+                and path.split("/", 2)[1].rsplit(".", 1)[0].casefold()
+                not in {"docs", "examples"}
+            )
+        )
+    }
+
+
+def _dependency_drift(
+    trusted_files: dict[str, bytes],
+    head_files: dict[str, bytes],
+    *,
+    selected_lock: Sequence[str] = (),
+) -> tuple[str, ...]:
+    """Compare semantic root manifests and byte-exact selected pip closure."""
+    root_paths = _root_dependency_inputs(trusted_files) | _root_dependency_inputs(
+        head_files
     )
-    found.update(selected)
-    pending = [path for path in found if _is_pip_input(path) or path in selected]
-    queued = set(pending)
-    while pending:
-        current = pending.pop()
-        if current not in files:
+    watched = set(root_paths)
+    root_pip_trusted = tuple(
+        sorted(
+            path
+            for path in _root_dependency_inputs(trusted_files)
+            if _is_pip_input(path)
+        )
+    )
+    root_pip_head = tuple(
+        sorted(
+            path for path in _root_dependency_inputs(head_files) if _is_pip_input(path)
+        )
+    )
+    raw_closure: set[str] = set()
+    raw_closure |= _dependency_inputs(trusted_files, root_pip_trusted)
+    raw_closure |= _dependency_inputs(head_files, root_pip_head)
+    watched |= raw_closure
+    if selected_lock:
+        raw_closure |= _dependency_inputs(trusted_files, selected_lock)
+        raw_closure |= _dependency_inputs(head_files, selected_lock)
+        watched |= raw_closure
+
+    changed: list[str] = []
+    for path in sorted(watched):
+        project_view = path in root_paths and path not in raw_closure
+        before = None
+        after = None
+        if path in trusted_files:
+            before = (
+                project_dependency_view(path, trusted_files[path])
+                if project_view
+                else trusted_files[path]
+            )
+        if path in head_files:
+            after = (
+                project_dependency_view(path, head_files[path])
+                if project_view
+                else head_files[path]
+            )
+        if before != after:
+            changed.append(path)
+    return tuple(changed)
+
+
+def _dependency_inputs(
+    files: dict[str, bytes], extra_pip_inputs: Sequence[str] | None = None
+) -> set[str]:
+    """Return the bounded closure of selected pip requirement inputs."""
+    selected = set(extra_pip_inputs or ())
+    all_roots = (
+        selected
+        if extra_pip_inputs is not None
+        else {p for p in files if _is_dependency_manifest(p)}
+    )
+    roots = {p for p in all_roots if _is_pip_input(p) or p in selected}
+    found: set[str] = set(all_roots - roots)
+    complete: set[str] = set()
+    active: set[str] = set()
+    total_bytes = 0
+    active_order: list[str] = []
+    # (path, exiting), with active_order detecting cycles and retaining diagnostics.
+    stack: list[tuple[str, bool]] = [(p, False) for p in sorted(roots, reverse=True)]
+    while stack:
+        current, exiting = stack.pop()
+        if exiting:
+            active.remove(current)
+            active_order.pop()
+            complete.add(current)
             continue
-        try:
-            logical_lines = _pip_logical_lines(files[current])
-        except (LookupError, UnicodeDecodeError, ProjectRunError) as exc:
+        if current in complete:
+            continue
+        if current in active:
             raise ProjectRunError(
-                f"dependency manifest cannot be parsed: {current}"
+                "dependency include cycle: " + " -> ".join((*active_order, current))
+            )
+        if current not in files:
+            raise ProjectRunError(
+                "dependency include is missing from snapshot: "
+                + " -> ".join((*active_order, current))
+            )
+        content = files[current]
+        total_bytes += len(content)
+        if total_bytes > MAX_SNAPSHOT_TOTAL_BYTES:
+            raise ProjectRunError("dependency closure exceeds parser byte limit")
+        try:
+            lines = _pip_logical_lines(content)
+        except (LookupError, UnicodeError, ProjectRunError) as exc:
+            raise ProjectRunError(
+                f"dependency manifest cannot be parsed: {current}: {exc}"
             ) from exc
-        for raw_line in logical_lines:
-            line = raw_line
-            # Requirement specifiers and direct references are not option lines.
-            # In particular, a URL apostrophe must not be parsed as shell quoting.
-            if not line.startswith(("-", "$")):
-                continue
-            # Editable VCS requirements commonly use environment placeholders
-            # in their URL. They are not local include paths to resolve.
-            if line.startswith(("-e ", "-e\t", "--editable ", "--editable\t")):
-                continue
-            if line.startswith("--editable=") or (
-                line.startswith("-e") and len(line) > 2 and not line[2].isspace()
-            ):
-                editable_value = (
-                    line.split("=", 1)[1]
-                    if line.startswith("--editable=")
-                    else line[2:].removeprefix("=")
-                )
-                if editable_value.startswith(("git+", "hg+", "svn+", "bzr+")):
-                    continue
-            if line.startswith(("'", '"')):
-                try:
-                    quoted_tokens = shlex.split(line, comments=False, posix=True)
-                except ValueError as exc:
-                    raise ProjectRunError(
-                        f"dependency manifest cannot be parsed: {current}"
-                    ) from exc
-                if len(quoted_tokens) == 1:
-                    quoted_option = quoted_tokens[0]
-                    option_name, separator, editable_value = quoted_option.partition(
-                        "="
-                    )
-                    if (
-                        option_name.startswith("--")
-                        and "--editable".startswith(option_name)
-                        and separator
-                        and editable_value.startswith(("git+", "hg+", "svn+", "bzr+"))
-                    ):
-                        continue
+        found.add(current)
+        active.add(current)
+        active_order.append(current)
+        stack.append((current, True))
+        children: list[str] = []
+        for line in lines:
             try:
-                tokens = shlex.split(line, comments=False, posix=True)
-            except ValueError as exc:
-                raise ProjectRunError(
-                    f"dependency manifest cannot be parsed: {current}"
-                ) from exc
-            if not tokens:
-                continue
-            if tokens[0].startswith("$") and _PIP_ENV_VAR_RE.search(tokens[0]):
-                raise ProjectRunError(
-                    f"dependency include cannot be verified: {current}"
-                )
-            first_option = tokens[0].partition("=")[0]
-            if (
-                not tokens[0].startswith("-")
-                or tokens[0].startswith("-e")
-                or first_option.startswith("--")
-                and len(first_option) > 3
-                and "--editable".startswith(first_option)
-            ):
-                continue
-            requirement_references: list[str] = []
-            constraint_references: list[str] = []
-            editable_requirement = False
-            missing_include_value = False
-            index = 0
-            while index < len(tokens):
-                option = tokens[index]
-                if option in {"-r", "--requirement", "-c", "--constraint"}:
-                    index += 1
-                    if index >= len(tokens):
-                        missing_include_value = True
-                        break
-                    target = (
-                        requirement_references
-                        if option in {"-r", "--requirement"}
-                        else constraint_references
-                    )
-                    target.append(tokens[index])
-                elif option.startswith(("--requirement=", "--constraint=")):
-                    target = (
-                        requirement_references
-                        if option.startswith("--requirement=")
-                        else constraint_references
-                    )
-                    target.append(option.split("=", 1)[1])
-                elif option.startswith("--requirem") and "--requirement".startswith(
-                    option.split("=", 1)[0]
-                ):
-                    if "=" not in option:
-                        index += 1
-                        if index >= len(tokens):
-                            missing_include_value = True
-                            break
-                        requirement_references.append(tokens[index])
-                    else:
-                        requirement_references.append(option.split("=", 1)[1])
-                elif option.startswith("--cons") and "--constraint".startswith(
-                    option.split("=", 1)[0]
-                ):
-                    if "=" not in option:
-                        index += 1
-                        if index >= len(tokens):
-                            missing_include_value = True
-                            break
-                        constraint_references.append(tokens[index])
-                    else:
-                        constraint_references.append(option.split("=", 1)[1])
-                elif option.startswith("--require") and not option.startswith(
-                    "--require-"
-                ):
-                    raise ProjectRunError(
-                        f"dependency include cannot be verified: {current}"
-                    )
-                elif option.startswith("--cons"):
-                    raise ProjectRunError(
-                        f"dependency include cannot be verified: {current}"
-                    )
-                elif option.startswith(("-r", "-c")) and len(option) > 2:
-                    target = (
-                        requirement_references
-                        if option.startswith("-r")
-                        else constraint_references
-                    )
-                    target.append(option[2:])
-                else:
-                    option_name, equals, _ = option.partition("=")
-                    if option_name.startswith("--"):
-                        candidates = (
-                            [option_name]
-                            if option_name in _PIP_LONG_OPTIONS
-                            else [
-                                known
-                                for known in _PIP_LONG_OPTIONS
-                                if known.startswith(option_name)
-                            ]
-                        )
-                        if len(candidates) != 1:
-                            raise ProjectRunError(
-                                f"dependency include cannot be verified: {current}"
-                            )
-                        if candidates[0] == "--editable":
-                            editable_requirement = True
-                        if not _PIP_LONG_OPTIONS[candidates[0]] and equals:
-                            raise ProjectRunError(
-                                f"dependency include cannot be verified: {current}"
-                            )
-                        if _PIP_LONG_OPTIONS[candidates[0]] and not equals:
-                            index += 1
-                            if index >= len(tokens):
-                                raise ProjectRunError(
-                                    f"dependency include cannot be verified: {current}"
-                                )
-                    elif option in _PIP_SHORT_VALUE_OPTIONS:
-                        if option == "-e":
-                            editable_requirement = True
-                        index += 1
-                        if index >= len(tokens):
-                            raise ProjectRunError(
-                                f"dependency include cannot be verified: {current}"
-                            )
-                    elif option.startswith(_PIP_SHORT_VALUE_OPTIONS):
-                        if option.startswith("-e"):
-                            editable_requirement = True
-                    elif option.startswith("-"):
-                        raise ProjectRunError(
-                            f"dependency include cannot be verified: {current}"
-                        )
-                index += 1
-            # Reuse the classifier's parser for the actual local include closure.
-            # This also recognizes abbreviated pip options after other options.
-            try:
-                include_pairs = _pip_include_references(tokens)
+                refs = _classify_pip_line(line)
             except ProjectRunError as exc:
                 raise ProjectRunError(
                     f"dependency include cannot be verified: {current}"
                 ) from exc
-            if missing_include_value and not editable_requirement:
+            if not refs:
+                continue
+            _, reference = refs[0]
+            if (
+                "\\" in reference
+                or "\x00" in reference
+                or "://" in reference
+                or reference.startswith(("/", "~"))
+            ):
                 raise ProjectRunError(
                     f"dependency include cannot be verified: {current}"
                 )
-            requirement_values = [
-                value for kind, value in include_pairs if kind == "requirement"
-            ]
-            constraint_values = [
-                value for kind, value in include_pairs if kind == "constraint"
-            ]
-            references = (
-                []
-                if editable_requirement
-                else requirement_values[:1] or constraint_values[:1]
-            )
-            for reference in references:
-                if not reference:
-                    raise ProjectRunError(
-                        f"dependency include cannot be verified: {current}"
-                    )
-            for reference in references:
-                if (
-                    "\\" in reference
-                    or "\x00" in reference
-                    or "://" in reference
-                    or reference.startswith(("/", "~"))
-                    or "$" in reference
-                    or "%" in reference
-                ):
-                    raise ProjectRunError(
-                        f"dependency include cannot be verified: {current}"
-                    )
-                parts = list(PurePosixPath(current).parent.parts)
-                for component in reference.split("/"):
-                    if component in {"", "."}:
-                        continue
-                    if component == "..":
-                        if not parts:
-                            raise ProjectRunError(
-                                f"dependency include escapes snapshot: {current}"
-                            )
-                        parts.pop()
-                    else:
-                        parts.append(component)
-                candidate = "/".join(parts)
-                try:
-                    normalized = _validate_staged_path(candidate).as_posix()
-                except SandboxError as exc:
-                    raise ProjectRunError(
-                        f"dependency include cannot be verified: {current}"
-                    ) from exc
-                if normalized not in files:
-                    raise ProjectRunError(
-                        f"dependency include is missing from snapshot: {normalized}"
-                    )
-                found.add(normalized)
-                if normalized not in queued:
-                    pending.append(normalized)
-                    queued.add(normalized)
+            parts = list(PurePosixPath(current).parent.parts)
+            for component in reference.split("/"):
+                if component in {"", "."}:
+                    continue
+                if component == "..":
+                    if not parts:
+                        raise ProjectRunError(
+                            f"dependency include escapes snapshot: {current}"
+                        )
+                    parts.pop()
+                else:
+                    parts.append(component)
+            try:
+                child = _validate_staged_path("/".join(parts)).as_posix()
+            except SandboxError as exc:
+                raise ProjectRunError(
+                    f"dependency include cannot be verified: {current}"
+                ) from exc
+            children.append(child)
+        for child in reversed(children):
+            if child not in complete:
+                stack.append((child, False))
     return found
 
 
@@ -938,42 +833,6 @@ def _is_pip_input(path: str) -> bool:
         and parts[-2].casefold() in {"requirements", "constraints"}
         and name.endswith((".txt", ".in"))
     )
-
-
-def _normalize_source_roots(source_roots: Sequence[str]) -> tuple[str, ...]:
-    if isinstance(source_roots, (str, bytes)):
-        raise ProjectRunError("source_roots must be a sequence of paths")
-    normalized: list[str] = []
-    seen: set[str] = set()
-    for raw in source_roots:
-        if type(raw) is not str or not raw or "\\" in raw or "\x00" in raw:
-            raise ProjectRunError("source_roots must contain relative POSIX paths")
-        if raw.startswith("/") or raw.endswith("/"):
-            raise ProjectRunError(f"invalid source root path: {raw}")
-        try:
-            _validate_staged_path(raw)
-        except SandboxError as exc:
-            raise ProjectRunError(str(exc)) from exc
-        folded = raw.casefold()
-        if folded == "__specoracle__" or folded.startswith("__specoracle__/"):
-            raise ProjectRunError("source root cannot use __specoracle__ namespace")
-        if raw not in seen:
-            seen.add(raw)
-            normalized.append(raw)
-    return tuple(normalized)
-
-
-def _is_expected_module_origin(
-    name: str,
-    origin: str,
-    paths: dict[str, bytes] | frozenset[str] | set[str],
-    source_roots: Sequence[str] = (),
-) -> bool:
-    if origin not in paths:
-        return False
-    module_path = name.replace(".", "/")
-    bases = (module_path, *(f"{root}/{module_path}" for root in source_roots))
-    return any(origin in {base + ".py", base + "/__init__.py"} for base in bases)
 
 
 def _validate_snapshot_paths(paths: Sequence[str]) -> None:
@@ -1070,12 +929,13 @@ def _pytest_evidence_plugin(
         for name in names
     ):
         raise ProjectRunError("expected_imports must contain unique module names")
-    roots = _normalize_source_roots(source_roots)
+    _normalize_source_roots(source_roots)
     return (
         "import json,pathlib,platform,sys\n"
         f"_names={names!r}\n"
         f"_paths=frozenset({tuple(files)!r})\n"
-        f"_roots={roots!r}\n"
+        "_roots_path=pathlib.Path(__file__).resolve().with_name('source-roots.json')\n"
+        "_roots=json.loads(_roots_path.read_text(encoding='utf-8')) if _roots_path.exists() else []\n"
         f"_marker={_EVIDENCE_MARKER!r}\n"
         "_calls={}; _executed=0; _collection_failed=False\n"
         "def pytest_runtest_logreport(report):\n"
@@ -1185,7 +1045,11 @@ def run_project_tests(
     image: str = DEFAULT_IMAGE,
     python_version: str = "3.12",
     limits: SandboxLimits = SandboxLimits(
-        timeout_seconds=600, cpus=2, memory="2g", pids=256
+        timeout_seconds=600,
+        cpus=2,
+        memory="2g",
+        pids=256,
+        output_bytes=8 * 1024 * 1024,
     ),
     docker_executable: str = "docker",
 ) -> ProjectRun:
@@ -1263,6 +1127,23 @@ def run_project_tests(
             None,
         )
     trusted_files = _tree(repo_path, trusted)
+    diagnostics: list[str] = []
+    if pytest_config_changed(trusted_files, files):
+        diagnostics.append("pytest configuration changed")
+    nonblocking_manifest_changes = tuple(
+        path
+        for path in sorted(trusted_files.keys() | files.keys())
+        if _is_dependency_manifest(path)
+        and (
+            path.partition("/")[0].casefold() in {"docs", "examples"}
+            or (
+                path.partition("/")[0].casefold() in {"requirements", "constraints"}
+                and path.split("/", 2)[1].rsplit(".", 1)[0].casefold()
+                in {"docs", "examples"}
+            )
+        )
+        and trusted_files.get(path) != files.get(path)
+    )
     _validate_snapshot_paths(tuple(files))
     lock_digest: str | None
     if external_lockfile is not None:
@@ -1311,7 +1192,7 @@ def run_project_tests(
             (),
             limits,
             "INCOMPLETE",
-            reason,
+            "; ".join((*diagnostics, reason)),
             sandbox_result,
         )
 
@@ -1338,26 +1219,27 @@ def run_project_tests(
     )
     if selected_format is None:
         return incomplete("selected dependency lock format is ambiguous")
+    selected_pip_lock = (
+        (lockfile,)
+        if external_bytes is None and lockfile is not None and selected_format == "pip"
+        else ()
+    )
     try:
-        selected_pip_lock = (
-            (lockfile,)
-            if external_bytes is None
-            and lockfile is not None
-            and selected_format == "pip"
-            else ()
+        changed_manifests = _dependency_drift(
+            trusted_files, files, selected_lock=selected_pip_lock
         )
-        project_manifests = _dependency_inputs(trusted_files) | _dependency_inputs(
-            files
-        )
-        if selected_pip_lock:
-            trusted_closure = _dependency_inputs(trusted_files, selected_pip_lock)
-            head_closure = _dependency_inputs(files, selected_pip_lock)
-            selected_closure = trusted_closure | head_closure
-        else:
-            selected_closure = set()
-        manifests = sorted(project_manifests | selected_closure)
-    except (ProjectRunError, UnicodeError) as exc:
+    except (DependencyViewError, ProjectRunError, UnicodeError) as exc:
         return incomplete(f"dependency inputs could not be verified: {exc}")
+    nonblocking_paths = tuple(
+        path for path in nonblocking_manifest_changes if path not in changed_manifests
+    )
+    if nonblocking_paths:
+        diagnostics.append(
+            "other dependency manifests changed but are not watched: "
+            + ", ".join(nonblocking_paths[:10])
+        )
+    if changed_manifests:
+        return incomplete(f"dependency manifest changed: {changed_manifests[0]}")
     if selected_format != "pip":
         return incomplete(
             f"selected dependency lock format {selected_format!r} has no verified transitive traversal"
@@ -1368,11 +1250,7 @@ def run_project_tests(
         except (LookupError, UnicodeDecodeError, ProjectRunError) as exc:
             return incomplete(f"reviewer dependency lock could not be parsed: {exc}")
         try:
-            has_local_include = any(
-                _pip_include_references(shlex.split(line, comments=False, posix=True))
-                for line in external_lines
-                if line.startswith(("-", "$"))
-            )
+            has_local_include = any(_classify_pip_line(line) for line in external_lines)
         except (ProjectRunError, ValueError) as exc:
             return incomplete(
                 f"reviewer dependency lock closure cannot be attested: {exc}"
@@ -1383,17 +1261,11 @@ def run_project_tests(
             )
     elif lockfile is None:
         return incomplete("committed dependency lock path is required")
-    for manifest in manifests:
-        in_trusted = manifest in trusted_files
-        in_head = manifest in files
-        if in_trusted != in_head:
-            return incomplete(f"dependency manifest presence changed: {manifest}")
-        if in_trusted and trusted_files[manifest] != files[manifest]:
-            return incomplete(f"dependency manifest changed: {manifest}")
     if (
         external_bytes is None
         and lockfile is not None
-        and _dependency_inputs(trusted_files, (lockfile,)) != {lockfile}
+        and selected_pip_lock
+        and _dependency_inputs(trusted_files, selected_pip_lock) != {lockfile}
     ):
         return incomplete(
             "image attestation covers the root lock only; transitive dependency closure is not attested"
@@ -1418,6 +1290,13 @@ def run_project_tests(
         return incomplete(
             "expected staged imports are required for verified project runs", digest
         )
+    try:
+        if expected_imports:
+            normalized_roots = resolve_source_roots(
+                expected_imports, tuple(files), normalized_roots
+            )
+    except SourceLayoutError as exc:
+        return incomplete(f"project source layout could not be verified: {exc}", digest)
     result: SandboxResult | None = None
     try:
         with tempfile.TemporaryDirectory(prefix="specoracle-project-") as temporary:
@@ -1434,7 +1313,15 @@ def run_project_tests(
             plugin_bytes = _pytest_evidence_plugin(
                 expected_imports, files, source_roots=normalized_roots
             ).encode("utf-8")
-            staged_files = {**files, plugin_path: plugin_bytes}
+            source_roots_path = "__specoracle__/source-roots.json"
+            source_roots_bytes = json.dumps(
+                list(normalized_roots), separators=(",", ":")
+            ).encode("utf-8")
+            staged_files = {
+                **files,
+                plugin_path: plugin_bytes,
+                source_roots_path: source_roots_bytes,
+            }
             if sum(map(len, staged_files.values())) > MAX_STAGED_TOTAL_BYTES:
                 return incomplete(
                     "snapshot and evidence plugin exceed staging byte limit", digest
@@ -1449,20 +1336,31 @@ def run_project_tests(
                 )
             plugin_source.write_bytes(plugin_bytes)
             sources[plugin_path] = plugin_source
+            roots_source = root.joinpath(*source_roots_path.split("/"))
+            roots_source.write_bytes(source_roots_bytes)
+            sources[source_roots_path] = roots_source
             run_command = (
-                *command[:3],
+                command[0],
+                "-P",
+                *command[1:3],
                 "-p",
                 "__specoracle__.project_run_evidence",
+                # Prevent root-level tests from putting the checkout ahead of src.
+                *(("--import-mode=append",) if normalized_roots else ()),
                 *command[3:],
+            )
+            effective_limits = project_limits(
+                limits, [len(content) for content in staged_files.values()]
             )
             result = run_sandbox(
                 run_command,
                 files=sources,
                 source_root=root,
                 image=digest,
-                limits=limits,
+                limits=effective_limits,
                 docker_executable=docker_executable,
                 executable_files=executable_paths,
+                source_roots=normalized_roots,
             )
     except (OSError, SandboxError, ProjectRunError) as exc:
         if isinstance(exc, SandboxError):
@@ -1480,6 +1378,9 @@ def run_project_tests(
         return incomplete("sandbox cleanup failed", digest, result)
     if result.exit_code is None:
         return incomplete("sandbox returned no test exit status", digest, result)
+    named_import_failure = import_failure_reason(result.stderr + "\n" + result.stdout)
+    if named_import_failure is not None:
+        return incomplete(named_import_failure, digest, result)
     if result.exit_code not in {0, 1}:
         return incomplete(
             "test collection or sandbox execution did not complete", digest, result
@@ -1500,9 +1401,12 @@ def run_project_tests(
             result,
         )
     status = "INCOMPLETE"
-    reason = (
-        "pytest runtime marker is process-reported by project-controlled code; "
-        "independent provenance is unavailable"
+    reason = "; ".join(
+        (
+            *diagnostics,
+            "pytest runtime marker is process-reported by project-controlled code; "
+            "independent provenance is unavailable",
+        )
     )
     return ProjectRun(
         commit,
@@ -1515,7 +1419,7 @@ def run_project_tests(
         tuple(command),
         selected_lockfile,
         import_origins,
-        limits,
+        effective_limits,
         status,
         reason,
         result,

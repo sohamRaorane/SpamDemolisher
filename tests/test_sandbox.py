@@ -714,6 +714,59 @@ def test_staged_modes_are_restored_inside_the_execution_container(
     assert "os.chown(path, 0, 0)" in captured["launcher"]
 
 
+def test_readonly_project_launcher_receives_source_roots_as_manifest_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_root = tmp_path / "sources"
+    package = source_root / "src" / "pkg"
+    package.mkdir(parents=True)
+    module = package / "__init__.py"
+    module.write_text("value = 1\n", encoding="utf-8")
+    captured: dict[str, object] = {}
+    original_builder = sandbox_module.build_docker_command
+
+    def build(**kwargs):
+        captured["command"] = kwargs["command"]
+        captured["stage_root"] = kwargs["stage_dir"]
+        return original_builder(**kwargs)
+
+    def execute(_argv, *_args):
+        stage_root = captured["stage_root"]
+        captured["manifest"] = json.loads(
+            (stage_root / "__specoracle__" / "mode-manifest.json").read_text()
+        )
+        captured["launcher"] = captured["command"][4]
+        return SandboxResult(0, False, "", "", 0.1, "test")
+
+    monkeypatch.setattr(sandbox_module, "build_docker_command", build)
+    monkeypatch.setattr(
+        sandbox_module, "_resolve_docker_executable", lambda _: "docker"
+    )
+    monkeypatch.setattr(sandbox_module, "_execute", execute)
+
+    result = sandbox_module._run_sandbox_with_readonly_snapshot(
+        ("python", "-m", "pytest", "-q"),
+        files={"src/pkg/__init__.py": module, "extra/lib/mod.py": module},
+        executable_files=set(),
+        source_root=source_root,
+        image=DEFAULT_IMAGE,
+        limits=SandboxLimits(timeout_seconds=5, memory="512m"),
+        docker_executable="docker",
+        source_roots=("src", "extra/lib"),
+    )
+
+    assert result.exit_code == 0
+    assert captured["manifest"] == {
+        "files": {"src/pkg/__init__.py": False, "extra/lib/mod.py": False},
+        "source_roots": ["src", "extra/lib"],
+    }
+    launcher = captured["launcher"]
+    assert "extra/lib" not in launcher
+    assert "src" not in launcher
+    assert "import_paths = [str(target / root) for root in source_roots]" in launcher
+    assert "os.pathsep.join(import_paths + [str(target)])" in launcher
+
+
 def test_docker_mode_probe_preserves_or_fails_closed(
     tmp_path: Path,
 ) -> None:
@@ -754,6 +807,33 @@ def test_docker_mode_probe_preserves_or_fails_closed(
         limits=SandboxLimits(timeout_seconds=20),
     )
     assert result.exit_code == 0, result.stderr
+
+    for roots in ((), ("z", "a/lib")):
+        result = sandbox_module._run_sandbox_with_readonly_snapshot(
+            (
+                "python",
+                "-c",
+                "import os, pathlib, sys; root = pathlib.Path.cwd(); "
+                "paths = os.environ['PYTHONPATH'].split(os.pathsep); "
+                "assert paths == [str(root / p) for p in sys.argv[1:]] + [str(root)], paths",
+                *roots,
+            ),
+            files={
+                "files": regular,
+                "source_roots": executable,
+                "z/mod.py": regular,
+                "a/lib/mod.py": regular,
+            }
+            if roots
+            else {"files": regular, "source_roots": executable},
+            executable_files={"source_roots"},
+            source_root=source_root,
+            image=DEFAULT_IMAGE,
+            limits=SandboxLimits(timeout_seconds=20),
+            docker_executable="docker",
+            source_roots=roots,
+        )
+        assert result.exit_code == 0, result.stderr
 
 
 def test_shared_sandbox_rejects_root_mode_before_starting_docker(

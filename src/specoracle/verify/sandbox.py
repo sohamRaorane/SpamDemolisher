@@ -328,7 +328,16 @@ def _mode_restoring_launcher(*, readonly_snapshot: bool = False) -> str:
 from pathlib import Path, PurePosixPath
 
 source = Path('/work')
-manifest = json.loads((source / '__specoracle__' / 'mode-manifest.json').read_text(encoding='utf-8'))
+manifest_data = json.loads((source / '__specoracle__' / 'mode-manifest.json').read_text(encoding='utf-8'))
+# A legacy manifest can also contain files named 'files' and 'source_roots'.
+if isinstance(manifest_data.get('files'), dict):
+    manifest = manifest_data['files']
+    source_roots = manifest_data['source_roots']
+    if not isinstance(source_roots, list) or any(not isinstance(root, str) for root in source_roots):
+        raise ValueError('invalid staged source roots')
+else:
+    manifest = manifest_data
+    source_roots = []
 target = Path(tempfile.mkdtemp(prefix='specoracle-project-', dir='/snapshot'))
 try:
     for relative, executable in manifest.items():
@@ -360,7 +369,8 @@ try:
     for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'FTP_PROXY', 'NO_PROXY', 'ALL_PROXY',
                  'http_proxy', 'https_proxy', 'ftp_proxy', 'no_proxy', 'all_proxy'):
         environment.pop(name, None)
-    environment['PYTHONPATH'] = str(target)
+    import_paths = [str(target / root) for root in source_roots]
+    environment['PYTHONPATH'] = os.pathsep.join(import_paths + [str(target)])
     if READONLY_SNAPSHOT:
         environment['TMPDIR'] = '/tmp/specoracle-scratch'
     os.execvpe(sys.argv[1], sys.argv[1:], environment)
@@ -968,6 +978,7 @@ def _run_sandbox_with_readonly_snapshot(
     image: str,
     limits: SandboxLimits,
     docker_executable: str,
+    source_roots: Sequence[str] = (),
 ) -> SandboxResult:
     """Run project code after this module installs its trusted root launcher."""
     if not files:
@@ -981,6 +992,7 @@ def _run_sandbox_with_readonly_snapshot(
         limits=limits,
         docker_executable=docker_executable,
         readonly_snapshot=True,
+        source_roots=source_roots,
     )
 
 
@@ -995,6 +1007,7 @@ def _run_sandbox_impl(
     docker_executable: str = "docker",
     readonly_snapshot: bool = False,
     strict_stdout: bool = False,
+    source_roots: Sequence[str] = (),
 ) -> SandboxResult:
     """Stage *files* and run *command* inside a restricted container.
 
@@ -1027,10 +1040,19 @@ def _run_sandbox_impl(
             manifest_name = "__specoracle__/mode-manifest.json"
             if any(path.casefold() == manifest_name.casefold() for path in files):
                 raise SandboxError("staged files collide with the mode manifest")
-            manifest_bytes = json.dumps(
-                {path: path in executable_set for path in files},
-                separators=(",", ":"),
-            ).encode("utf-8")
+            manifest = {path: path in executable_set for path in files}
+            if readonly_snapshot and source_roots:
+                for root in source_roots:
+                    _validate_staged_path(root)
+                manifest_value: object = {
+                    "files": manifest,
+                    "source_roots": list(source_roots),
+                }
+            else:
+                manifest_value = manifest
+            manifest_bytes = json.dumps(manifest_value, separators=(",", ":")).encode(
+                "utf-8"
+            )
             if len(manifest_bytes) > MAX_MANIFEST_BYTES:
                 raise SandboxError(
                     f"mode manifest exceeds size limit ({MAX_MANIFEST_BYTES} bytes)"

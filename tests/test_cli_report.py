@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from decimal import Decimal
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -25,11 +26,45 @@ from src.specoracle.verify.compare import CompareResult
 from src.specoracle.verify.sandbox import SandboxLimits
 
 
-def _windows_report_locks_or_skip(parent: Path) -> list[int]:
+def probe_windows_report_handles(module: ModuleType, parent: Path) -> None:
     try:
-        return cli._lock_windows_directory_chain(parent)
-    except OSError as exc:
-        pytest.skip(f"Windows denied an exclusive directory handle: {exc}")
+        handles = module._lock_windows_directory_chain(parent)
+    except module._WindowsDirectoryOpenError as exc:
+        if exc.ntstatus != 0xC0000022:
+            raise
+        pytest.skip(f"Windows report handle probe denied access: {exc}")
+    module._close_windows_directory_chain(handles)
+
+
+def test_windows_probe_skips_only_access_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_parent: Path) -> None:
+        raise error
+
+    monkeypatch.setattr(cli, "_lock_windows_directory_chain", fail)
+    error = cli._WindowsDirectoryOpenError(-1073741790, "parent", False)
+    with pytest.raises(pytest.skip.Exception, match="NTSTATUS 0xC0000022"):
+        probe_windows_report_handles(cli, tmp_path)
+
+    for error in (
+        cli._WindowsDirectoryOpenError(0xC0000043, "parent", False),
+        PermissionError("unrelated denial"),
+        OSError("unrelated failure mentioning NTSTATUS 0xC0000022"),
+    ):
+        with pytest.raises(OSError) as caught:
+            probe_windows_report_handles(cli, tmp_path)
+        assert caught.value is error
+
+
+def test_windows_probe_closes_handles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[list[int]] = []
+    monkeypatch.setattr(cli, "_lock_windows_directory_chain", lambda _: [1, 2])
+    monkeypatch.setattr(cli, "_close_windows_directory_chain", closed.append)
+    probe_windows_report_handles(cli, tmp_path)
+    assert closed == [[1, 2]]
 
 
 def test_compare_report_keeps_bounded_observations_limits_and_literal_errors() -> None:
@@ -297,8 +332,9 @@ def test_windows_report_directory_handle_blocks_parent_swap(tmp_path: Path) -> N
         pytest.skip("Windows directory-handle locking is platform-specific")
     parent = tmp_path / "report-parent"
     parent.mkdir()
+    probe_windows_report_handles(cli, parent)
     moved = tmp_path / "moved-report-parent"
-    handles = _windows_report_locks_or_skip(parent)
+    handles = cli._lock_windows_directory_chain(parent)
     try:
         with pytest.raises(OSError):
             parent.rename(moved)
@@ -314,8 +350,9 @@ def test_windows_report_handle_identity_blocks_parent_swap(tmp_path: Path) -> No
         pytest.skip("Windows directory-handle identity is platform-specific")
     parent = tmp_path / "report-parent"
     parent.mkdir()
+    probe_windows_report_handles(cli, parent)
     moved = tmp_path / "original-parent"
-    locks = _windows_report_locks_or_skip(parent)
+    locks = cli._lock_windows_directory_chain(parent)
     try:
         original_identity = cli._windows_directory_identity(locks[-1])
         with pytest.raises(OSError):
@@ -334,10 +371,11 @@ def test_windows_report_writer_blocks_in_place_parent_swap(
         pytest.skip("Windows junction semantics")
     parent = tmp_path / "report-parent"
     parent.mkdir()
+    probe_windows_report_handles(cli, parent)
     external = tmp_path / "external"
     external.mkdir()
     moved = tmp_path / "original-parent"
-    locks = _windows_report_locks_or_skip(parent)
+    locks = cli._lock_windows_directory_chain(parent)
     real_create = cli._create_windows_file_relative
     swapped = False
 
@@ -367,6 +405,7 @@ def test_windows_report_chain_blocks_parent_move_during_acquisition(
     root.mkdir()
     parent = root / "parent"
     parent.mkdir()
+    probe_windows_report_handles(cli, parent)
     moved = root / "original-parent"
     real_open = cli._open_windows_directory_relative
     swapped = False
@@ -383,7 +422,7 @@ def test_windows_report_chain_blocks_parent_move_during_acquisition(
         return opened
 
     monkeypatch.setattr(cli, "_open_windows_directory_relative", swap_after_child_open)
-    locks = _windows_report_locks_or_skip(parent)
+    locks = cli._lock_windows_directory_chain(parent)
     cli._close_windows_directory_chain(locks)
 
     assert swapped

@@ -1,5 +1,34 @@
 # Current handoff
 
+## WP3–WP5 integration and later work in progress
+
+On the combined branch based on `34bbbcf3`, the pip parser, dependency views,
+source roots and sandbox limits are integrated. The same candidate includes
+the WP6 reducer, WP8 line classification and WP9 publication changes.
+WP6 still needs structured evidence, cross-run composition and orchestration.
+WP7 and the WP8 HTTPX replay are open. This is not release validation.
+
+- WSL Linux, Python 3.12, `python -m pytest -q -rs --tb=line` exited 0 with
+  1,225 passed and 35 Windows or Docker skips. The first run exited 1 because
+  a compiler recursion threshold differed across builds. The regression now
+  injects the compiler error and checks the chained cause.
+- `ruff check src tests` and `ruff format --check src tests` initially exited 1
+  for a missing test import and four files needing formatting. Both exited 0
+  after correction. `python -m mypy src`, `python -m mypy --platform win32 src`,
+  `python -m compileall -q src` and `git diff --cached --check` exited 0.
+- Windows with Docker, `python -m pytest -q --tb=line -rs tests/test_cli_compare.py tests/test_cli_report.py tests/test_cli_local.py tests/test_compare.py tests/test_sandbox.py`
+  exited 0 with 260 passed and four POSIX skips. The updated recursion case also
+  passed separately. The source-root command regression failed before the fix
+  and passed afterwards. A separate read-only Docker probe passed both root
+  and nested tests and reported src/pkg/__init__.py despite a competing pkg.py.
+  Pytest warned that the read-only snapshot prevented cache creation.
+- Review found that a descriptor close error could mask a Windows write failure.
+  The two-case regression exited 1 before correction and 0 afterwards.
+  Windows `python -m pytest -q -rs tests/test_cli_compare.py tests/test_cli_report.py`
+  exited 0 with 55 passed and one POSIX skip after correction. Independent
+  rechecks cleared both the import ordering and close error findings.
+  Git object hashes matched for all 18 staged Python files and the Linux run.
+
 ## Durable product direction
 
 The user's product vision and roadmap for future threads is [product-vision-and-roadmap.md](specs/product-vision-and-roadmap.md). It defines the intended end product and its stages 0–7. Keep that numbering separate from older implementation-phase numbering, and do not present planned universal PR support, paid product, or Java/Spring Boot support as implemented. New threads should read this product direction before planning work.

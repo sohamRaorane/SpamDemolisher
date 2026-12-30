@@ -41,6 +41,16 @@ the [React and Vite viewer instructions](ui/README.md) and open `report.md`.
 
 The rest of this README describes the original project specification and roadmap.
 
+## WP10 validation and support boundaries
+
+WP10 is not complete until the frozen 15-run validation round passes. Follow
+the [WP10 runbook](docs/wp10-runbook.md) one step at a time. It records the
+preflight, trust checks, freeze rules, result retention, thresholds, PR support
+limits, product stages after release, and resume guidance. Current supported
+scope remains trusted same-repository Python PRs with committed revisions,
+pytest, a reviewed offline lock and matching Docker image. Results apply only
+to observed tests and harness cases. A passing result can miss untested bugs.
+
 ---
 
 ## 1. The problem

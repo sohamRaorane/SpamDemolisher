@@ -2554,12 +2554,21 @@ def _pr_input(path: Path, repo: Path, limit: int) -> str:
 
 
 def _run_pr(args: argparse.Namespace) -> int:
+    from .verify.expectations import (
+        parse_expectations,
+        evaluate,
+        MAX_EXPECTATIONS_BYTES,
+    )
+
+    rules = None
     cwd = Path.cwd()
     try:
         repo = _resolve_git_root(cwd / args.repo)
         paths = [cwd / args.lock]
         if args.harness is not None:
             paths.append(cwd / args.harness)
+        if args.expectations is not None:
+            paths.append(cwd / args.expectations)
         for path in [*paths, cwd / args.report]:
             if any(_is_path_redirect(part) for part in (path, *path.parents)):
                 raise ValueError(
@@ -2601,6 +2610,17 @@ def _run_pr(args: argparse.Namespace) -> int:
                 lock_digest = _pr_input(lock, repo, MAX_LOCKFILE_BYTES)
                 harness = protected[1][1] if args.harness is not None else None
                 harness_digest = _pr_input(harness, repo, 65536) if harness else None
+                if args.expectations is not None:
+                    if not harness_digest:
+                        raise ValueError("--expectations requires --harness")
+                    rule_path = protected[-1][1]
+                    digest = _pr_input(rule_path, repo, MAX_EXPECTATIONS_BYTES)
+                    with rule_path.open("rb") as stream:
+                        raw = stream.read(MAX_EXPECTATIONS_BYTES + 1)
+                    if "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+                        raise ValueError("Expectations changed during review")
+                    rules = parse_expectations(raw, harness_digest)
+                    notes.append("Expectations digest: " + digest)
                 if not re.fullmatch(
                     r"(?:[^\s@-][^\s@]*@)?sha256:[0-9a-f]{64}", args.image
                 ):
@@ -2641,6 +2661,8 @@ def _run_pr(args: argparse.Namespace) -> int:
                     replay.extend(["--source-root", root])
                 if harness:
                     replay.extend(["--harness", str(harness), "--seed", str(args.seed)])
+                if rules:
+                    replay.extend(["--expectations", str(protected[-1][1])])
                 run = run_differential(
                     repo,
                     effective,
@@ -2660,7 +2682,7 @@ def _run_pr(args: argparse.Namespace) -> int:
                     "WARN": "Test coverage or expectations changed. Review the warnings.",
                     "INCOMPLETE": "Some required evidence was unavailable.",
                 }[status]
-                if harness and status != "INCOMPLETE":
+                if harness and (status != "INCOMPLETE" or run.allow_independent_trace):
                     comparison = compare_revisions(
                         repo,
                         effective,
@@ -2673,7 +2695,28 @@ def _run_pr(args: argparse.Namespace) -> int:
                         source_roots=roots,
                         expected_harness_digest=harness_digest,
                     )
-                    if comparison.status == "DIFFERENT" and status == "PASS":
+                    if rules:
+                        rule_status, messages = evaluate(rules, comparison)
+                        notes.extend(messages)
+                        if (
+                            rule_status == "FAIL"
+                            and status != "FAIL"
+                            or (
+                                status not in ("FAIL", "INCOMPLETE")
+                                and rule_status != "PASS"
+                            )
+                        ):
+                            status = rule_status
+                            reason = {
+                                "FAIL": "The head repeatedly violated a reviewer rule that the base met.",
+                                "WARN": "A reviewer rule was already violated on base.",
+                                "INCOMPLETE": "Reviewer expectations could not be verified.",
+                            }[status]
+                    if (
+                        comparison.status == "DIFFERENT"
+                        and status == "PASS"
+                        and not rules
+                    ):
                         status, reason = (
                             "WARN",
                             "The reviewer harness observed different behavior.",
@@ -2758,6 +2801,7 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--expected-import", action="append", required=True)
     pr.add_argument("--source-root", action="append", default=[])
     pr.add_argument("--harness")
+    pr.add_argument("--expectations", help="Reviewer JSON rules bound to --harness")
     pr.add_argument("--seed", type=int, default=0)
     adapter_check = subparsers.add_parser(
         "check-adapter", help="run a validated WSGI or SQLite adapter plan"

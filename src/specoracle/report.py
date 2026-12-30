@@ -197,6 +197,8 @@ def render_pr_markdown(
     if status not in _PR_GUIDANCE:
         raise ValueError("unknown PR verdict")
     summary, next_step = _PR_GUIDANCE[status]
+    if status == "FAIL" and reason.startswith("The head repeatedly violated"):
+        next_step = "Compare the expected value with the base and head values in Diagnostics. Replay with the same harness and expectations."
     lines = [
         "# SpecOracle PR check",
         "",
@@ -320,6 +322,20 @@ def render_pr_markdown(
             lines.append(f"- Different case: {_pr_value(case_id)}")
         if comparison.incomplete_reason:
             unchecked.append(comparison.incomplete_reason)
+        if comparison.status == "INCOMPLETE":
+            unchecked.append("Harness line evidence unavailable.")
+        else:
+            lines.append(
+                f"- Executable changed head lines missed by the harness: {len(comparison.unexecuted_changed_head_lines)} (not pytest coverage)."
+            )
+            lines.extend(
+                f"- Non-executable: {_pr_value(path)}:{number}"
+                for path, number in comparison.non_executable_changed_head_lines
+            )
+            unchecked.extend(
+                f"Outside harness tracing: {path} ({why})"
+                for path, why in comparison.omitted_changes
+            )
         unchecked.extend(
             f"Unexecuted changed line: {path}:{line}"
             for path, line in comparison.unexecuted_changed_head_lines

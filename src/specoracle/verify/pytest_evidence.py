@@ -102,7 +102,20 @@ def pytest_runtest_makereport(item, call):
             summary = re.sub(r"/tmp/pytest-of-[^/\s]+/pytest-\d+", "<tmp>", summary)
             line = crash.lineno if crash else item.location[1] + 1
             identity = [kind, location + ":" + str(line), " ".join(summary.split())]
-    _phases.append([report.nodeid, report.when, report.outcome, hasattr(report,"wasxfail"), identity])
+    report._spec_identity = identity
+
+@pytest.hookimpl(trylast=True)
+def pytest_runtest_logreport(report):
+    import hashlib
+    try:
+        from _pytest.subtests import SubtestReport
+    except ImportError:
+        SubtestReport = ()
+    when = report.when
+    if isinstance(report, SubtestReport):
+        context = re.sub(_address_pattern, "<address>", report._sub_test_description())
+        when = "subtest:" + hashlib.sha256(context.encode()).hexdigest()[:32]
+    _phases.append([report.nodeid, when, report.outcome, hasattr(report,"wasxfail"), getattr(report, "_spec_identity", None)])
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session, exitstatus):
@@ -122,9 +135,9 @@ def pytest_sessionfinish(session, exitstatus):
 """
 
 
-def _check(ok: bool) -> None:
+def _check(ok: bool, code: str = "INVALID_RECORD") -> None:
     if not ok:
-        raise ValueError("invalid pytest evidence")
+        raise ValueError(code)
 
 
 def _pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -162,7 +175,7 @@ def _rows(rows: Any, width: int) -> list[list[Any]]:
 def _record(stdout: str, nonce: str) -> dict[str, Any]:
     marker = "SPECORACLE_PYTEST:" + nonce + ":"
     matches = [s[len(marker) :] for s in stdout.splitlines() if s.startswith(marker)]
-    _check(len(matches) == 1)
+    _check(len(matches) == 1, "MARKER_COUNT")
     try:
         compressed = base64.b64decode(matches[0], validate=True)
         _check(base64.b64encode(compressed).decode() == matches[0])
@@ -197,6 +210,15 @@ def _record(stdout: str, nonce: str) -> dict[str, Any]:
     return cast(dict[str, Any], record)
 
 
+class PhaseSequenceError(ValueError):
+    """Expose validated provenance so callers can check independent trace eligibility."""
+
+    def __init__(self, message: str, version: str, origins: dict[str, str]):
+        super().__init__(message)
+        self.version = version
+        self.origins = origins
+
+
 def decode(stdout: str, nonce: str, exit_code: int) -> Evidence:
     """Validate a complete record before classifying any test failures."""
     r = _record(stdout, nonce)
@@ -208,7 +230,8 @@ def decode(stdout: str, nonce: str, exit_code: int) -> Evidence:
         type(exit_code) is int
         and type(r["exit"]) is int
         and r["exit"] == exit_code
-        and exit_code in (0, 1, 2)
+        and exit_code in (0, 1, 2),
+        "EXIT_STATUS",
     )
     _check(r["interrupted"] is False)
     ids, deselected = r["ids"], r["deselected"]
@@ -220,10 +243,12 @@ def decode(stdout: str, nonce: str, exit_code: int) -> Evidence:
     )
     all_ids = ids + deselected + collection_skips
     _check(all(_text(i) for i in all_ids) and len(set(all_ids)) == len(all_ids))
-    _check(type(r["collected"]) is int and r["collected"] == len(ids))
+    _check(
+        type(r["collected"]) is int and r["collected"] == len(ids), "COLLECTION_COUNT"
+    )
     origins: dict[str, str] = {}
     for name, path in _rows(r["origins"], 2):
-        _check(_text(name) and name not in origins and _path(path))
+        _check(_text(name) and name not in origins and _path(path), "IMPORT_ORIGIN")
         origins[name] = path
     errors = _rows(r["errors"], 3)
     for filename, kind, syntax in errors:
@@ -238,12 +263,20 @@ def decode(stdout: str, nonce: str, exit_code: int) -> Evidence:
     _check(bool(errors) == (exit_code == 2))
     phases: dict[str, list[list[Any]]] = {name: [] for name in ids}
     for node, when, outcome, xfail, identity in _rows(r["phases"], 5):
-        _check(_text(node) and node in phases and when in ("setup", "call", "teardown"))
+        child = isinstance(when, str) and bool(
+            re.fullmatch(r"subtest:[0-9a-f]{32}", when)
+        )
+        _check(
+            _text(node)
+            and node in phases
+            and (child or when in ("setup", "call", "teardown")),
+            "PHASE_ID",
+        )
         _check(outcome in ("passed", "failed", "skipped") and type(xfail) is bool)
         _check(
             not xfail
             or outcome == "skipped"
-            or (when == "call" and outcome == "passed")
+            or ((child or when == "call") and outcome == "passed")
         )
         if identity is not None:
             _check(
@@ -263,9 +296,22 @@ def decode(stdout: str, nonce: str, exit_code: int) -> Evidence:
             _check(not rows)
             continue
         _check(bool(rows))
+        children = [row for row in rows if row[0].startswith("subtest:")]
+        if children:
+            _check(
+                rows[0][:2] == ["setup", "passed"]
+                and rows[1 : 1 + len(children)] == children,
+                "SUBTEST_ORDER",
+            )
+            rows = [rows[0], *rows[1 + len(children) :]]
         called = rows[0][1] == "passed"
         expected = ["setup", "call", "teardown"] if called else ["setup", "teardown"]
-        _check([row[0] for row in rows] == expected)
+        if [row[0] for row in rows] != expected:
+            label = re.sub(r"[^a-zA-Z0-9_.:/-]", "_", node.split("[", 1)[0][:120])
+            sequence = ",".join(row[0] for row in rows[:10])
+            raise PhaseSequenceError(
+                f"PHASE_SEQUENCE {label}: {sequence}", r["python"], origins
+            )
         executed += int(called)
         failed = [row for row in rows if row[1] == "failed"]
         status: Outcome
@@ -288,9 +334,40 @@ def decode(stdout: str, nonce: str, exit_code: int) -> Evidence:
             )
         else:
             status = "xpass" if rows[1][2] else "passed"
+        occurrences: dict[str, int] = {}
+        for key, outcome, xfail, identity in children:
+            occurrences[key] = occurrences.get(key, 0) + 1
+            child_id = f"{node}::{key}:{occurrences[key]}"
+            tests.append(
+                (
+                    child_id,
+                    ("xpass" if outcome == "passed" else "xfail") if xfail else outcome,
+                )
+            )
+            if outcome == "failed":
+                if identity:
+                    failures.append(
+                        (
+                            child_id,
+                            json.dumps(["call", *identity], separators=(",", ":")),
+                        )
+                    )
+                if status != "error":
+                    status = "failed"
+        if (
+            children
+            and all(c[1] == "skipped" for c in children)
+            and status in ("passed", "skipped")
+        ):
+            status = "skipped"
+            executed -= 1
         tests.append((node, status))
     tests.extend((node, "skipped") for node in collection_skips)
-    _check((exit_code == 1) == any(s in ("failed", "error") for _, s in tests))
+    _check(len(dict(tests)) == len(tests), "DUPLICATE_ID")
+    _check(
+        (exit_code == 1) == any(s in ("failed", "error") for _, s in tests),
+        "EXIT_DISAGREEMENT",
+    )
     return Evidence(
         r["python"],
         tuple(origins.items()),

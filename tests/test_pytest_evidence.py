@@ -182,3 +182,64 @@ def test_failure_identity_preserves_hex_values():
 
     assert normalize("status 0x1234") != normalize("status 0x5678")
     assert normalize("<A at 0x1234>") == normalize("<A at 0x5678>")
+
+
+def test_phase_diagnostic_is_specific_and_bounded():
+    r = record()
+    r["phases"].insert(1, r["phases"][1])
+    with pytest.raises(ValueError, match="PHASE_SEQUENCE.*setup,call,call,teardown"):
+        evidence.decode(line(r), "abc", 0)
+
+
+@pytest.mark.parametrize("child", ["passed", "failed", "skipped"])
+def test_subtest_outcomes(child):
+    r = record()
+    r["phases"].insert(1, ["a", "subtest:" + "a" * 32, child, False, None])
+    r["exit"] = int(child == "failed")
+    result = evidence.decode(line(r), "abc", r["exit"])
+    assert result.executed == int(child != "skipped")
+    assert any("subtest" in name and outcome == child for name, outcome in result.tests)
+    if child != "passed":
+        assert ("a", "passed") not in result.tests
+
+
+def test_orphan_subtest_rejected():
+    r = record()
+    r["phases"].append(["a", "subtest:" + "a" * 32, "passed", False, None])
+    with pytest.raises(ValueError):
+        evidence.decode(line(r), "abc", 0)
+
+
+def test_repeated_child_context_preserves_xpass():
+    r = record()
+    child = "subtest:" + "a" * 32
+    r["phases"][1:1] = [
+        ["a", child, "passed", True, None],
+        ["a", child, "skipped", True, None],
+    ]
+    result = evidence.decode(line(r), "abc", 0)
+    assert result.tests[:2] == (
+        ("a::" + child + ":1", "xpass"),
+        ("a::" + child + ":2", "xfail"),
+    )
+    assert result.executed == 1
+
+
+def test_failed_child_keeps_identity_when_parent_also_fails():
+    r = record()
+    r["exit"] = 1
+    r["phases"][1][2] = "failed"
+    marker = "subtest:" + "a" * 32
+    identity = ["AssertionError", "tests/test_a.py:12", "assert False"]
+    r["phases"][1:1] = [
+        ["a", marker, "passed", False, None],
+        ["a", marker, "skipped", False, None],
+        ["a", marker, "failed", False, identity],
+    ]
+    result = evidence.decode(line(r), "abc", 1)
+    assert result.executed == 1
+    assert [x[1] for x in result.tests] == ["passed", "skipped", "failed", "failed"]
+    assert json.loads(dict(result.failure_ids)["a::" + marker + ":3"]) == [
+        "call",
+        *identity,
+    ]

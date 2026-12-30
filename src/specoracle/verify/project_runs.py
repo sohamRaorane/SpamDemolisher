@@ -290,6 +290,7 @@ class ProjectRun:
     result: SandboxResult | None
     observation: RunObservation | None = None
     diagnostics: tuple[str, ...] = ()
+    phase_rejected: bool = False
 
 
 def _git(repo: Path, *args: str) -> bytes:
@@ -1464,7 +1465,21 @@ def run_project_tests(
                 if not expected or origins.get(name) != expected:
                     raise ProjectRunError(f"missing or invalid staged import: {name}")
         except ValueError as exc:
-            return incomplete(f"invalid pytest evidence: {exc}", digest, result)
+            return replace(
+                incomplete(
+                    f"invalid pytest evidence ({_attempt.side} attempt {_attempt.index}): {exc}",
+                    digest,
+                    result,
+                ),
+                phase_rejected=isinstance(exc, pytest_evidence.PhaseSequenceError)
+                and _python_version_matches(python_version, exc.version)
+                and bool(expected_imports)
+                and exc.origins
+                == {
+                    name: _module_path(name, files, normalized_roots)
+                    for name in expected_imports
+                },
+            )
         environment = sha256(
             repr(
                 (
@@ -1558,6 +1573,7 @@ class DifferentialReport:
     lock_digest: str | None
     limits: SandboxLimits
     command: tuple[str, ...]
+    allow_independent_trace: bool = False
 
 
 def run_differential(
@@ -1631,6 +1647,7 @@ def run_differential(
             limits,
             command,
         )
+    trace_checks: list[bool] = []
     pinned_image = digest
 
     def observe(side: str, index: int = 0) -> RunObservation:
@@ -1657,6 +1674,10 @@ def run_differential(
                 limits=limits,
                 docker_executable=docker_executable,
                 _attempt=_Attempt(side, index, test_path),
+            )
+            trace_checks.append(
+                run.phase_rejected
+                or bool(run.observation and not run.observation.incomplete_reason)
             )
             diagnostics.extend(run.diagnostics)
             obs = run.observation or replace(
@@ -1701,4 +1722,10 @@ def run_differential(
         lock_digest,
         effective,
         command,
+        len(trace_checks) == len(observations)
+        and all(trace_checks)
+        and any(
+            o.incomplete_reason and "PHASE_SEQUENCE " in o.incomplete_reason
+            for o in observations
+        ),
     )

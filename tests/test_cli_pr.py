@@ -197,3 +197,51 @@ def test_image_label_formats(value, monkeypatch):
         ),
     )
     assert project_runs._image_lock_digest(IMAGE, "docker") == DIGEST
+
+
+@pytest.mark.parametrize("safe", [True, False])
+def test_harness_after_evidence_rejection(case, monkeypatch, safe):
+    runner = fake_runner(monkeypatch, "INCOMPLETE")
+    runner.return_value = replace(runner.return_value, allow_independent_trace=safe)
+    compare = Mock(
+        return_value=CompareResult(
+            "NO DIFFERENCE OBSERVED", "b", "h", IMAGE, DIGEST, 0, (), (), (), ()
+        )
+    )
+    monkeypatch.setattr(cli, "compare_revisions", compare)
+    assert cli.main(case + ["--harness", "h.py"]) == 2
+    assert compare.called == safe
+
+
+@pytest.mark.parametrize("initial", ["INCOMPLETE", "PASS", "WARN"])
+def test_reviewed_rule_regression(case, tmp_path, monkeypatch, initial):
+    import json
+    from specoracle.verify.compare import CompareRun
+
+    runner = fake_runner(monkeypatch, initial)
+    runner.return_value = replace(runner.return_value, allow_independent_trace=True)
+    digest = "sha256:" + sha256((tmp_path / "h.py").read_bytes()).hexdigest()
+    rule = dict(case_id="slice", input=[1], result=1)
+    spec = dict(schema_version=1, harness_digest=digest, cases=[rule])
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps(spec))
+    b = dict(rule, exception_type=None, visible_state={})
+    run = CompareRun("PASS", 1, digest, (), (("pkg", "pkg.py"),))
+    comparison = CompareResult(
+        "DIFFERENT",
+        "b",
+        "h",
+        IMAGE,
+        digest,
+        0,
+        (run, run),
+        (run, run),
+        (),
+        (),
+        case_observations=(("slice", b, dict(b, result=2)),),
+    )
+    monkeypatch.setattr(cli, "compare_revisions", Mock(return_value=comparison))
+    assert cli.main(case + ["--harness", "h.py", "--expectations", str(path)]) == 1
+    report = (tmp_path / "out/report.md").read_text(encoding="utf8")
+    assert "slice (regression)" in report and "--expectations" in report
+    assert sha256(path.read_bytes()).hexdigest() in report

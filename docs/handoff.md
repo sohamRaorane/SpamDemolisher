@@ -1,5 +1,25 @@
 # Current handoff
 
+## Wider validation after WP10
+
+The [real PR round](../validation/real-10/summary.md) failed. Keep the current tool out of v1 release. No changes to src were made during scoring. The earlier five-case smoke result remains separate. The exact inputs, test selection, review sources and thresholds are in the [manifest](../validation/real-10/frozen.json). The diagnostic and environment are described in the [method](../validation/real-10/method.md).
+
+| Operation | Result |
+|---|---|
+| Docker version before startup, docker desktop start --detach, version after startup | 1, 0, 0 |
+| Direct WSL clone of Windows linked worktree, Git bundle transfer and clone | 1, then 0 for bundle and clone |
+| Python 3.12 venv, pip install -e . -r requirements.txt, specoracle pr --help | 0 each |
+| Full-history checks and git merge-base --is-ancestor | Both clones full, all 10 pairs exit 0 |
+| pip download --only-binary=:all:, docker build and image Python version | 0 for both images |
+| sha256sum -c validation/real-10/frozen.sha256 | 0 |
+| specoracle pr (argv and timestamps in each start.json) | 9 WARN exits 3 and 21 INCOMPLETE exits 2 |
+| Synthetic subtest reproduction | pytest exited 0 in both images, decoder rejected both records |
+| python validation/real-10/verify.py | 0, archived results consistent |
+
+Independent review checked all 30 reports, input hashes, timing, result categories and normalized agreement. No blocking discrepancies were found.
+
+Next work should distinguish subtest events from invalid duplicate parent calls and establish how reviewer-owned requirements can confirm regressions. Keep generic behavior differences advisory. Use fresh historical inputs after any change. Do not use this sample for a revised readiness score.
+
 ## WP10 controlled validation
 
 The [summary](../validation/summary.md) records the approved thresholds and all 15 reports. Tool SHA `0218637965a8f4cfbb3198c3dda032c442a61c1a`. FREEZE_COMMIT `898f77722a3a5f209cc969ebcb9d2b43b2e5f1aa`. The original main candidate lost passing IDs in Markdown. The approved fix adds sorted per-attempt outcomes. A focused regression failed first (exit 1), then all four report tests passed (exit 0).

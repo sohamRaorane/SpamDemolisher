@@ -39,6 +39,19 @@ Evidence is process-reported by the project's pytest run; valid only for trusted
 Passing tests cannot rule out untested bugs. For a local visual summary, follow
 the [React and Vite viewer instructions](ui/README.md) and open `report.md`.
 
+## Version 1 readiness
+
+The [ten-PR validation](validation/real-10/summary.md) **failed the release gate**.
+Three cases returned WARN and seven were INCOMPLETE. Neither historical
+regression received FAIL. All 30 reports are available. The results repeated
+consistently, including the incomplete checks. A failed evidence check leaves
+the PR unresolved.
+
+To verify the archive offline, run
+`python validation/real-10/verify.py` with Python 3.12.
+Exit 0 means the archived evidence agrees with the recorded results.
+The release decision is in the summary.
+
 ## WP10 validation and support boundaries
 
 The [WP10 smoke test](validation/summary.md) met its thresholds in 15 runs.

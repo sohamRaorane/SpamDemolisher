@@ -1,0 +1,40 @@
+{
+  "argv": [
+    "specoracle",
+    "pr",
+    "--repo",
+    "/home/soham/ss10",
+    "--base",
+    "e39e4e7fa57d693da8d1f2422a7c9a9c7a6d5cc7",
+    "--head",
+    "dd8accad83e30e022f8bc20c7b52449225273eed",
+    "--image",
+    "sha256:c3cb80ae4aee9a7ac1cf873c15af130109e8f914743d1769a8afc717eef0092a",
+    "--lock",
+    "/home/soham/real10/validation/real-10/inputs/ss/requirements.lock",
+    "--trusted-author",
+    "--expected-import",
+    "soupsieve",
+    "--python",
+    "3.12",
+    "--test-path",
+    "tests",
+    "--harness",
+    "/home/soham/real10/validation/real-10/inputs/ss/harness.py",
+    "--seed",
+    "0",
+    "--report",
+    "/home/soham/real10/validation/real-10/results/ss310/run-2/report.md"
+  ],
+  "containers": [
+    "specoracle-sandbox-f80719d51505f80a",
+    "specoracle-sandbox-0564947ec8901762",
+    "specoracle-sandbox-723928047809a9be"
+  ],
+  "duration": 24.177802523999958,
+  "exit_code": 3,
+  "freeze": "05ff1e2a5589efbfc18b76d3c043eeb526e298b9",
+  "start": "2026-12-30T13:17:34.594528+00:00",
+  "timeout": 7500,
+  "verdict": "WARN"
+}

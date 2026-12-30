@@ -159,3 +159,37 @@ def test_pr_report_orders_evidence_and_preserves_argv():
         "--seed",
         "0",
     ]
+
+
+def test_outcomes_distinguish_equal_counts_and_preserve_attempts():
+    def report(node):
+        observations = tuple(
+            RunObservation(
+                side=side,
+                attempt=attempt,
+                tests=((node, "passed"), ("a", "skipped")),
+                executed=1,
+            )
+            for side, attempt in (("B", 0), ("H", 0), ("X", 0), ("H", 1))
+        )
+        return render(
+            DifferentialReport(
+                DifferentialResult("FAIL", (), (), None, (), (), (), ()),
+                observations,
+                (),
+                None,
+                None,
+                SandboxLimits(),
+                ("pytest",),
+            )
+        )
+
+    text = report("test_one")
+    assert text != report("test_two")
+    rows = text.split("## Test outcomes\n\n")[1].split("\n\n")[0].splitlines()
+    assert rows == [
+        f"- `{side}` attempt {attempt}: `{node}` = `{outcome}`"
+        for side, attempt in (("B", 0), ("H", 0), ("X", 0), ("H", 1))
+        for node, outcome in (("a", "skipped"), ("test_one", "passed"))
+    ]
+    assert "\n## injected" not in report("test_`\n## injected")

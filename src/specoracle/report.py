@@ -332,6 +332,14 @@ def render_pr_markdown(
         unchecked.extend(result.unchecked)
         unchecked.extend(result.incomplete_reasons)
     section("Not checked", unchecked)
+    if run and any(obs.tests for obs in run.observations):
+        lines.extend(["", "## Test outcomes", ""])
+        for obs in run.observations:
+            for node, outcome in sorted(obs.tests):
+                lines.append(
+                    f"- {_pr_value(obs.side)} attempt {obs.attempt}: "
+                    f"{_pr_value(node)} = {_pr_value(outcome)}"
+                )
     lines.extend(
         [
             "",

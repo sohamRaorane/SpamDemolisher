@@ -12,7 +12,7 @@ Compare two Python revisions, rerun the original tests on the proposed code, and
 ![React](https://img.shields.io/badge/React-report%20viewer-087EA4?style=flat-square&logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-local%20UI-646CFF?style=flat-square&logo=vite&logoColor=white)
 
-[Example report](validation/recovery/results/ss304/run-1/report.md) · [Architecture](#architecture) · [Run locally](#run-locally) · [Report viewer](#report-viewer) · [Validation](#validation)
+[Example report](validation/recovery/results/ss304/run-1/report.md) · [Architecture](#architecture) · [Run locally](#run-locally) · [Report viewer](#report-viewer) · [Validation](#validation) · [V2 roadmap](#v2-roadmap)
 
 </div>
 
@@ -150,6 +150,22 @@ Omit both `--harness` and `--expectations` for a pytest-only check. A harness al
 
 A report write failure also returns exit 2. The computed verdict remains on stdout. Changed lines missed by a reviewer harness describe that harness only. They do not measure pytest coverage.
 
+### Why a completed check can still have a warning
+
+In a local review of [SEVEN #24](https://github.com/Error-hunter-07/SEVEN/pull/24), the PR suite passed. Running the original tests on the proposed code exposed one changed expectation.
+
+| Tests | Code | Passed | Failed |
+|---|---|---:|---:|
+| Original | Original | 107 | 0 |
+| Updated | Proposed | 169 | 0 |
+| Original | Proposed | 106 | 1 |
+
+The original test expected `allowed_tool_names` to be `None`. The new code supplied six tools. The updated test checked that `store_semantic_memory` was available. The reviewer should confirm which tools are allowed and separately verify that saving a memory still requires permission.
+
+The result was **COMPLETE / WARN**. All three runs finished, with 382 passes and one failure across 383 executions. Some tests ran more than once. The result describes a change in tool selection and leaves the confirmation question open.
+
+This example used one reviewed Python 3.13 environment for both revisions, placeholder settings and temporary `logs` and `data` directories. The check did not exercise a separate installation, custom reviewer examples, mutation testing, AI-generated tests or the live desktop application. It is separate from the frozen validation results below.
+
 ## Report viewer
 
 Use Node.js 20.19+ or 22.12+ and npm.
@@ -231,8 +247,124 @@ git diff --check
 
 **Evidence is process-reported by the project's pytest run; valid only for trusted authors.**
 
-SpecOracle v1 targets same-repository Python PRs with pytest suites that run offline in a reviewed environment. Forks, symlinks and submodules are unsupported. Dependency changes require a new reviewed environment. Tests that depend on external services, generated files or native builds may leave the check incomplete.
+SpecOracle v1 targets same-repository Python PRs with pytest suites that run offline in a reviewed environment. Forks, symlinks and submodules are unsupported. Dependency changes stop the run unless the reviewer approves the shared environment for that exact head. Tests that depend on external services, generated files or native builds may leave the check incomplete.
 
 A bug can pass unnoticed when neither the tests nor the reviewer examples exercise it. The `pr` command does not generate examples from a ticket. Review the untested behavior before merging.
 
 [Original design and readiness plan](https://github.com/sohamRaorane/SpamDemolisher/blob/v1/README.md#real-pr-readiness-plan)
+
+## V2 roadmap
+
+**Planned work.** The commands and results above describe V1. V2 aims to take a trusted pull request from a URL to a review that explains what broke, which requirements were verified and what the tests missed. The proposed entry point is `specoracle pr --url <pull-request-url>`.
+
+| Proposed release | What a reviewer should be able to do |
+|---|---|
+| V2.0 | Prepare a supported environment, measure changed-code coverage and find defects the submitted tests miss. |
+| V2.1 | Turn approved ticket rules into executable examples and trace each result to the original wording. |
+| V2.2 | Run supported integration checks, review a PR by URL and optionally publish findings to GitHub. |
+
+Each release needs a fresh validation round. The acceptance criteria below are targets. Existing V1 evidence does not establish that these targets have been met.
+
+### How the checks fit together
+
+```mermaid
+flowchart TD
+    PR[PR URL or local commits] --> Trust[Verify author, revisions and supported inputs]
+    Trust --> Env[Prepare reviewed environment]
+    Env --> Sandbox[Isolated test runner]
+    Sandbox --> Regression[Original, proposed and cross-check suites]
+    Regression --> Coverage[Changed lines and branches]
+    Coverage --> Mutation[Mutations tested by submitted suite]
+    Ticket[Issue or reviewer specification] --> Rules[Reviewer-approved rules]
+    Rules --> Cases[Validate and compile proposed examples]
+    Coverage --> Cases
+    Mutation --> Cases
+    Cases --> Extra[Run extra tests in isolation]
+    Sandbox --> Services[Optional API, database and desktop checks]
+    Regression --> Evidence[Evidence and verdict rules]
+    Coverage --> Evidence
+    Mutation --> Evidence
+    Extra --> Evidence
+    Services --> Evidence
+    Evidence --> Report[Markdown, JSON and viewer]
+    Report --> Publish[Optional GitHub review]
+```
+
+### V2.0 - Test quality
+
+**WP0 - Preserve V1 results and unify evidence.** Record each check's execution state, verdict, counts, findings, limitations and replay instructions. Distinguish a measured zero from a skipped, unsupported, inapplicable or unfinished check. Keep existing exit codes and separate execution status from review verdict.
+
+- **Acceptance:** Existing V1 checks still pass. Missing results cannot become a pass. The viewer and Markdown agree, including on partial failures and a completed run with a warning.
+
+**WP1 - Prepare dependencies automatically.** Read committed Python manifests, lock files and test configuration. Identify the Python version, package manager, plugins, import roots and required services. Resolve supported packages in isolation, verify the lock and image, then run a health check. Cache by verified inputs. Never run project installation scripts directly on the host.
+
+- Reuse a reviewed environment when compatible. For changed dependencies, record explicit approval or prepare separate environments and disclose the differences. Explain missing wheels, credentials and unsupported builds.
+- **Acceptance:** Reproduce flat and `src/` projects and the SEVEN setup without hand-editing Dockerfiles. Reject a stale approval or mismatched image. Keep host credentials outside the runner.
+
+**WP2 - Measure changed-code coverage.** Account for added, modified, renamed and deleted files. Match executable changed lines and branches to test observations. Show deleted behavior and unsupported files separately. Report pytest coverage independently of reviewer examples.
+
+- **Acceptance:** Exclude comments and blanks. List missed lines. Divide executed changed lines by all eligible changed lines, showing the denominator. If no lines qualify, report that explicitly. Verify that tracing leaves the original test verdict unchanged.
+
+**WP3 - Integrate mutation testing into `specoracle pr`.** Run the submitted suite first. For a valid baseline, change one supported expression at a time in a fresh sandbox. Start with comparisons, boolean conditions, arithmetic and simple return values. Limit execution time and mutation count.
+
+- A **killed** mutation made a test fail. A **survivor** went undetected. For example, replacing `age >= 18` with `age > 18` can reveal a missing test for age 18.
+- Compute `killed / (killed + survived)` only when the denominator is positive. Show timeouts, errors and unrun mutations separately. Use only submitted tests for the official score. Measure additional generated tests separately.
+- **Acceptance:** Include a source location, edit and replay command for each survivor. Warn when no mutations were generated. Mark missing baseline evidence or unfinished work incomplete. Preserve any confirmed regression.
+
+### V2.1 - Requirements and generated tests
+
+**WP4 - Extract requirements from a ticket.** Read an issue, PR description or reviewer document as data. Give each proposed rule an ID, source quotation, condition, expected result and target interface. Flag conflicts, vague statements and rules that cannot be mapped. Require approval before a proposal can determine correctness.
+
+- **Acceptance:** Every rule traces to its source. Unresolved rules stay visible. Instructions embedded in PR content cannot change the review policy.
+
+**WP5 - Generate additional tests.** Use approved interfaces, rules, uncovered branches and surviving mutations to propose normal, boundary, invalid-input, exception and state-transition cases. Validate structured inputs before compiling them into tests. Run them in isolation. Store approved cases, model settings and replay inputs within configured privacy and cost limits.
+
+- **Acceptance:** Reject unsafe or unsupported proposals. Replay accepted cases without calling a model. Keep submitted results intact during model outages. Report how many additional mutations generated cases detect.
+
+**WP6 - Verify business behavior.** Link approved rules to actual test outcomes. For example, if delivery is free at 500 after discounts, test 499.99, 500 and 500.01. Also test a 540 order with a 10% discount and a 40 delivery fee. The expected total is 526. A result of 486 would omit the fee.
+
+- **Acceptance:** Show expected and actual values and the exact reproduction for each confirmed mismatch. Distinguish existing violations from new regressions. Report missing cases as unchecked. A model suggestion alone cannot decide the verdict.
+
+### V2.2 - Integration checks and delivery
+
+**WP7 - Exercise APIs and databases.** Start with FastAPI, Flask or Django adapters and temporary SQLite databases. Extend to disposable PostgreSQL and Redis services on a private network with external access blocked. Test validation, duplicate requests, rollback and persisted state.
+
+- **Acceptance:** Each adapter passes a known good case and detects a seeded defect. Reset state between runs, distinguish startup failures from application failures and verify cleanup.
+
+**WP8 - Test selected desktop and external integrations.** Start with controlled API responses, recorded model fixtures, disposable files and predictable clocks. Add approved voice fixtures and framework-specific desktop runners where feasible. Isolate Windows-only checks on a suitable runner.
+
+- **Acceptance:** Label simulated and live evidence separately. For a memory workflow, check allowed tools, confirmation, rejection without a write and persistence after restart. Explicitly list untested hardware and services.
+
+**WP9 - Automate GitHub reviews.** Resolve the PR URL to immutable commits, verify trust, retrieve linked requirements and run eligible checks. Recheck the head before publishing. Use separate, explicitly authorized publishing credentials outside the test environment.
+
+- **Acceptance:** Repeated events produce one current review. A new commit invalidates stale results. Unsupported forks do not execute. Comments include only observed findings and links to evidence.
+
+**WP10 - Deliver one consistent report.** Start with the decision and recommended action. Then show changed behavior, regression runs, coverage, mutation score, requirement checks, generated tests, integrations and gaps. Keep replay commands and raw evidence expandable.
+
+- **Acceptance:** Markdown, standalone HTML, React, JSON and GitHub summaries agree. Every finding explains what happened, where, why it matters, what was expected, how to reproduce it and what to investigate.
+
+**WP11 - Validate on frozen PRs.** Before testing, commit the selected revisions, trust basis, expected outcomes, tool version, image IDs, locks, examples and scoring rules. Keep every attempt, including crashes. Label seeded defects separately from historical bugs. Require an independent evidence review.
+
+| Proposed sample | PRs |
+|---|---:|
+| Known good changes | 8 |
+| Known historical defects | 6 |
+| Weakened tests | 4 |
+| Dependency changes | 4 |
+| API and database changes | 4 |
+| Complex multi-file changes | 4 |
+| **Total across at least five repositories** | **30** |
+
+Run each PR three times for **90 recorded runs**. Proposed release gates are at least 80% completion among supported PRs, no false failures on known good changes, detection of every defect with a predeclared executable check, and three matching normalized outcomes per PR. Publish misses, incomplete checks and exclusions with denominators. Require zero credential leaks and no unexplained leftover containers.
+
+### Delivery sequence
+
+| Wave | Work that can overlap | Condition for moving forward |
+|---|---|---|
+| 1 | WP0, V1 regression audit and fixture preparation | Agree on evidence fields and preserve V1 behavior. |
+| 2 | WP1, WP2, WP4 and read-only GitHub intake | Verify independent inputs and interfaces. |
+| 3 | WP3, WP5, WP7 and report components | Use verified environments and coverage. Feed survivor data into WP5 when available. |
+| 4 | WP6, WP8, WP9 publishing and WP10 integration | Exercise the end-to-end workflow without external writes by default. |
+| 5 | Independent review and WP11 | Freeze after fixes, retain all runs and publish measured results. |
+
+Use separate worktrees for parallel implementation. The initial planning estimate is six to eight weeks with parallel contributors. Environment compatibility, desktop support and validation are the largest uncertainties.

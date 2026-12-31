@@ -136,3 +136,36 @@ def test_collection_skip_and_changed_hex_message_in_docker(tmp_path, reviewed_im
     assert "tests/test_optional.py" in report.result.unchecked
     assert not report.result.preexisting
     assert any("0x1234" in w and "0x5678" in w for w in report.result.warnings)
+
+
+def test_approved_drift_and_empty_runtime_dirs_in_docker(tmp_path, reviewed_image):
+    tests = (
+        TESTS
+        + """
+def test_runtime():
+    import os
+    from pathlib import Path
+    assert os.getuid() == 65534
+    assert not os.access("pkg.py", os.W_OK)
+    assert not os.access(".", os.W_OK)
+    for name in ("logs", "data"):
+        directory = Path(name)
+        assert not list(directory.iterdir())
+        (directory / "probe").write_text("ok")
+"""
+    )
+    base = commit(tmp_path, GOOD, tests)
+    (tmp_path / "requirements.txt").write_text("pytest==8.4.1\n")
+    head = commit(tmp_path, GOOD, tests)
+    report = run_differential(
+        tmp_path,
+        base,
+        head,
+        image=IMAGE,
+        external_lockfile=LOCK,
+        expected_imports=("pkg",),
+        approved_head=head,
+        writable_dirs=("logs", "data"),
+    )
+    assert report.result.status == "PASS", report
+    assert len(report.observations) == 3

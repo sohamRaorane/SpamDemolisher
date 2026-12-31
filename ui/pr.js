@@ -13,11 +13,14 @@ export function parsePr(markdown) {
   const verdicts = lines.filter(line => line.startsWith("**Verdict:** "));
   const status = verdicts[0]?.slice(13);
   if (verdicts.length !== 1 || !statuses.has(status)) return null;
+  const labels = lines.filter(line => line.startsWith("**Status:** "));
+  const value = labels[0]?.slice("**Status:** ".length);
+  const completion = labels.length === 1 && ["COMPLETE", "INCOMPLETE", "NOT CHECKED"].includes(value) ? value : undefined;
   const groups = new Map();
   const rows = [];
   let section, replay, reason, next;
   for (const line of lines) {
-    if (!line || line === "None recorded.") continue;
+    if (/^<\/?details>/.test(line) || !line || line === "None recorded.") continue;
     if (line.startsWith("## ")) {
       section = line.slice(3);
       groups.set(section, []);
@@ -34,7 +37,7 @@ export function parsePr(markdown) {
       if (match && section === "B/H/X totals") {
         const counts = Object.fromEntries(match[3].split(", ").map(pair => pair.split("=")));
         rows.push({ ...counts, side: match[1], attempt: match[2] });
-      } else if (line.startsWith("  - ") && ["Regressions", "New test failures"].includes(section) && groups.get(section).length) {
+      } else if (line.startsWith("  - ") && ["Regressions", "New test failures", "Base expectation changed (X only)"].includes(section) && groups.get(section).length) {
         const items = groups.get(section);
         items[items.length - 1] += "\n" + text(line.trim());
       } else if (section !== "B/H/X totals" || line.startsWith("  - ")) {
@@ -42,5 +45,5 @@ export function parsePr(markdown) {
       }
     }
   }
-  return {status, reason, next, rows, replay, groups};
+  return {status, completion, reason, next, rows, replay, groups};
 }

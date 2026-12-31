@@ -2598,7 +2598,18 @@ def _run_pr(args: argparse.Namespace) -> int:
     comparison = None
     try:
         if args.trusted_author and not args.fork:
-            plan = preflight(repo, args.base, args.head, args.approved_base)
+            if (
+                args.approve_dependencies is not None
+                and args.approve_dependencies != args.head
+            ):
+                raise ValueError("Dependency approval must match the full head SHA")
+            plan = preflight(
+                repo,
+                args.base,
+                args.head,
+                args.approved_base,
+                approved_head=args.approve_dependencies,
+            )
             effective, changed = plan.effective_base, plan.changed
             notes.extend(plan.notes)
             if plan.status:
@@ -2655,6 +2666,18 @@ def _run_pr(args: argparse.Namespace) -> int:
                 ]
                 if effective != args.base:
                     replay.extend(["--approved-base", effective])
+                if args.approve_dependencies:
+                    replay.extend(["--approve-dependencies", args.approve_dependencies])
+                    notes.append(
+                        "The reviewer approved one shared environment for both revisions. Separate installs were not tested."
+                    )
+                for directory in args.writable_dir:
+                    replay.extend(["--writable-dir", directory])
+                if args.writable_dir:
+                    notes.append(
+                        "Pytest received temporary directories: "
+                        + ", ".join(args.writable_dir)
+                    )
                 for name in imports:
                     replay.extend(["--expected-import", name])
                 for root in roots:
@@ -2673,6 +2696,8 @@ def _run_pr(args: argparse.Namespace) -> int:
                     expected_imports=imports,
                     source_roots=roots,
                     test_path=args.test_path,
+                    approved_head=args.approve_dependencies,
+                    writable_dirs=tuple(args.writable_dir),
                     python_version=args.python,
                 )
                 status = run.result.status
@@ -2797,6 +2822,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Explicitly approve a divergent history's merge base SHA",
     )
     pr.add_argument("--python", default="3.12")
+    pr.add_argument(
+        "--approve-dependencies",
+        metavar="HEAD_SHA",
+        help="Use the reviewed lock and image for both revisions after reviewing dependency changes at this exact head.",
+    )
+    pr.add_argument(
+        "--writable-dir",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Give pytest an empty temporary top-level directory for runtime files. Repeat for each directory.",
+    )
     pr.add_argument("--test-path", default="tests")
     pr.add_argument("--expected-import", action="append", required=True)
     pr.add_argument("--source-root", action="append", default=[])

@@ -130,3 +130,13 @@ def test_unsupported_link(repo):
     result = preflight(repo, base, git(repo, "rev-parse", "HEAD"), None)
     assert result.status == "NOT CHECKED"
     assert "link" in result.reason
+
+
+def test_dependency_approval_bound_to_head(repo):
+    base = git(repo, "rev-parse", "HEAD")
+    head = commit(repo, "requirements.txt", "pytest==8.4.1\n")
+    for invalid in (base, head[:8], "HEAD"):
+        assert preflight(repo, base, head, approved_head=invalid).status == "INCOMPLETE"
+    result = preflight(repo, base, head, approved_head=head)
+    assert result.status is None
+    assert any(head in note for note in result.notes)

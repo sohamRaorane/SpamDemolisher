@@ -25,7 +25,12 @@ def _documentation(path: str) -> bool:
 
 
 def preflight(
-    repo: Path, base: str, head: str, approved_base: str | None = None
+    repo: Path,
+    base: str,
+    head: str,
+    approved_base: str | None = None,
+    *,
+    approved_head: str | None = None,
 ) -> Preflight:
     """Check revision identity, trust, support and drift before filtering docs."""
     effective = None
@@ -86,10 +91,12 @@ def preflight(
         if pytest_config_changed(before.files, after.files):
             notes.append("test configuration changed")
         drift = _dependency_drift(before.files, after.files)
-        if drift:
+        if drift and approved_head != head:
             raise ValueError(
                 "dependencies changed, approve a new environment: " + ", ".join(drift)
             )
+        if drift:
+            notes.append(f"Dependency changes approved for {head}: " + ", ".join(drift))
         if not changed:
             return Preflight(
                 effective,

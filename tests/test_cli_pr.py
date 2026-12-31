@@ -245,3 +245,20 @@ def test_reviewed_rule_regression(case, tmp_path, monkeypatch, initial):
     report = (tmp_path / "out/report.md").read_text(encoding="utf8")
     assert "slice (regression)" in report and "--expectations" in report
     assert sha256(path.read_bytes()).hexdigest() in report
+
+
+def test_reviewed_environment_replay(case, tmp_path, monkeypatch):
+    runner = fake_runner(monkeypatch, "PASS")
+    head = case[case.index("--head") + 1]
+    args = case + ["--approve-dependencies", head, "--writable-dir", "logs"]
+    assert cli.main(args) == 0
+    assert runner.call_args.kwargs["approved_head"] == head
+    assert runner.call_args.kwargs["writable_dirs"] == ("logs",)
+    report = (tmp_path / "out/report.md").read_text(encoding="utf8")
+    assert "--approve-dependencies" in report and "--writable-dir" in report
+
+
+def test_reviewed_environment_rejects_stale_approval(case, monkeypatch):
+    runner = fake_runner(monkeypatch, "PASS")
+    assert cli.main(case + ["--approve-dependencies", "0" * 40]) == 2
+    runner.assert_not_called()

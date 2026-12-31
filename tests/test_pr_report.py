@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from specoracle.report import render_pr_markdown
 from specoracle.verify.compare import BehaviorDifference, CompareResult
@@ -17,15 +18,17 @@ def render(
     run=None,
     comparison=None,
     *,
+    status=None,
+    changed=("z.md", "a.md"),
     replay=("specoracle", "pr", "--repo", "a `<>&\n", "--seed", "0"),
 ):
     return render_pr_markdown(
-        status="FAIL" if run else "NOT CHECKED",
+        status=status or ("FAIL" if run else "NOT CHECKED"),
         reason="reason\n## fake\x1b\u202e<script>",
         base="requested",
         head="head",
         effective_base="effective",
-        changed=("z.md", "a.md"),
+        changed=changed,
         run=run,
         comparison=comparison,
         replay=replay,
@@ -193,3 +196,35 @@ def test_outcomes_distinguish_equal_counts_and_preserve_attempts():
         for node, outcome in (("a", "skipped"), ("test_one", "passed"))
     ]
     assert "\n## injected" not in report("test_`\n## injected")
+
+
+def test_complete_warning_uses_original_assertion_and_requires_all_runs():
+    node = "tests/test_age.py::test_age"
+    identity = json.dumps(
+        ["call", "AssertionError", "test_age.py:9", "assert 17 == 18"]
+    )
+    base = RunObservation(side="B", tests=((node, "passed"),), executed=1)
+    head = replace(base, side="H")
+    cross = replace(
+        base, side="X", tests=((node, "failed"),), failure_ids=((node, identity),)
+    )
+    result = DifferentialResult(
+        "WARN", (), (), None, (), (), (f"base expectation changed: {node}",), ()
+    )
+    run = DifferentialReport(
+        result, (base, head, cross), (), None, None, SandboxLimits(), ("pytest",)
+    )
+    report = render(run, status="WARN", changed=("tests/test_age.py", "age.py"))
+    assert "**Status:** COMPLETE" in report and "**Verdict:** WARN" in report
+    assert "## Base expectation changed (X only)" in report
+    assert "assert 17 == 18" in report and "test_age.py:9" in report
+    assert "## Changed test files\n\n- `tests/test_age.py`" in report
+    assert report.count("<details>") == report.count("</details>") > 0
+    for observations in [
+        (base, head),
+        (base, head, replace(cross, collection_error="broken")),
+        (base, head, replace(cross, executed=0)),
+        (base, head, replace(cross, incomplete_reason="timeout")),
+    ]:
+        partial = render(replace(run, observations=observations), status="WARN")
+        assert "**Status:** INCOMPLETE" in partial and "**Verdict:** WARN" in partial

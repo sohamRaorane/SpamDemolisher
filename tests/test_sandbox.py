@@ -1565,3 +1565,23 @@ def test_integration_boundary_fixture_runs_in_sandbox() -> None:
         assert result.timed_out is False
         assert result.exit_code == 0, result.stderr
         assert "passed 2 tests" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("src",),
+        ("Module.py",),
+        ("../logs",),
+        ("a/b",),
+        ("__SpecOracle__",),
+        (".git",),
+        ("logs", "LOGS"),
+        ("CON",),
+    ],
+)
+def test_invalid_writable_dirs(names):
+    with pytest.raises(SandboxError):
+        sandbox_module._validate_writable_dirs(
+            names, {"src/pkg.py": Path(), "module.py": Path()}
+        )

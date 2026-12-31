@@ -24,3 +24,15 @@ test("never infer a verdict from arbitrary text or duplicate verdict lines", () 
   assert.equal(parsePr(report + "\n**Verdict:** PASS"), null);
   assert.equal(parsePr("text\n" + report), null);
 });
+
+test("completion and original assertion stay distinct from the verdict", () => {
+  const source = report.replace("**Verdict:** FAIL", "**Status:** COMPLETE\n**Verdict:** WARN")
+    .replace("## Regressions", "<details><summary>Runs</summary>\n## Base expectation changed (X only)")
+    .replace("Replay argv:", "  - `assert 17 == 18`\n</details>\nReplay argv:");
+  const data = parsePr(source);
+  assert.equal(data.completion, "COMPLETE");
+  assert.equal(data.status, "WARN");
+  assert.deepEqual(data.groups.get("Base expectation changed (X only)"), ["tests/a.py::test_<age>\nassert 17 == 18"]);
+  assert.equal(parsePr(report).completion, undefined);
+  assert.equal(parsePr(source + "\n**Status:** INCOMPLETE").completion, undefined);
+});

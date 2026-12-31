@@ -130,6 +130,12 @@ The expected outcome is **FAIL (exit 1)** for `later-sibling`. Open `$WORK/repor
 3. Prepare a reviewed lock and matching image for the target project. Include pytest, its plugins and the dependencies needed offline. The [example Dockerfile](validation/recovery/inputs/ss304/Dockerfile) expects a complete wheel lock and labels the image with the SHA-256 of the lock bytes.
 4. Replace the paths, revisions, image ID and import name in the example. Repeat `--expected-import` for additional imports. Use `--source-root src` for an explicit source layout. Keep reviewer files and the report outside the target repository.
 
+If dependencies changed, the default check stops. Review the changes and prepare a lock and image that work for **both** commits. Add `--approve-dependencies "$HEAD_SHA"` using the exact full PR head ID. A new head needs fresh approval. This compares behavior in one environment and leaves independent installation unverified.
+
+If pytest needs a place to write, add `--writable-dir logs --writable-dir data` as needed. Each name must be an unused top-level directory. Its contents disappear after each run. Tracked files stay read-only.
+
+**Status** tells you whether the checks finished. **Verdict** tells you what they found. For example, `COMPLETE` with `WARN` can mean that the PR suite passed but an original assertion failed on the new code. Open the original failure before deciding whether the new behavior is intentional.
+
 Omit both `--harness` and `--expectations` for a pytest-only check. A harness alone can flag a stable difference as `WARN`. To define correct behavior, bind the expectations file to the exact harness SHA-256 and supply each case ID, input and expected result or exception type.
 
 ## Reading a verdict

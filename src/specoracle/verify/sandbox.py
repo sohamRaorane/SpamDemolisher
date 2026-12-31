@@ -338,6 +338,7 @@ if isinstance(manifest_data.get('files'), dict):
 else:
     manifest = manifest_data
     source_roots = []
+writable_dirs = manifest_data.get('writable_dirs', []) if isinstance(manifest_data.get('files'), dict) else []
 target = Path(tempfile.mkdtemp(prefix='specoracle-project-', dir='/snapshot'))
 try:
     for relative, executable in manifest.items():
@@ -357,6 +358,13 @@ try:
         for path in sorted(target.rglob('*'), key=lambda item: len(item.parts), reverse=True):
             os.chmod(path, 0o555 if path.is_dir() else (0o555 if path.stat().st_mode & 0o111 else 0o444))
             os.chown(path, 0, 0)
+        for name in writable_dirs:
+            if not name or '/' in name or name in {'.', '..', '__specoracle__'}:
+                raise ValueError('invalid writable directory')
+            directory = target / name
+            directory.mkdir()
+            # Allow the isolated test user to write without granting CAP_CHOWN.
+            directory.chmod(0o777)
         os.chmod(target, 0o555)
         os.chown(target, 0, 0)
         os.setgroups([])
@@ -976,6 +984,22 @@ def run_sandbox(
     )
 
 
+def _validate_writable_dirs(names: tuple[str, ...], files: Mapping[str, Path]) -> None:
+    occupied = {path.split("/", 1)[0].casefold() for path in files}
+    occupied.add("__specoracle__")
+    if not isinstance(names, tuple):
+        raise SandboxError("expected a tuple of writable directories")
+    for name in names:
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,254}", name)
+            or name.casefold() in occupied
+        ):
+            raise SandboxError(f"invalid or conflicting writable directory: {name!r}")
+        _validate_staged_path(name)
+        occupied.add(name.casefold())
+
+
 def _run_sandbox_with_readonly_snapshot(
     command: Sequence[str],
     *,
@@ -986,6 +1010,7 @@ def _run_sandbox_with_readonly_snapshot(
     limits: SandboxLimits,
     docker_executable: str,
     source_roots: Sequence[str] = (),
+    writable_dirs: tuple[str, ...] = (),
 ) -> SandboxResult:
     """Run project code after this module installs its trusted root launcher."""
     if not files:
@@ -1000,6 +1025,7 @@ def _run_sandbox_with_readonly_snapshot(
         docker_executable=docker_executable,
         readonly_snapshot=True,
         source_roots=source_roots,
+        writable_dirs=writable_dirs,
     )
 
 
@@ -1015,6 +1041,7 @@ def _run_sandbox_impl(
     readonly_snapshot: bool = False,
     strict_stdout: bool = False,
     source_roots: Sequence[str] = (),
+    writable_dirs: tuple[str, ...] = (),
 ) -> SandboxResult:
     """Stage *files* and run *command* inside a restricted container.
 
@@ -1048,12 +1075,14 @@ def _run_sandbox_impl(
             if any(path.casefold() == manifest_name.casefold() for path in files):
                 raise SandboxError("staged files collide with the mode manifest")
             manifest = {path: path in executable_set for path in files}
-            if readonly_snapshot and source_roots:
+            if readonly_snapshot and (source_roots or writable_dirs):
+                _validate_writable_dirs(writable_dirs, files)
                 for root in source_roots:
                     _validate_staged_path(root)
                 manifest_value: object = {
                     "files": manifest,
                     "source_roots": list(source_roots),
+                    **({"writable_dirs": list(writable_dirs)} if writable_dirs else {}),
                 }
             else:
                 manifest_value = manifest

@@ -2698,3 +2698,30 @@ def test_sandbox_failure_classified_before_evidence_parsing_and_fail_reserved_fo
     assert result.status == expected_status
     assert result.reason == expected_reason
     assert result.result is not None
+
+
+def test_approved_drift_still_checks_image_label(tmp_path, monkeypatch):
+    from specoracle.verify import project_runs
+
+    repo = tmp_path / "repo"
+    head = _repo(repo, {"requirements.txt": "pytest==8.4.1\n", "pkg.py": "x = 1"})
+    lock = tmp_path / "reviewer.lock"
+    lock.write_bytes(b"pytest==8.4.1\n")
+    monkeypatch.setattr(project_runs, "_run_digest", lambda *_: "sha256:" + "a" * 64)
+    monkeypatch.setattr(project_runs, "_image_lock_digest", lambda *_: None)
+    for approval, reason in [
+        (head[:8], "dependency manifest changed"),
+        (head, "Docker image label"),
+    ]:
+        run = run_project_tests(
+            repo,
+            head,
+            trusted_revision="HEAD~1",
+            command=("python", "-m", "pytest"),
+            approved_head=approval,
+            external_lockfile=lock,
+            image_lock_digest=_lock_bytes_digest(lock),
+            expected_imports=("pkg",),
+        )
+        assert run.status == "INCOMPLETE"
+        assert reason in run.reason

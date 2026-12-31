@@ -1080,6 +1080,8 @@ def run_project_tests(
         output_bytes=8 * 1024 * 1024,
     ),
     docker_executable: str = "docker",
+    approved_head: str | None = None,
+    writable_dirs: tuple[str, ...] = (),
     _attempt: _Attempt | None = None,
 ) -> ProjectRun:
     """Run the whole project test command from a pinned committed snapshot.
@@ -1094,9 +1096,8 @@ def run_project_tests(
       process-reported by a pytest plugin running inside the same
       project-controlled Python process as the tests, so they are not
       independently verified provenance.
-    - When restoring Git file modes inside the container, the snapshot copy in
-      ``/tmp`` is owned by the test user (``65534:65534``) and is mutable
-      during pytest; only the ``/work`` host bind mount is read-only.
+    - Committed files stay read-only. Explicit writable directories start
+      empty in each fresh container and cannot overlap staged content.
     """
     if not command or any(
         not isinstance(part, str) or "\x00" in part for part in command
@@ -1273,7 +1274,14 @@ def run_project_tests(
             + ", ".join(nonblocking_paths[:10])
         )
     if changed_manifests:
-        return incomplete(f"dependency manifest changed: {changed_manifests[0]}")
+        if (
+            approved_head != commit
+            or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit)
+            or external_lockfile is None
+            or Path(external_lockfile).resolve().is_relative_to(repo_path)
+        ):
+            return incomplete(f"dependency manifest changed: {changed_manifests[0]}")
+        diagnostics.append(f"Dependency changes approved for {commit}")
     if selected_format != "pip":
         return incomplete(
             f"selected dependency lock format {selected_format!r} has no verified transitive traversal"
@@ -1421,6 +1429,7 @@ def run_project_tests(
                 docker_executable=docker_executable,
                 executable_files=executable_paths,
                 source_roots=normalized_roots,
+                writable_dirs=writable_dirs,
             )
     except (OSError, SandboxError, ProjectRunError) as exc:
         if isinstance(exc, SandboxError):
@@ -1488,6 +1497,7 @@ def run_project_tests(
                     evidence.python_version,
                     run_command,
                     normalized_roots,
+                    writable_dirs,
                     effective_limits,
                 )
             ).encode()
@@ -1592,6 +1602,8 @@ def run_differential(
         timeout_seconds=600, cpus=2, memory="2g", pids=256, output_bytes=8 * 1024 * 1024
     ),
     docker_executable: str = "docker",
+    approved_head: str | None = None,
+    writable_dirs: tuple[str, ...] = (),
 ) -> DifferentialReport:
     """Compare a trusted author's committed suites using fresh sandbox attempts."""
     from .cross_snapshot import CrossUnavailable
@@ -1673,6 +1685,8 @@ def run_differential(
                 python_version=python_version,
                 limits=limits,
                 docker_executable=docker_executable,
+                approved_head=approved_head if side != "B" else None,
+                writable_dirs=writable_dirs,
                 _attempt=_Attempt(side, index, test_path),
             )
             trace_checks.append(

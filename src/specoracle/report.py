@@ -196,11 +196,54 @@ def render_pr_markdown(
     """Render the trusted PR decision, including incomplete and unexecuted checks."""
     if status not in _PR_GUIDANCE:
         raise ValueError("unknown PR verdict")
+    result = run.result if run else None
+    observations = run.observations if run else ()
+    primary = {obs.side: obs for obs in observations if obs.attempt == 0}
+    complete = (
+        status in {"PASS", "WARN", "FAIL"}
+        and result is not None
+        and result.status != "INCOMPLETE"
+        and not result.incomplete_reasons
+        and result.collection_failure is None
+        and {"B", "H", "X"} <= primary.keys()
+        and all(
+            obs.collection_error is None
+            and obs.incomplete_reason is None
+            and obs.executed is not None
+            and obs.executed > 0
+            and any(
+                outcome in {"passed", "failed", "error", "xpass"}
+                for _, outcome in obs.tests
+            )
+            for obs in observations
+        )
+        and (
+            comparison is None
+            or (comparison.status != "INCOMPLETE" and not comparison.incomplete_reason)
+        )
+    )
+    completion = (
+        "COMPLETE"
+        if complete
+        else "NOT CHECKED"
+        if status == "NOT CHECKED"
+        else "INCOMPLETE"
+    )
+    changed_expectations = tuple(
+        warning.removeprefix("base expectation changed: ")
+        for warning in (result.warnings if result else ())
+        if warning.startswith("base expectation changed: ")
+    )
     summary, next_step = _PR_GUIDANCE[status]
+    if changed_expectations and status == "WARN":
+        summary = "Original tests failed on the proposed code without a matching failure in the proposed tests."
+        next_step = "Check whether the changed expectation is intentional. Compare the original assertion below with the updated tests."
     if status == "FAIL" and reason.startswith("The head repeatedly violated"):
         next_step = "Compare the expected value with the base and head values in Diagnostics. Replay with the same harness and expectations."
     lines = [
         "# SpecOracle PR check",
+        "",
+        f"**Status:** {completion}",
         "",
         f"**Verdict:** {status}",
         "",
@@ -209,6 +252,8 @@ def render_pr_markdown(
         f"Reason: {_pr_value(reason)}",
         "",
         f"**Next step:** {next_step}",
+        "",
+        "<details><summary>Inputs and changed paths</summary>",
         "",
         "## Inputs",
         "",
@@ -236,6 +281,55 @@ def render_pr_markdown(
             ]
         )
     section("Changed paths", changed)
+    lines.extend(["", "</details>", ""])
+    changed_tests = sorted(
+        path
+        for path in changed
+        if path.endswith(".py")
+        and (
+            path.split("/")[-1].startswith("test_")
+            or path.endswith("_test.py")
+            or "tests" in path.split("/")
+            or path.endswith("/conftest.py")
+            or path == "conftest.py"
+        )
+    )
+    if changed_tests:
+        section("Changed test files", changed_tests[:5])
+        if len(changed_tests) > 5:
+            lines.append(f"- {len(changed_tests) - 5} more in Changed paths.")
+    if primary:
+        lines.extend(["", "## Test summary", ""])
+        for side, label in (
+            ("B", "Original"),
+            ("H", "Proposed"),
+            ("X", "Original tests on proposed code"),
+        ):
+            if side not in primary:
+                lines.append(f"- {label} ({side}): no observation")
+            elif (
+                primary[side].collection_error is not None
+                or primary[side].incomplete_reason is not None
+            ):
+                lines.append(f"- {label} ({side}): incomplete (see run totals)")
+            else:
+                counts = Counter(outcome for _, outcome in primary[side].tests)
+                lines.append(
+                    f"- {label} ({side}): "
+                    + ", ".join(
+                        f"{counts[key]} {key}"
+                        for key in (
+                            "passed",
+                            "failed",
+                            "error",
+                            "skipped",
+                            "xfail",
+                            "xpass",
+                        )
+                        if counts[key] or key in ("passed", "failed")
+                    )
+                )
+    lines.extend(["", "<details><summary>Run totals and environment</summary>"])
     lines.extend(
         [
             "",
@@ -269,17 +363,14 @@ def render_pr_markdown(
             for detail in (obs.collection_error, obs.incomplete_reason):
                 if detail:
                     lines.append(f"  - {_pr_value(detail)}")
-    result = run.result if run else None
-    failures = {
-        node: identity
-        for obs in (run.observations if run else ())
-        if obs.side == "H" and obs.attempt == 0
-        for node, identity in obs.failure_ids
-    }
+    lines.extend(["", "</details>"])
 
-    def failing_tests(title: str, nodes: Sequence[str]) -> None:
+    def failing_tests(title: str, nodes: Sequence[str], side: str = "H") -> None:
+        failures = dict(primary[side].failure_ids) if side in primary else {}
         if not nodes:
+            lines.extend(["", f"<details><summary>{title}: none recorded</summary>"])
             section(title, ())
+            lines.extend(["", "</details>"])
             return
         lines.extend(["", f"## {title}", ""])
         for node in sorted(nodes):
@@ -303,10 +394,20 @@ def render_pr_markdown(
 
     failing_tests("Regressions", result.regressions if result else ())
     failing_tests("New test failures", result.new_failures if result else ())
+    if changed_expectations:
+        failing_tests("Base expectation changed (X only)", changed_expectations, "X")
     if result and result.collection_failure:
         section("Confirmed collection failure", (result.collection_failure,))
     if replay:
+        lines.extend(["", "<details><summary>Replay commands</summary>", ""])
         lines.extend(_pr_replay(replay))
+        lines.extend(["", "</details>"])
+    lines.extend(
+        [
+            "",
+            "<details><summary>Existing failures, fixes and harness evidence</summary>",
+        ]
+    )
     section("Pre-existing failures (PREEXISTING)", result.preexisting if result else ())
     section("Fixed failures (FIXED)", result.fixed if result else ())
     if comparison:
@@ -342,7 +443,20 @@ def render_pr_markdown(
         )
     else:
         unchecked.append("No reviewer harness comparison recorded.")
-    section("Warnings", result.warnings if result else ())
+    lines.extend(["", "</details>"])
+    warnings = result.warnings if result else ()
+    if not warnings or len(warnings) > 5:
+        lines.extend(["", f"<details><summary>Warnings ({len(warnings)})</summary>"])
+        section("Warnings", warnings)
+        lines.extend(["", "</details>"])
+    else:
+        section("Warnings", warnings)
+    lines.extend(
+        [
+            "",
+            "<details><summary>Diagnostics, unchecked items and test outcomes</summary>",
+        ]
+    )
     section("Diagnostics", (*notes, *(run.diagnostics if run else ())))
     if result:
         unchecked.extend(result.unchecked)
@@ -358,6 +472,8 @@ def render_pr_markdown(
                 )
     lines.extend(
         [
+            "",
+            "</details>",
             "",
             "## Limitations",
             "",

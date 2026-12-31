@@ -49,14 +49,15 @@ function Review({ data }) {
   const evidence = [...groups].filter(([name]) => name !== "How to rerun");
   return <>
     <section className="verdict" data-status={status}>
-      <strong>{status}</strong><h1>{titles[status]}</h1>
+      {data.completion && <p>Status <b>{data.completion}</b></p>}
+      <strong>Verdict {status}</strong><h1>{titles[status]}</h1>
       <p>{reason}</p>{next && <p><b>Next step</b> · {next}</p>}
     </section>
     <div className="layout"><article>
       <h2>Findings</h2>
-      {evidence.filter(([key]) => !["Inputs","Changed paths","B/H/X totals","Limitations"].includes(key))
+      {evidence.filter(([key]) => !["Inputs","Test summary","Changed paths","B/H/X totals","Limitations"].includes(key))
         .map(([title, items]) => <Evidence key={title} title={title} items={items}
-          expanded={["Regressions","Warnings","New test failures","Confirmed collection failure","Not checked","Diagnostics"].includes(title)} />)}
+          expanded={(title === "Warnings" && items.length <= 5) || ["Regressions","New test failures","Confirmed collection failure","Base expectation changed (X only)","Changed test files"].includes(title)} />)}
       {rows.length > 0 && <>
         <h2>Test runs</h2>
         <div className="scroll"><table>
@@ -69,10 +70,10 @@ function Review({ data }) {
         </table></div>
         <p>For expected failures, unexpected passes and deselected tests, see the original report.</p>
       </>}
-      {replay && <Replay args={replay}/>}
+      {replay && <details><summary>Replay commands</summary><Replay args={replay}/></details>}
     </article><aside>
       <h2>Review scope</h2>
-      <Evidence title="Changed files" items={groups.get("Changed paths")} expanded />
+      <Evidence title="Changed files" items={groups.get("Changed paths")} />
       <Evidence title="Revisions and environment" items={groups.get("Inputs")} />
       <Evidence title="Runtime evidence" items={groups.get("B/H/X totals")} />
       <h2>What this covers</h2>

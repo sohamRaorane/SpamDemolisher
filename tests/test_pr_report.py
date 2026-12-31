@@ -220,6 +220,11 @@ def test_complete_warning_uses_original_assertion_and_requires_all_runs():
     assert "assert 17 == 18" in report and "test_age.py:9" in report
     assert "## Changed test files\n\n- `tests/test_age.py`" in report
     assert report.count("<details>") == report.count("</details>") > 0
+    assert "None recorded" not in report
+    assert "0 confirmed regressions" in report
+    assert "2 passed, 1 failed" in report
+    assert "Mutation testing" in report and "Not performed" in report
+    assert "1 original test failed" in report
     for observations in [
         (base, head),
         (base, head, replace(cross, collection_error="broken")),
@@ -228,3 +233,11 @@ def test_complete_warning_uses_original_assertion_and_requires_all_runs():
     ]:
         partial = render(replace(run, observations=observations), status="WARN")
         assert "**Status:** INCOMPLETE" in partial and "**Verdict:** WARN" in partial
+        assert "0 confirmed regressions" not in partial
+
+
+def test_plain_report_never_turns_missing_evidence_into_zero():
+    text = render()
+    assert "Not checked" in text
+    assert "0 confirmed regressions" not in text
+    assert "None recorded" not in text

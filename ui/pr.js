@@ -20,7 +20,7 @@ export function parsePr(markdown) {
   const rows = [];
   let section, replay, reason, next;
   for (const line of lines) {
-    if (/^<\/?details>/.test(line) || !line || line === "None recorded.") continue;
+    if (/^<\/?details>/.test(line) || !line || line === "None recorded." || /^\*[^*]+\*$/.test(line)) continue;
     if (line.startsWith("## ")) {
       section = line.slice(3);
       groups.set(section, []);

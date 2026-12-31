@@ -236,7 +236,11 @@ def render_pr_markdown(
     )
     summary, next_step = _PR_GUIDANCE[status]
     if changed_expectations and status == "WARN":
-        summary = "Original tests failed on the proposed code without a matching failure in the proposed tests."
+        count = len(changed_expectations)
+        summary = (
+            f"{count} original test{'s' if count != 1 else ''} failed on the new code. "
+            "The PR suite did not show the same failure. This may be an intentional change."
+        )
         next_step = "Check whether the changed expectation is intentional. Compare the original assertion below with the updated tests."
     if status == "FAIL" and reason.startswith("The head repeatedly violated"):
         next_step = "Compare the expected value with the base and head values in Diagnostics. Replay with the same harness and expectations."
@@ -253,23 +257,80 @@ def render_pr_markdown(
         "",
         f"**Next step:** {next_step}",
         "",
-        "<details><summary>Inputs and changed paths</summary>",
-        "",
-        "## Inputs",
-        "",
-        f"- Requested base: {_pr_value(base)}",
-        f"- Effective base: {_pr_value(effective_base or 'unavailable')}",
-        f"- Head: {_pr_value(head)}",
-        f"- Image digest: {_pr_value(image_digest or 'unavailable')}",
-        f"- Lock digest: {_pr_value(lock_digest or 'unavailable')}",
     ]
+    if complete and result:
+        initial_counts = Counter(
+            value for obs in primary.values() for _, value in obs.tests
+        )
+        lines.extend(
+            [
+                "## What happened",
+                "",
+                f"Across the three main runs: **{initial_counts['passed']} passed, {initial_counts['failed']} failed**, "
+                f"{initial_counts['error']} errors, {initial_counts['skipped']} skipped. A test can appear in more than one run. "
+                "Retries and expected-failure outcomes are listed separately below.",
+                "",
+                "| Finding | Count | What it means |",
+                "|---|---:|---|",
+                f"| Regressions | {len(result.regressions)} | Tests that passed before and repeatedly failed in the PR suite. |",
+                f"| New test failures | {len(result.new_failures)} | Tests added by the PR that repeatedly failed. |",
+                f"| Changed expectations | {len(changed_expectations)} | Original tests that failed on the new code without the same failure in the PR suite. |",
+                f"| Pre-existing failures | {len(result.preexisting)} | Tests that failed before and after the change. |",
+                f"| Fixed failures | {len(result.fixed)} | Tests that failed before and now pass. |",
+                "",
+                "COMPLETE means the requested checks finished. It does not guarantee every feature works.",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "## What this command covers",
+            "",
+            "Regression testing compares the original code (base) with the proposed code (head). "
+            "A reviewer can also supply custom examples (a harness) to compare behavior.",
+            "",
+            "- Mutation testing (introducing small bugs to check whether tests catch them): Not performed.",
+            "- AI test generation and automatic verification of ticket text: Not performed.",
+            "- Live services and desktop behavior: No separate check by SpecOracle.",
+            "",
+            "<details><summary>Inputs and changed paths</summary>",
+            "",
+            "## Inputs",
+            "",
+            f"- Requested base: {_pr_value(base)}",
+            f"- Effective base: {_pr_value(effective_base or 'unavailable')}",
+            f"- Head: {_pr_value(head)}",
+            f"- Image digest: {_pr_value(image_digest or 'unavailable')}",
+            f"- Lock digest: {_pr_value(lock_digest or 'unavailable')}",
+        ]
+    )
+
+    def empty_message(title: str) -> str:
+        if title == "Diagnostics":
+            return "No additional technical notes."
+        if title == "Changed paths":
+            return "No changed files listed."
+        if not complete:
+            return (
+                "Not checked."
+                if status == "NOT CHECKED"
+                else "Unavailable because the check did not finish."
+            )
+        return {
+            "Regressions": "0 confirmed regressions.",
+            "New test failures": "0 new test failures.",
+            "Pre-existing failures (PREEXISTING)": "0 tests failed in both suites.",
+            "Fixed failures (FIXED)": "0 previously failing tests now pass.",
+            "Warnings": "0 test warnings.",
+            "Not checked": "No additional gaps reported.",
+        }.get(title, "No entries.")
 
     def section(title: str, values: Sequence[str]) -> None:
         lines.extend(["", f"## {title}", ""])
         if values:
             lines.extend(f"- {_pr_value(value)}" for value in sorted(values))
         else:
-            lines.append("None recorded.")
+            lines.append(f"*{empty_message(title)}*")
 
     if run:
         limits = run.limits
@@ -306,7 +367,7 @@ def render_pr_markdown(
             ("X", "Original tests on proposed code"),
         ):
             if side not in primary:
-                lines.append(f"- {label} ({side}): no observation")
+                lines.append(f"- {label} ({side}): no result available")
             elif (
                 primary[side].collection_error is not None
                 or primary[side].incomplete_reason is not None
@@ -368,7 +429,9 @@ def render_pr_markdown(
     def failing_tests(title: str, nodes: Sequence[str], side: str = "H") -> None:
         failures = dict(primary[side].failure_ids) if side in primary else {}
         if not nodes:
-            lines.extend(["", f"<details><summary>{title}: none recorded</summary>"])
+            lines.extend(
+                ["", f"<details><summary>{title}: {empty_message(title)}</summary>"]
+            )
             section(title, ())
             lines.extend(["", "</details>"])
             return
@@ -395,6 +458,16 @@ def render_pr_markdown(
     failing_tests("Regressions", result.regressions if result else ())
     failing_tests("New test failures", result.new_failures if result else ())
     if changed_expectations:
+        lines.extend(
+            [
+                "",
+                "## Why this matters",
+                "",
+                "The old test still expects the earlier behavior. "
+                "Check the failing line below against the intended requirement before accepting the new behavior. "
+                "An AssertionError means the observed result did not meet the test's expectation.",
+            ]
+        )
         failing_tests("Base expectation changed (X only)", changed_expectations, "X")
     if result and result.collection_failure:
         section("Confirmed collection failure", (result.collection_failure,))
@@ -442,7 +515,11 @@ def render_pr_markdown(
             for path, line in comparison.unexecuted_changed_head_lines
         )
     else:
-        unchecked.append("No reviewer harness comparison recorded.")
+        unchecked.append(
+            "Custom examples (reviewer harness): no results available."
+            if not replay or "--harness" in replay
+            else "Custom examples (reviewer harness): not performed because no harness was supplied."
+        )
     lines.extend(["", "</details>"])
     warnings = result.warnings if result else ()
     if not warnings or len(warnings) > 5:
